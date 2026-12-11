@@ -219,7 +219,7 @@ def main():
     os.makedirs(assets, exist_ok=True)
     zpath = os.path.join(assets, "pyra_env.zip")
     print("── ضغط pyra_env.zip ──")
-    with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+    with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for r, _d, files in os.walk(py_root):
             for fn in files:
                 fp = os.path.join(r, fn)

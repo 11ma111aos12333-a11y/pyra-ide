@@ -57,7 +57,9 @@ public final class PyBridge {
              ZipInputStream zis = new ZipInputStream(is)) {
             ZipEntry e;
             byte[] buf = new byte[1 << 16];
+            int nFiles = 0;
             while ((e = zis.getNextEntry()) != null) {
+                if ((nFiles++ % 200) == 0) Log.i(TAG, "استخراج… " + nFiles + " ملف");
                 File f = new File(out, e.getName());
                 if (e.isDirectory()) {
                     f.mkdirs();
