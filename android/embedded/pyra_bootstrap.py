@@ -18,6 +18,21 @@ import importlib.machinery
 import os
 import sys
 
+_LOGF = os.path.join(os.environ.get("PYRA_DATA_DIR", "/data"), "..", "pyra_py.log")
+
+
+def _say(msg):
+    try:
+        with open(_LOGF, "a", encoding="utf-8") as f:
+            f.write(str(msg) + "\n")
+    except Exception:
+        pass
+    try:
+        sys.stderr.write("[pyra] " + str(msg) + "\n")
+        sys.stderr.flush()
+    except Exception:
+        pass
+
 
 def setup_paths():
     data = os.environ.get("PYRA_DATA_DIR", "")
@@ -59,17 +74,26 @@ def install_native_loader(native_dir):
 
 
 def main():
-    stdlib, native = setup_paths()
-    install_native_loader(native)
-    # اضبط مسار الشيمات (تجاور stdlib)
-    sys.stderr.write("[pyra] data=%s\n[pyra] stdlib=%s\n" % (os.environ.get("PYRA_DATA_DIR"), stdlib))
-    sys.stderr.flush()
-
-    server = os.path.join(stdlib, "pyra_server.py")
-    g = {"__name__": "__main__", "__file__": server}
-    with open(server, "r", encoding="utf-8") as f:
-        code = compile(f.read(), server, "exec")
-    exec(code, g)
+    _say("=== bootstrap start ===")
+    _say("data=" + str(os.environ.get("PYRA_DATA_DIR")))
+    _say("native=" + str(os.environ.get("PYRA_NATIVE_DIR")))
+    try:
+        stdlib, native = setup_paths()
+        _say("stdlib=" + stdlib + " exists=" + str(os.path.isdir(stdlib)))
+        install_native_loader(native)
+        import json, http.server, socketserver  # فحص سريع للمكتبات الحيوية
+        _say("vital imports OK; sys.path=" + repr(sys.path[:5]))
+        server = os.path.join(stdlib, "pyra_server.py")
+        _say("server exists=" + str(os.path.isfile(server)))
+        g = {"__name__": "__main__", "__file__": server}
+        with open(server, "r", encoding="utf-8") as f:
+            code = compile(f.read(), server, "exec")
+        _say("exec server…")
+        exec(code, g)
+    except BaseException as e:
+        import traceback
+        _say("FATAL " + traceback.format_exc())
+        raise
 
 
 if __name__ == "__main__":

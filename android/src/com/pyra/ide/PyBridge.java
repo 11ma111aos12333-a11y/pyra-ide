@@ -79,22 +79,35 @@ public final class PyBridge {
         return out;
     }
 
-    /** يبدأ بايثون + خادم Pyra على خيط خلفي. */
+    /** يبدأ بايثون + خادم Pyra على خيط خلفي مع تشخيص كامل في logcat وملف. */
     public static void boot(Context ctx) {
         final File data = new File(ctx.getFilesDir(), "python");
+        final File logf = new File(ctx.getFilesDir(), "pyra_boot.log");
         final String nativeDir = ctx.getApplicationInfo().nativeLibraryDir;
         Thread t = new Thread(() -> {
+            StringBuilder sb = new StringBuilder();
+            java.util.function.Consumer<String> mark = (m) -> {
+                Log.i(TAG, m);
+                sb.append(m).append('\n');
+            };
             try {
+                mark.accept("[boot] loaded=" + loaded + " nativeDir=" + nativeDir);
                 if (!loaded) throw new IllegalStateException("مكتبة المحرك غير محمّلة");
+                mark.accept("[boot] Py_Initialize…");
                 boolean ok = nativeSetup(data.getAbsolutePath(), nativeDir);
-                Log.i(TAG, "nativeSetup=" + ok + " py=" + nativePyVersion());
+                mark.accept("[boot] nativeSetup=" + ok + " py=" + nativePyVersion());
                 if (!ok) throw new IllegalStateException("فشل Py_Initialize");
                 File boot = new File(data, "lib/python3.10/pyra_bootstrap.py");
-                if (!boot.isFile()) throw new IllegalStateException("bootstrap مفقود: " + boot);
+                mark.accept("[boot] bootstrap exists=" + boot.isFile() + " " + boot);
                 int rc = nativeRun(boot.getAbsolutePath());
-                Log.i(TAG, "pyra_bootstrap rc=" + rc);
+                mark.accept("[boot] pyra_bootstrap rc=" + rc);
             } catch (Throwable e) {
-                Log.e(TAG, "boot", e);
+                Log.e(TAG, "boot failed", e);
+                sb.append("[boot] EXCEPTION ").append(e).append('\n');
+            } finally {
+                try (FileOutputStream fo = new FileOutputStream(logf)) {
+                    fo.write(sb.toString().getBytes("UTF-8"));
+                } catch (Exception ignored) { }
             }
         }, "pyra-python");
         t.setDaemon(true);

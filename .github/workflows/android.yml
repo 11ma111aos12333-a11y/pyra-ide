@@ -90,11 +90,11 @@ jobs:
           script: |
             adb install -r dist/pyra.apk
             adb shell am start -n com.pyra.ide/.MainActivity
-            sleep 25
+            sleep 40
             adb exec-out screencap -p > boot1.png
-            # هل الخادم المدمج يستجيب داخل التطبيق؟
-            adb logcat -d | grep -E "PyraBridge|pyra-boot" | tail -40
-            adb shell run-as com.pyra.ide ls files/python/lib/python3.10 | head -5
+            sleep 45
+            adb logcat -d | grep -E "PyraBridge|PyraPython|pyra" | tail -80
+            adb shell ls -la /data/data/com.pyra.ide/files/ 2>/dev/null || true
             adb exec-out screencap -p > boot2.png
 
       - name: لقطات الشاشة

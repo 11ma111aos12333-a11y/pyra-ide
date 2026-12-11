@@ -94,6 +94,8 @@ def main():
                 # libpython + المكتبات المساعدة
                 if n.startswith("jniLibs/" + abi + "/"):
                     fname = os.path.basename(n)
+                    if "_chaquopy.so" in fname:
+                        continue  # نسخ داخلية غير لازمة
                     with z.open(n) as src, open(os.path.join(dest, fname), "wb") as dst:
                         shutil.copyfileobj(src, dst)
                     count += 1

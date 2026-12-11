@@ -17,6 +17,7 @@
 #include <unistd.h>
 #include <cstdlib>
 #include <cstdio>
+#include <cstring>
 
 static bool g_started = false;
 
@@ -35,6 +36,17 @@ Java_com_pyra_ide_PyBridge_nativeSetup(JNIEnv *env, jclass,
     set_env("MPLBACKEND", "Agg");
     set_env("HOME", data);                 // pip يحتاج HOME
     set_env("PYTHONHOME", data);           // احتياط
+
+    // وجّه stdout/stderr إلى ملف (لا يوجد طرفية في أندرويد)
+    static char errpath[4096];
+    snprintf(errpath, sizeof errpath, "%s/../pyra_native.log", data);
+    FILE *elog = fopen(errpath, "a");
+    if (elog) {
+        dup2(fileno(elog), 2);   // stderr → ملف
+        setvbuf(stderr, nullptr, _IOLBF, 0);
+    }
+    fprintf(stderr, "=== native setup: data=%s native=%s ===\n", data, nat);
+    fflush(stderr);
 
     if (!g_started) {
         // ── مسار حتمي: zip أولًا ثم مجلدات stdlib

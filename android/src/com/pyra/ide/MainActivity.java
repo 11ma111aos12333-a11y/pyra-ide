@@ -154,6 +154,23 @@ public class MainActivity extends Activity {
             try {
                 PyBridge.unpack(this);
                 PyBridge.boot(this);
+                // انسخ سجل بايثون إلى logcat دوريًا (يسهل التشخيص عبر adb)
+                new Thread(() -> {
+                    File lf = new File(getFilesDir(), "pyra_py.log");
+                    long printed = 0;
+                    while (!isFinishing()) {
+                        try {
+                            Thread.sleep(3000);
+                            if (lf.isFile()) {
+                                long n = lf.length();
+                                if (n > printed) {
+                                    rafPrint(lf, printed);
+                                    printed = n;
+                                }
+                            }
+                        } catch (Exception ignored) { }
+                    }
+                }, "pyra-logcat").start();
                 // انتظر جاهزية الخادم حتى 90 ثانية (أول إقلاع أبطأ)
                 long deadline = System.currentTimeMillis() + 90_000;
                 while (System.currentTimeMillis() < deadline) {
@@ -172,6 +189,17 @@ public class MainActivity extends Activity {
                 runOnUiThread(this::loadEmbedError);
             }
         }, "pyra-boot").start();
+    }
+
+    /** يطبع الجديد من ملف السجل إلى logcat. */
+    private void rafPrint(File f, long from) {
+        try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(f, "r")) {
+            raf.seek(from);
+            String line;
+            while ((line = raf.readLine()) != null) {
+                Log.i("PyraPython", new String(line.getBytes("ISO-8859-1"), "UTF-8"));
+            }
+        } catch (Exception ignored) { }
     }
 
     private void loadEmbedError() {
