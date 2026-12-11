@@ -69,6 +69,19 @@ def main():
     with zipfile.ZipFile(stdlib_zip) as z:
         z.extractall(stdlib_dir)
 
+    # ── 1.5) رؤوس libpython (لازم لبناء embed.cpp لاحقًا)
+    inc = os.path.join(ROOT, "include", "python3.10")
+    if not os.path.isfile(os.path.join(inc, "Python.h")):
+        print("── رؤوس python3.10 ──")
+        with zipfile.ZipFile(abi_zips["arm64-v8a"]) as z:
+            for n in z.namelist():
+                if n.startswith("include/") and not n.endswith("/"):
+                    dest = os.path.join(ROOT, os.path.normpath(n))
+                    os.makedirs(os.path.dirname(dest), exist_ok=True)
+                    with z.open(n) as src, open(dest, "wb") as dst:
+                        shutil.copyfileobj(src, dst)
+        print("  ✓ include/python3.10")
+
     # ── 2) لكل معمارية: مكتبات C إلى jniLibs
     for abi, zp in abi_zips.items():
         dest = os.path.join(jni_root, abi)
