@@ -90,9 +90,9 @@ jobs:
           script: |
             adb install -r dist/pyra.apk
             adb shell am start -n com.pyra.ide/.MainActivity
-            sleep 120
+            sleep 200
             adb exec-out screencap -p > boot1.png
-            sleep 60
+            sleep 120
             adb logcat -d | grep -E "PyraBridge|PyraPython|PyraUI" | tail -80
             echo "──── pyra_native.log (stderr بايثون) ────"
             adb root || true; sleep 2; adb wait-for-device || true
