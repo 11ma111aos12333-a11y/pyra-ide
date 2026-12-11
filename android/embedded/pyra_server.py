@@ -207,9 +207,9 @@ class _PipWriter:
             self.buf = ""
 
 
-def pip_install(pkgs):
+def pip_install(pkgs, uninstall=False):
     if PIP_RUN["active"]:
-        return False
+        return None
     PIP_RUN.update({"active": True, "lines": [], "done": False, "code": None})
     sitepkg = os.path.join(BASE, "sitepkg")
     os.makedirs(sitepkg, exist_ok=True)
@@ -248,10 +248,10 @@ def pip_install(pkgs):
             PIP_RUN["code"] = rc
             PIP_RUN["active"] = False
             PIP_RUN["done"] = True
-            PIP_RUN["lines"].append("__PYRA_PIP_DONE__")
+            pass  # نهاية العملية تُعرَف من done
 
     threading.Thread(target=work, daemon=True).start()
-    return True
+    return "job-embedded"
 
 
 # ───────────────────────── HTTP ─────────────────────────
@@ -372,8 +372,14 @@ class Handler(BaseHTTPRequestHandler):
                     pass
                 pk.sort(key=lambda x: x["name"].lower())
                 return self.send_json({"ok": True, "count": len(pk), "packages": pk})
-            if p == "/api/pip/uninstall":
-                pass  # يُعالج في POST
+            if p.startswith("/api/pip/log"):
+                start = int((q.get("start") or ["0"])[0] or 0)
+                lines = PIP_RUN["lines"]
+                new = lines[start:]
+                return self.send_json({"ok": True, "lines": new,
+                                       "next": len(lines),
+                                       "done": PIP_RUN["done"],
+                                       "code": PIP_RUN["code"]})
             if p == "/api/pip/log":
                 return self.send_json({"ok": True, "lines": PIP_RUN["lines"],
                                        "done": PIP_RUN["done"], "code": PIP_RUN["code"],
@@ -457,6 +463,14 @@ class Handler(BaseHTTPRequestHandler):
                 with open(safe_ws(name), "wb") as f:
                     f.write(blob)
                 return self.send_json({"ok": True, "name": name})
+            if p == "/api/pip/uninstall":
+                pkgs = [str(x) for x in (d.get("packages") or [])][:12]
+                if not pkgs:
+                    return self.send_json({"ok": False, "error": "لا حزم"}, 400)
+                job = pip_install(pkgs, uninstall=True)
+                if job is None:
+                    return self.send_json({"ok": False, "error": "عملية pip جارية."})
+                return self.send_json({"ok": True, "job": job})
             if p == "/api/pip/install":
                 pkgs = d.get("packages") or []
                 if isinstance(pkgs, (str, bytes)):
@@ -469,8 +483,11 @@ class Handler(BaseHTTPRequestHandler):
                     clean.append(x)
                 if not clean:
                     return self.send_json({"ok": False, "error": "لا حزم"}, 400)
-                ok = pip_install(clean)
-                return self.send_json({"ok": ok, "cmd": "pip install " + " ".join(clean)})
+                job = pip_install(clean)
+                if job is None:
+                    return self.send_json({"ok": False, "error": "عملية pip جارية بالفعل"})
+                return self.send_json({"ok": True, "job": job,
+                                        "cmd": "pip install " + " ".join(clean)})
             return self.send_json({"ok": False, "error": "غير معروف"}, 404)
         except ValueError as e:
             return self.send_json({"ok": False, "error": str(e)}, 400)
