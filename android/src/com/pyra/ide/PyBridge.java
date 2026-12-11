@@ -22,7 +22,7 @@ import java.util.zip.ZipInputStream;
 public final class PyBridge {
 
     private static final String TAG = "PyraBridge";
-    private static final String ENV_VERSION = "v2-3.10.19";
+    private static final String ENV_VERSION = "v3-3.10.19";
     private static volatile boolean loaded = false;
 
     static {
@@ -75,6 +75,15 @@ public final class PyBridge {
                 zis.closeEntry();
             }
         }
+        // الملف الحاسم: stdlib.zip (المحرك نفسه) — نسخ ملف واحد سريع
+        File stdlib = new File(out, "stdlib.zip");
+        try (InputStream is = ctx.getAssets().open("stdlib.zip");
+             FileOutputStream fo = new FileOutputStream(stdlib)) {
+            byte[] buf = new byte[1 << 16];
+            int n;
+            while ((n = is.read(buf)) > 0) fo.write(buf, 0, n);
+        }
+        Log.i(TAG, "stdlib.zip → " + stdlib.length() + " بايت");
         FileOutputStream fos = new FileOutputStream(stamp);
         fos.write(ENV_VERSION.getBytes("UTF-8"));
         fos.close();
