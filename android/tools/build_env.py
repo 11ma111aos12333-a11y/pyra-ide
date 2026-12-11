@@ -64,11 +64,12 @@ def main():
     stdlib_dir = os.path.join(py_root, "lib", "python3.10")
     os.makedirs(stdlib_dir, exist_ok=True)
 
-    # ── 1) stdlib (pyc مسبقًا — لا حاجة ولا إذن لكتابة cache داخل التطبيق)
+    # ── 1) stdlib: نُبقي الملفات مؤقتًا (للـweb/pip)، ونضغطها لاحقًا في stdlib.zip
     print("── stdlib (pyc) ──")
     with zipfile.ZipFile(stdlib_zip) as z:
         z.extractall(stdlib_dir)
 
+    # نضيف ملفات Pyra والمكتبات النقية داخل stdlib.zip أيضًا (zipimport)
     # ── 1.5) رؤوس libpython (لازم لبناء embed.cpp لاحقًا)
     inc = os.path.join(ROOT, "include", "python3.10")
     if not os.path.isfile(os.path.join(inc, "Python.h")):
@@ -214,20 +215,54 @@ def main():
             '    print("⭐" * i)\n'
         )
 
-    # ── 6) ضغط assets/pyra_env.zip
+    # ── 6) stdlib.zip (zipimport — بديل 1500 ملف مستخرجة)
+    #     نضع فيه: stdlib pyc + ملفات Pyra + pip/setuptools/wheel/certifi
+    print("── stdlib.zip ──")
     assets = os.path.join(ROOT, "assets")
     os.makedirs(assets, exist_ok=True)
-    zpath = os.path.join(assets, "pyra_env.zip")
-    print("── ضغط pyra_env.zip ──")
-    with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-        for r, _d, files in os.walk(py_root):
+    stdlib_zip_out = os.path.join(assets, "stdlib.zip")
+    with zipfile.ZipFile(stdlib_zip_out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        # كل stdlib
+        for r, _d, files in os.walk(stdlib_dir):
             for fn in files:
                 fp = os.path.join(r, fn)
-                z.write(fp, os.path.relpath(fp, py_root))
+                z.write(fp, os.path.relpath(fp, stdlib_dir))
+        # ملفات Pyra
+        for f in ("pyra_server.py", "shim_tk.py", "pyra_runner.py", "pyra_bootstrap.py"):
+            src = os.path.join(ROOT, "embedded", f)
+            if os.path.exists(src):
+                z.write(src, f)
+        # pip/… (من sitepkg المؤقتة)
+        sp = os.path.join(py_root, "sitepkg")
+        if os.path.isdir(sp):
+            for r, _d, files in os.walk(sp):
+                for fn in files:
+                    fp = os.path.join(r, fn)
+                    z.write(fp, os.path.relpath(fp, sp))
+    print(f"  ✓ stdlib.zip {os.path.getsize(stdlib_zip_out)//1024} KB")
 
-    n = sum(len(f) for _, _, f in os.walk(py_root))
-    print(f"✓ pyra_env.zip: {os.path.getsize(zpath)//1024} KB / {n} ملف")
-    # تقرير jniLibs
+    # ── 7) pyra_env.zip صغير: web + workspace + sitepkg فارغ
+    zpath = os.path.join(assets, "pyra_env.zip")
+    with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        web_src = os.path.join(ROOT, "embedded", "web")
+        if os.path.isdir(web_src):
+            for r, _d, files in os.walk(web_src):
+                for fn in files:
+                    fp = os.path.join(r, fn)
+                    z.write(fp, "web/" + os.path.relpath(fp, web_src))
+        # workspace مبدئي
+        z.writestr("workspace/main.py",
+            '# ⚡ مرحبًا في Pyra — بايثون كامل داخل هاتفك (بدون Termux)\n'
+            'import sys, math\n\n'
+            'print("🐍 بايثون", sys.version.split()[0], "يعمل داخل Pyra!")\n'
+            'print("√2 =", round(math.sqrt(2), 6))\n\n'
+            'name = input("ما اسمك؟ ")\n'
+            'print(f"أهلًا {name}! 👋")\n'
+            'for i in range(1, 6):\n'
+            '    print("⭐" * i)\n')
+        z.writestr("sitepkg/.keep", "")
+    n_small = len(zipfile.ZipFile(zpath).namelist())
+    print(f"✓ pyra_env.zip: {os.path.getsize(zpath)//1024} KB / {n_small} ملف (فقط web+workspace)")
     for abi in ABIS:
         d = os.path.join(jni_root, abi)
         sz = sum(os.path.getsize(os.path.join(d, x)) for x in os.listdir(d))

@@ -80,6 +80,7 @@ cp "$BUILD/apk/base.apk" "$BUILD/apk/unsigned.apk"
 mkdir -p "$BUILD/assets"
 cp "$ROOT/welcome.html" "$BUILD/assets/welcome.html"
 [ -f "$ROOT/assets/pyra_env.zip" ] && cp "$ROOT/assets/pyra_env.zip" "$BUILD/assets/"
+[ -f "$ROOT/assets/stdlib.zip" ] && cp "$ROOT/assets/stdlib.zip" "$BUILD/assets/"
 (cd "$BUILD" && zip -qr "apk/unsigned.apk" assets)
 # المكتبات الأصلية يجب أن تكون في lib/<abi>/ (هكذا يثبّتها أندرويد في nativeLibraryDir)
 mkdir -p "$BUILD/lib"

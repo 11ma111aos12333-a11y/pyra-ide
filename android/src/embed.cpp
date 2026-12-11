@@ -58,8 +58,8 @@ Java_com_pyra_ide_PyBridge_nativeSetup(JNIEnv *env, jclass,
 
         static char path8[16384];
         snprintf(path8, sizeof path8,
-                 "%s/lib/python310.zip"          // غير موجود — مقبول
-                 ":%s/lib/python3.10"
+                 "%s/stdlib.zip"                 // zipimport: stdlib + pip + pyra
+                 ":%s/lib/python3.10"            // (للتوافق مع أي ملفات متبقية)
                  ":%s/lib/python3.10/lib-dynload"
                  ":%s/sitepkg",
                  data, data, data, data);
@@ -89,6 +89,15 @@ Java_com_pyra_ide_PyBridge_nativeRun(JNIEnv *env, jclass, jstring jFile) {
     }
     rc = PyRun_SimpleFileEx(fp, file, 1 /*closeit*/);
     env->ReleaseStringUTFChars(jFile, file);
+    return rc;
+}
+
+// تنفيذ كود نصي (bootstrap من داخل stdlib.zip)
+extern "C" JNIEXPORT jint JNICALL
+Java_com_pyra_ide_PyBridge_nativeRunCode(JNIEnv *env, jclass, jstring jCode) {
+    const char *code = env->GetStringUTFChars(jCode, nullptr);
+    int rc = PyRun_SimpleString(code);
+    env->ReleaseStringUTFChars(jCode, code);
     return rc;
 }
 

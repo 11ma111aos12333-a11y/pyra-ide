@@ -40,6 +40,7 @@ public final class PyBridge {
 
     public static native boolean nativeSetup(String dataDir, String nativeDir);
     public static native int nativeRun(String file);
+    public static native int nativeRunCode(String code);
     public static native String nativePyVersion();
     public static native void nativeFinalize();
 
@@ -99,9 +100,10 @@ public final class PyBridge {
                 boolean ok = nativeSetup(data.getAbsolutePath(), nativeDir);
                 mark.accept("[boot] nativeSetup=" + ok + " py=" + nativePyVersion());
                 if (!ok) throw new IllegalStateException("فشل Py_Initialize");
-                File boot = new File(data, "lib/python3.10/pyra_bootstrap.py");
-                mark.accept("[boot] bootstrap exists=" + boot.isFile() + " " + boot);
-                int rc = nativeRun(boot.getAbsolutePath());
+                // bootstrap داخل stdlib.zip (zipimport) — لا استخراج له
+                int rc = nativeRunCode(
+                        "import sys, os, pyra_bootstrap\n"
+                        + "pyra_bootstrap.main()\n");
                 mark.accept("[boot] pyra_bootstrap rc=" + rc);
             } catch (Throwable e) {
                 Log.e(TAG, "boot failed", e);

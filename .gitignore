@@ -7,3 +7,4 @@ __pycache__/
 *.pyc
 workspaces/
 .venv/
+android/assets/stdlib.zip

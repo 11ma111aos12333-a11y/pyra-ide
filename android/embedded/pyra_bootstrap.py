@@ -83,13 +83,10 @@ def main():
         install_native_loader(native)
         import json, http.server, socketserver  # فحص سريع للمكتبات الحيوية
         _say("vital imports OK; sys.path=" + repr(sys.path[:5]))
-        server = os.path.join(stdlib, "pyra_server.py")
-        _say("server exists=" + str(os.path.isfile(server)))
-        g = {"__name__": "__main__", "__file__": server}
-        with open(server, "r", encoding="utf-8") as f:
-            code = compile(f.read(), server, "exec")
-        _say("exec server…")
-        exec(code, g)
+        _say("importing pyra_server (zipimport)…")
+        import pyra_server
+        _say("running server.main()")
+        pyra_server.main()
     except BaseException as e:
         import traceback
         _say("FATAL " + traceback.format_exc())
