@@ -77,11 +77,16 @@ jobs:
 
       - name: تشغيل المحاكي واختبار التطبيق
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
         with:
-          api-level: 30
+          api-level: 31
           arch: x86_64
           target: google_apis
           disable-animations: true
+          disable-spellchecker: true
+          emulator-boot-timeout: 1200
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel off -memory 2048 -cores 2
           script: |
             adb install -r dist/pyra.apk
             adb shell am start -n com.pyra.ide/.MainActivity
