@@ -37,6 +37,13 @@ jobs:
       - name: أدوات patchelf
         run: sudo apt-get update -qq && sudo apt-get install -y -qq patchelf
 
+      - name: Python 3.10 (لترجمة stdlib إلى pyc متوافق)
+        run: |
+          curl -sL --retry 3 -o /tmp/py310.tar.gz \
+            "https://github.com/astral-sh/python-build-standalone/releases/download/20261009/cpython-3.10.22%2B20261009-x86_64-unknown-linux-gnu-install_only.tar.gz"
+          mkdir -p /opt/py310 && tar xzf /tmp/py310.tar.gz -C /opt/py310
+          echo "PYRA_PY310=/opt/py310/python/bin/python3.10" >> "$GITHUB_ENV"
+
       - name: تجهيز بيئة بايثون المدمجة
         run: python3 android/tools/build_env.py
 
