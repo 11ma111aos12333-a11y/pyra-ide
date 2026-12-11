@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# اختبار المحاكي: ينتظر إقلاع الخادم المدمج ثم يجلب الواجهة عبر adb forward
+set -u
+APK="$1"
+adb install -r "$APK" || (sleep 20 && adb install -r "$APK") || (sleep 20 && adb install -r "$APK")
+adb shell am start -n com.pyra.ide/.MainActivity
+
+LOG=/data/data/com.pyra.ide/files/pyra_py.log
+echo "── انتظار إقلاع بايثون+الخادم (حتى 15 دقيقة) ──"
+for i in $(seq 1 90); do
+  if adb shell "grep -q 'embedded server on' $LOG 2>/dev/null"; then
+    echo "✓ الخادم أعلن جاهزيته بعد $((i*10))ث"
+    break
+  fi
+  sleep 10
+done
+
+echo "── سجل بايثون ──"
+adb shell "cat $LOG 2>/dev/null" | tail -12
+
+echo "── إثبات HTTP: adb forward → curl ──"
+adb forward tcp:18000 tcp:8000 || true
+sleep 2
+ENV_JSON=$(curl -s -m 30 http://127.0.0.1:18000/api/env || true)
+echo "ENV: $ENV_JSON"
+if echo "$ENV_JSON" | grep -q '"embedded": true'; then
+  echo "✅✅ دليل قاطع: خادم بايثون المدمج يخدم داخل التطبيق"
+else
+  echo "⚠ لم أستطع تأكيد /api/env"
+fi
+echo "── صفحة الواجهة (أول 200 حرف) ──"
+curl -s -m 30 http://127.0.0.1:18000/ | head -c 200 || true
+echo
+adb exec-out screencap -p > boot_final.png
+echo "done"
