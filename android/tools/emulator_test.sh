@@ -15,6 +15,11 @@ for i in $(seq 1 90); do
   sleep 10
 done
 
+echo "── هل التطبيق يعمل؟ ──"
+adb shell "ps -A | grep pyra" || echo "✗ عملية التطبيق غير موجودة"
+adb shell "ls -la /data/data/com.pyra.ide/files/ 2>/dev/null" || echo "✗ لا مجلد files"
+echo "── آخر logcat للتطبيق ──"
+adb logcat -d -s PyraBridge:* PyraPython:* PyraUI:* 2>/dev/null | tail -25
 echo "── سجل بايثون ──"
 adb shell "cat $LOG 2>/dev/null" | tail -12
 
