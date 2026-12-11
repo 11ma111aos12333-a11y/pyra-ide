@@ -93,8 +93,15 @@ jobs:
             sleep 40
             adb exec-out screencap -p > boot1.png
             sleep 45
-            adb logcat -d | grep -E "PyraBridge|PyraPython|pyra" | tail -80
-            adb shell ls -la /data/data/com.pyra.ide/files/ 2>/dev/null || true
+            adb logcat -d | grep -E "PyraBridge|PyraPython|PyraUI" | tail -80
+            echo "──── pyra_native.log (stderr بايثون) ────"
+            adb shell run-as com.pyra.ide cat files/pyra_native.log 2>/dev/null | tail -30 || true
+            echo "──── pyra_py.log (bootstrap) ────"
+            adb shell run-as com.pyra.ide cat files/pyra_py.log 2>/dev/null | tail -20 || true
+            echo "──── هل port 8000 يستمع؟ ────"
+            adb shell "cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | grep -i 1F40" || echo "لم أجد منفذ 8000"
+            echo "──── هل الواجهة حمّلت؟ ────"
+            adb logcat -d | grep "PyraUI" | tail -5
             adb exec-out screencap -p > boot2.png
 
       - name: لقطات الشاشة

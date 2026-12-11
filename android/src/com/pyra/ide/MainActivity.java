@@ -91,8 +91,15 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
+                Log.i("PyraUI", "[ui] page loaded: " + url);
                 // امنح التركيز للمحرر تلقائيًا ليظهر المؤشر عند اللمس الفوري
                 view.requestFocus();
+            }
+
+            @Override
+            public void onReceivedError(WebView view, android.webkit.WebResourceRequest req,
+                                        android.webkit.WebResourceError err) {
+                Log.e("PyraUI", "[ui] error " + req.getUrl() + " → " + err.getDescription());
             }
         });
 
