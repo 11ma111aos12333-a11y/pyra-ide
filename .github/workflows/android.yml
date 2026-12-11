@@ -95,7 +95,12 @@ jobs:
           emulator-boot-timeout: 1200
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel off -memory 2048 -cores 2
           script: |
-            adb install -r dist/pyra.apk
+            ok=0
+            for i in 1 2 3 4; do
+              adb install -r dist/pyra.apk && ok=1 && break
+              echo "install retry $i…"; sleep 15; adb kill-server || true; adb start-server || true
+            done
+            [ "$ok" = "1" ] || { echo "install failed"; exit 1; }
             adb shell am start -n com.pyra.ide/.MainActivity
             sleep 200
             adb exec-out screencap -p > boot1.png
