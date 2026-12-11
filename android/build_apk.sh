@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# ═══════════════════════════════════════════════════════════════════════
+# بناء Pyra.apk المدمج بالكامل — بلا Gradle:
+#   aapt2 ← موارد  |  javac+d8 ← classes.dex  |  clang NDK ← libpyra_embed.so
+#   + jniLibs (محرك بايثون) + assets/pyra_env.zip  →  zipalign + apksigner
+#
+# المتطلبات: ANDROID_HOME فيه platforms;android-34، build-tools;34.0.0، ndk;*
+# ═══════════════════════════════════════════════════════════════════════
+set -euo pipefail
+
+SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
+BT=$(ls -d "$SDK"/build-tools/* 2>/dev/null | sort -V | tail -1)
+PLATFORM=$(ls -d "$SDK"/platforms/android-* 2>/dev/null | sort -V | tail -1)
+NDK=$(ls -d "$SDK"/ndk/* 2>/dev/null | sort -V | tail -1)
+[ -d "$BT" ] || { echo "✗ build-tools مفقودة"; exit 1; }
+[ -f "$PLATFORM/android.jar" ] || { echo "✗ android.jar مفقود"; exit 1; }
+[ -d "$NDK" ] || { echo "✗ NDK مفقود (مطلوب لبناء محرك JNI)"; exit 1; }
+echo "SDK: $SDK"; echo "NDK: $NDK"
+
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+BUILD="$ROOT/build"
+rm -rf "$BUILD" && mkdir -p "$BUILD"/{gen,classes,dex,res-compiled,apk,jniLibs}
+
+AAPT2="$BT/aapt2"; D8="$BT/d8"; ZIPALIGN="$BT/zipalign"; APKSIGNER="$BT/apksigner"
+MIN_SDK=24; TARGET_SDK=34; VERSION_CODE=2; VERSION_NAME="2.0"
+
+# ── 0) ضمان وجود الحزم المسبقة (assets + jniLibs + set of libpython)
+if [ ! -f "$ROOT/assets/pyra_env.zip" ] || [ ! -d "$ROOT/build_env/jniLibs" ]; then
+  echo "── 0) تجهيز bite بيئة بايثون ──"
+  python3 "$ROOT/tools/build_env.py"
+fi
+
+# ── 0.5) صفحة الترحيب الاحتياطية
+mkdir -p "$ROOT/res/raw" && cp "$ROOT/welcome.html" "$ROOT/res/raw/welcome.html" 2>/dev/null || true
+
+echo "── 1) موارد (aapt2 compile/link) ──"
+"$AAPT2" compile --dir "$ROOT/res" -o "$BUILD/res-compiled/res.zip"
+"$AAPT2" link -o "$BUILD/apk/base.apk" \
+  -I "$PLATFORM/android.jar" \
+  --manifest "$ROOT/AndroidManifest.xml" \
+  --java "$BUILD/gen" \
+  --min-sdk-version $MIN_SDK --target-sdk-version $TARGET_SDK \
+  --version-code $VERSION_CODE --version-name "$VERSION_NAME" \
+  --auto-add-overlay "$BUILD/res-compiled/res.zip"
+
+echo "── 2) محرك JNI (clang من NDK، ARM64 + x86_64) ──"
+CC_ARM64="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang++"
+CC_X64="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang++"
+for abi in arm64-v8a x86_64; do
+  [ -d "$ROOT/build_env/jniLibs/$abi" ] || continue
+  mkdir -p "$BUILD/jniLibs/$abi"
+  cp "$ROOT"/build_env/jniLibs/$abi/*.so "$BUILD/jniLibs/$abi/"
+  # أضف RPATH=$ORIGIN لضمان finding المساعدات
+  for so in "$BUILD/jniLibs/$abi/"*.so; do patchelf --set-rpath '$ORIGIN' "$so" 2>/dev/null || true; done
+done
+for pair in "arm64-v8a:$CC_ARM64" "x86_64:$CC_X64"; do
+  abi="${pair%%:*}"; cc="${pair##*:}"
+  [ -f "$cc" ] || continue
+  "$cc" -shared -fPIC -O2 -std=c++17 -static-libstdc++ \
+    -I"$ROOT/include/python3.10" "$ROOT/src/embed.cpp" \
+    -L"$BUILD/jniLibs/$abi" -lpython3.10 \
+    -Wl,--no-undefined -Wl,-rpath,'\$ORIGIN' -Wl,-soname,libpyra_embed.so \
+    -o "$BUILD/jniLibs/$abi/libpyra_embed.so" || { echo "✗ فشل بناء libpyra_embed ($abi)"; exit 1; }
+done
+patchelf --set-rpath '$ORIGIN' "$BUILD/jniLibs/arm64-v8a/libpyra_embed.so" 2>/dev/null || true
+
+echo "── 3) تجميع الجافا ──"
+find "$ROOT/src" "$BUILD/gen" -name "*.java" > "$BUILD/sources.txt"
+javac -encoding UTF-8 -source 11 -target 11 -classpath "$PLATFORM/android.jar" \
+  -d "$BUILD/classes" @"$BUILD/sources.txt" 2>&1 | tee "$BUILD/javac.log" || true
+if [ -n "$(find "$BUILD/classes" -name '*.class' | head -1)" ]; then :; else echo "✗ فشل javac"; cat "$BUILD/javac.log"; exit 1; fi
+
+echo "── 4) DEX (d8) ──"
+find "$BUILD/classes" -name "*.class" > "$BUILD/classes.txt"
+"$D8" --lib "$PLATFORM/android.jar" --min-api $MIN_SDK --output "$BUILD/dex" @"$BUILD/classes.txt"
+
+echo "── 5) تجميع APK ──"
+cp "$BUILD/apk/base.apk" "$BUILD/apk/unsigned.apk"
+(cd "$BUILD/dex" && zip -qj "$BUILD/apk/unsigned.apk" classes.dex)
+mkdir -p "$BUILD/assets"
+cp "$ROOT/welcome.html" "$BUILD/assets/welcome.html"
+[ -f "$ROOT/assets/pyra_env.zip" ] && cp "$ROOT/assets/pyra_env.zip" "$BUILD/assets/"
+(cd "$BUILD" && zip -qr "apk/unsigned.apk" assets)
+# jniLibs بلا ضغط (aapt2/packaging يتطلب stored لـ .so عند التثبيت)
+(cd "$BUILD" && zip -qr0 "apk/unsigned.apk" jniLibs)
+"$ZIPALIGN" -f -p 4 "$BUILD/apk/unsigned.apk" "$BUILD/apk/aligned.apk"
+ls -la "$BUILD/assets" "$BUILD/jniLibs/arm64-v8a" | head -12
+
+echo "── 6) توقيع ──"
+KS="$ROOT/keys/debug.jks"
+mkdir -p "$ROOT/keys"
+if [ ! -f "$KS" ]; then
+  keytool -genkeypair -keystore "$KS" -storepass pyra123 -keypass pyra123 \
+    -alias pyra -keyalg RSA -keysize 2048 -validity 10000 \
+    -dname "CN=Pyra IDE, OU=Pyra, O=Pyra, L=Cairo, C=EG" >/dev/null 2>&1
+fi
+"$APKSIGNER" sign --ks "$KS" --ks-pass pass:pyra123 --key-pass pass:pyra123 \
+  --out "$BUILD/pyra.apk" "$BUILD/apk/aligned.apk"
+"$APKSIGNER" verify "$BUILD/pyra.apk" && echo "✓ SIGNED"
+
+echo
+echo "🎉 APK: $BUILD/pyra.apk"
+ls -la "$BUILD/pyra.apk"

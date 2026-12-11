@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="PyraTheme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#070b16</item>
+        <item name="android:statusBarColor">#0b1120</item>
+        <item name="android:navigationBarColor">#0b1120</item>
+    </style>
+</resources>

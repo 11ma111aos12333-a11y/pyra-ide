@@ -1,0 +1,1368 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pyra ⚡ — استوديو بايثون</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%232dd4a7'/%3E%3Cstop offset='1' stop-color='%233b82f6'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='14' fill='%230b1020'/%3E%3Cpath d='M32 8 L54 30 L44 54 L20 54 L10 30 Z' fill='none' stroke='url(%23g)' stroke-width='4' stroke-linejoin='round'/%3E%3Cpath d='M32 20 L40 32 L32 44 L24 32 Z' fill='url(%23g)'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/fonts.css">
+<link rel="stylesheet" href="/static/vendor/codemirror.min.css">
+<link rel="stylesheet" href="/static/vendor/show-hint.min.css">
+<style>
+:root{
+  --bg:#070b16; --bg2:#0b1120; --panel:#0e1730; --panel2:#132043; --card:#101a33;
+  --line:#1e2c4e; --line2:#2a3d67; --text:#eaf1ff; --muted:#8fa3c8; --dim:#5d719a;
+  --acc:#2dd4a7; --acc2:#38bdf8; --blue:#3b82f6; --danger:#fb7185; --warn:#fbbf24;
+  --shadow:0 14px 40px rgba(0,0,0,.45);
+  --mono:'JetBrains Mono', ui-monospace, Consolas, monospace;
+  --ui:'Cairo', system-ui, 'Segoe UI', sans-serif;
+}
+*{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+html{overflow-x:hidden}
+body{
+  margin:0; font-family:var(--ui); color:var(--text); background:
+  radial-gradient(1200px 700px at 85% -10%, rgba(56,189,248,.10), transparent 55%),
+  radial-gradient(900px 600px at -10% 110%, rgba(45,212,167,.08), transparent 55%),
+  var(--bg);
+  overflow:hidden;
+  overflow-x:hidden;
+  max-width:100vw;
+}
+button{font-family:inherit}
+::-webkit-scrollbar{width:11px;height:11px}
+::-webkit-scrollbar-thumb{background:#25355c;border-radius:8px;border:3px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-thumb:hover{background:#33477a;background-clip:content-box;border:3px solid transparent}
+::-webkit-scrollbar-track{background:transparent}
+
+/* ══════════ الهيكل ══════════ */
+.app{display:flex;flex-direction:column;height:100vh;height:100dvh}
+.topbar{
+  display:flex;align-items:center;gap:14px;padding:10px 16px;flex-wrap:wrap;
+  background:linear-gradient(180deg, rgba(19,32,67,.75), rgba(10,16,32,.65));
+  border-bottom:1px solid var(--line); backdrop-filter:blur(14px); z-index:30;
+}
+.brand{display:flex;align-items:center;gap:10px;user-select:none}
+.brand .logo{width:38px;height:38px;filter:drop-shadow(0 4px 14px rgba(45,212,167,.35))}
+.brand h1{font-size:19px;margin:0;font-weight:900;letter-spacing:.3px}
+.brand small{display:block;font-size:10.5px;color:var(--muted);font-weight:600;margin-top:-2px}
+.spacer{flex:1}
+.chip{
+  display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted);
+  background:var(--panel);border:1px solid var(--line);padding:5px 10px;border-radius:999px;
+  white-space:nowrap;
+}
+.chip b{color:var(--text);font-weight:700}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--acc);box-shadow:0 0 8px var(--acc)}
+.chip.warn .dot{background:var(--warn);box-shadow:0 0 8px var(--warn)}
+.chip.err .dot{background:var(--danger);box-shadow:0 0 8px var(--danger)}
+
+.btn{
+  display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line2);
+  background:var(--panel);color:var(--text);padding:8px 14px;border-radius:10px;
+  font-size:13px;font-weight:700;cursor:pointer;transition:.18s;white-space:nowrap;
+}
+.btn:hover{background:var(--panel2);border-color:#3a5089;transform:translateY(-1px)}
+.btn:active{transform:translateY(0)}
+.btn:disabled{opacity:.4;cursor:not-allowed;transform:none}
+.btn svg{width:15px;height:15px}
+.btn-run{
+  background:linear-gradient(135deg,#0ea47a,#22c58b 55%,#19b3c9);border:none;color:#03251c;
+  box-shadow:0 6px 22px rgba(45,212,167,.35);
+}
+.btn-run:hover{filter:brightness(1.08);background:linear-gradient(135deg,#0ea47a,#22c58b 55%,#19b3c9)}
+.btn-stop{color:var(--danger);border-color:rgba(251,113,133,.35);background:rgba(251,113,133,.06)}
+.btn-stop:disabled{color:#4c5d80;border-color:var(--line);background:transparent}
+.btn-stop:hover{background:rgba(251,113,133,.14)}
+.btn.icon{padding:8px 10px}
+select.mode{
+  background:var(--panel);color:var(--text);border:1px solid var(--line2);
+  border-radius:10px;padding:8px 10px;font-size:12.5px;font-weight:700;font-family:inherit;
+  outline:none;cursor:pointer;
+}
+.kbd{font-family:var(--mono);font-size:10px;background:#0a1329;border:1px solid var(--line2);
+  border-bottom-width:2px;border-radius:5px;padding:1px 5px;color:var(--muted)}
+
+/* ══════════ الجسم ══════════ */
+.main{flex:1;display:flex;min-height:0;position:relative}
+.sidebar{
+  width:242px;min-width:242px;display:flex;flex-direction:column;
+  background:linear-gradient(180deg, rgba(16,26,51,.55), rgba(11,17,32,.35));
+  border-left:1px solid var(--line); min-height:0;
+}
+.side-head{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:13px 14px 9px;font-size:12px;font-weight:800;color:var(--muted);letter-spacing:.4px;
+}
+.side-head .mini{
+  border:none;background:var(--panel2);color:var(--acc);width:24px;height:24px;border-radius:7px;
+  font-size:16px;font-weight:900;cursor:pointer;line-height:1;border:1px solid var(--line2);
+  display:inline-flex;align-items:center;justify-content:center;
+}
+.side-head .mini:hover{background:#1a2a52}
+.file-list{list-style:none;margin:0;padding:0 8px;overflow-y:auto;flex:1 1 auto;min-height:60px}
+.file-list li{
+  display:flex;align-items:center;gap:8px;padding:8px 9px;border-radius:9px;cursor:pointer;
+  font-size:13px;color:#c7d5f2;border:1px solid transparent;transition:.15s;position:relative;
+}
+.file-list li:hover{background:rgba(56,189,248,.06)}
+.file-list li.active{background:linear-gradient(90deg, rgba(45,212,167,.13), rgba(56,189,248,.07));border-color:rgba(45,212,167,.3);color:#fff}
+.file-list li .fi{font-size:14px;flex:none;opacity:.9}
+.file-list li .fn{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:ltr;text-align:left;font-family:var(--mono);font-size:11.5px}
+.file-list li .fs{font-size:9.5px;color:var(--dim);flex:none}
+.file-list li .del{opacity:0;color:var(--danger);font-weight:900;padding:0 3px;flex:none}
+.file-list li:hover .del{opacity:.8}
+.side-foot{padding:10px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:7px}
+.side-foot .btn{justify-content:center;font-size:12px;padding:7px 10px}
+.side-foot .upbtn{border-style:dashed;color:#bcd0f5;background:rgba(56,189,248,.05);width:100%}
+.templates{display:flex;gap:5px;flex-wrap:wrap}
+.tpl{
+  font-size:10.5px;padding:4px 8px;border-radius:999px;cursor:pointer;font-weight:700;
+  background:rgba(56,189,248,.08);color:#9fd4ff;border:1px solid rgba(56,189,248,.25);
+  white-space:nowrap;
+}
+.tpl:hover{background:rgba(56,189,248,.16)}
+
+/* ══════════ المحرر ══════════ */
+.editor-zone{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
+.editor-head{
+  display:flex;align-items:center;gap:10px;padding:7px 14px;border-bottom:1px solid var(--line);
+  background:rgba(13,21,42,.5);min-height:42px;
+}
+.tab{
+  display:inline-flex;align-items:center;gap:8px;background:var(--panel2);
+  border:1px solid var(--line2);border-bottom:none;padding:6px 14px;border-radius:9px 9px 0 0;
+  font-size:12.5px;font-family:var(--mono);direction:ltr;color:#cfe0ff;position:relative;top:3px;
+}
+.tab .py{color:#ffd35c;font-weight:800}
+.tab .mod{color:var(--warn);font-size:15px;line-height:0}
+.editor-head .meta{font-size:11px;color:var(--dim);display:flex;gap:10px;align-items:center}
+.editor-wrap{flex:1;min-height:0;position:relative;background:#0a1122}
+.editor-wrap .CodeMirror{
+  position:absolute;inset:0;height:auto;
+  font-family:var(--mono);font-size:13.5px;line-height:1.65;
+  background:transparent;color:#dfe9ff;direction:ltr;
+}
+.editor-wrap .CodeMirror-scroll{min-height:0}
+.CodeMirror-gutters{background:#0a1122;border-left:none;border-right:1px solid var(--line)}
+.CodeMirror-linenumber{color:#42598a;font-size:11px}
+.CodeMirror-cursor{border-right:2px solid var(--acc);border-left:none}
+.CodeMirror-selected{background:rgba(59,130,246,.25)!important}
+.CodeMirror-activeline-background{background:rgba(56,189,248,.05)}
+.cm-s-default .cm-keyword{color:#ff7ab2;font-weight:600}
+.cm-s-default .cm-def{color:#7dd3fc}
+.cm-s-default .cm-variable{color:#dfe9ff}
+.cm-s-default .cm-variable-2{color:#a5b4fc}
+.cm-s-default .cm-property{color:#93c5fd}
+.cm-s-default .cm-operator{color:#f0abfc}
+.cm-s-default .cm-string{color:#7ee2a8}
+.cm-s-default .cm-string-2{color:#7ee2a8}
+.cm-s-default .cm-number{color:#fbbf24}
+.cm-s-default .cm-comment{color:#5d719a;font-style:italic}
+.cm-s-default .cm-builtin{color:#fda4af}
+.cm-s-default .cm-meta{color:#c4b5fd}
+.cm-s-default .cm-atom{color:#67e8f9}
+.CodeMirror-matchingbracket{color:#2dd4a7!important;background:rgba(45,212,167,.15);border-radius:2px}
+/* محاذاة عربية داخل المحرر: النصوص العربية تُعرض من اليمين والكود يبقى LTR */
+.CodeMirror{text-align:left}
+.CodeMirror pre.CodeMirror-line{direction:ltr}
+.CodeMirror-hints{background:#101a33;border:1px solid var(--line2);border-radius:9px;box-shadow:var(--shadow)}
+.CodeMirror-hint{color:#cfe0ff;font-family:var(--mono);font-size:12px}
+li.CodeMirror-hint-active{background:#1d2f5c;color:#fff}
+
+/* ══════════ لوحة الإخراج ══════════ */
+.dock{
+  height:265px;min-height:110px;max-height:70vh;display:flex;flex-direction:column;
+  border-top:1px solid var(--line);background:rgba(9,14,28,.72);backdrop-filter:blur(10px);
+}
+.dock-resize{height:7px;cursor:ns-resize;flex:none;position:relative;top:-4px;z-index:5}
+.dock-resize::after{content:"";position:absolute;left:50%;top:3px;width:44px;height:2px;margin-left:-22px;border-radius:2px;background:var(--line2)}
+.dock-resize:hover::after{background:var(--acc)}
+.dock-tabs{display:flex;align-items:center;gap:5px;padding:6px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.dtab{
+  border:none;background:transparent;color:var(--muted);font-size:12.5px;font-weight:800;
+  padding:6px 13px;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;
+  font-family:inherit;
+}
+.dtab:hover{color:var(--text);background:rgba(56,189,248,.06)}
+.dtab.active{color:#04231a;background:linear-gradient(135deg,#2dd4a7,#22c0d6);box-shadow:0 4px 14px rgba(45,212,167,.25)}
+.dtab .badge{background:rgba(0,0,0,.22);border-radius:99px;font-size:9.5px;padding:1px 6px}
+.dock-tabs .spacer{flex:1}
+.statusline{font-size:11px;color:var(--dim);display:flex;align-items:center;gap:8px}
+.dock-body{flex:1;min-height:0;position:relative}
+.pane{position:absolute;inset:0;display:none;overflow:auto}
+.pane.active{display:block}
+
+#term{
+  margin:0;padding:12px 16px;min-height:100%;font-family:var(--mono);font-size:12.8px;
+  line-height:1.6;color:#c9d8f5;white-space:pre-wrap;word-break:break-word;direction:ltr;text-align:left;
+}
+#term .sys{color:#6d84b4;font-style:italic}
+#term .err{color:#fda4af}
+#term .in{color:#2dd4a7}
+.input-row{
+  display:none;align-items:center;gap:8px;padding:7px 12px;border-top:1px solid var(--line);
+  background:#0c142a;position:sticky;bottom:0;
+}
+.input-row.show{display:flex}
+.input-row .pr{color:var(--acc);font-family:var(--mono);font-size:12px;white-space:nowrap;max-width:45%;overflow:hidden;text-overflow:ellipsis}
+.input-row input{
+  flex:1;background:#070d1d;border:1px solid var(--line2);border-radius:9px;color:var(--text);
+  padding:9px 12px;font-family:var(--mono);font-size:13px;outline:none;
+}
+.input-row input:focus{border-color:var(--acc);box-shadow:0 0 0 3px rgba(45,212,167,.13)}
+
+/* المعاينة */
+#previewEmpty{
+  height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
+  color:var(--dim);font-size:13px;text-align:center;padding:16px;
+}
+#previewEmpty .big{font-size:30px;opacity:.85}
+#previewEmpty .hintchips{display:flex;gap:7px;flex-wrap:wrap;justify-content:center;margin-top:2px}
+.turtle-wrap{height:100%;display:none;flex-direction:column;align-items:center;justify-content:center;padding:10px 14px;gap:6px}
+.turtle-wrap.show{display:flex}
+#turtleCanvas{
+  max-width:100%;max-height:calc(100% - 34px);border-radius:12px;
+  box-shadow:0 10px 34px rgba(0,0,0,.5);border:1px solid var(--line2);
+}
+.turtle-bar{display:flex;gap:8px;align-items:center}
+.turtle-bar .btn{font-size:11px;padding:5px 10px}
+
+#tkWrap{height:100%;display:none;overflow:auto;padding:14px;position:relative}
+#tkWrap.show{display:block}
+.tkwindow{
+  background:linear-gradient(180deg,#e8edf7,#d8e0ef);border-radius:12px;overflow:hidden;
+  box-shadow:0 16px 44px rgba(0,0,0,.55);width:max-content;min-width:300px;max-width:100%;
+  color:#111827;border:1px solid #b7c3da;margin:0 auto;
+}
+.tk-title{background:linear-gradient(180deg,#cfd8ea,#c2cde3);padding:7px 12px;font-size:12px;font-weight:800;color:#2b3a5c;display:flex;align-items:center;gap:7px;border-bottom:1px solid #a9b6d1}
+.tk-title .tdots{display:flex;gap:4px}
+.tk-title .tdots i{width:9px;height:9px;border-radius:50%;background:#f87171;display:inline-block}
+.tk-title .tdots i:nth-child(2){background:#fbbf24}
+.tk-title .tdots i:nth-child(3){background:#34d399}
+.tk-body{padding:14px;display:flex;flex-direction:column;gap:9px;min-height:60px}
+.tkw{font-size:13px;color:#111827}
+.tkw.btnw{
+  background:linear-gradient(180deg,#f4f6fb,#dbe2f0);border:1px solid #a9b6d1;border-radius:7px;
+  padding:8px 16px;width:max-content;min-width:110px;text-align:center;font-weight:700;cursor:pointer;
+  box-shadow:0 1px 2px rgba(0,0,0,.12), inset 0 1px 0 rgba(255,255,255,.7);
+}
+.tkw.btnw:hover{background:linear-gradient(180deg,#fbfdff,#e7edf9)}
+.tkw.entryw{background:#fff;border:1px solid #8b9bbd;border-radius:5px;padding:6px 9px;min-height:32px;font-family:var(--ui);color:#111827;box-shadow:inset 0 1px 3px rgba(0,0,0,.1)}
+.tkw.textw{background:#fff;border:1px solid #8b9bbd;border-radius:5px;padding:8px;font-family:var(--mono);font-size:12px;min-height:70px;white-space:pre-wrap;color:#0f172a;box-shadow:inset 0 1px 3px rgba(0,0,0,.1)}
+
+#winWrap{height:100%;display:none;flex-direction:column;padding:10px;gap:8px}
+#winWrap.show{display:flex}
+.win-toolbar{display:flex;gap:8px;align-items:center;font-size:11px;color:var(--muted);flex:none;flex-wrap:wrap}
+.win-toolbar .live{display:inline-flex;align-items:center;gap:6px;font-weight:800;color:var(--acc)}
+.win-frame{
+  flex:1;min-height:0;position:relative;display:flex;align-items:center;justify-content:center;
+  overflow:hidden;border-radius:12px;border:1px solid var(--line2);
+  background:linear-gradient(135deg,#0a1122,#0e1730);outline:none;cursor:crosshair;
+}
+.win-frame:focus{border-color:var(--acc);box-shadow:0 0 0 3px rgba(45,212,167,.12)}
+#winImg{max-width:100%;max-height:100%;image-rendering:auto;pointer-events:none;display:none}
+.win-frame .waiting{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:var(--dim);font-size:13px}
+.spinner{width:26px;height:26px;border-radius:50%;border:3px solid var(--line2);border-top-color:var(--acc);animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* الحزم */
+#packagesPane{padding:0}
+.pip-hero{padding:14px 16px 4px}
+.pip-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pip-row input{
+  flex:1;min-width:200px;background:#070d1d;border:1px solid var(--line2);border-radius:10px;
+  color:var(--text);padding:10px 13px;font-family:var(--mono);font-size:13px;outline:none;direction:ltr;text-align:left;
+}
+.pip-row input:focus{border-color:var(--acc);box-shadow:0 0 0 3px rgba(45,212,167,.13)}
+.pip-row .btn{font-size:12.5px}
+.pip-note{font-size:11px;color:var(--dim);margin:7px 2px 0}
+#pipLog{
+  margin:10px 16px;padding:10px 12px;max-height:120px;overflow:auto;font-family:var(--mono);
+  font-size:11px;line-height:1.5;color:#9fb4dc;background:#070d1d;border:1px solid var(--line);
+  border-radius:10px;white-space:pre-wrap;direction:ltr;text-align:left;display:none;
+}
+#pipLog.show{display:block}
+.pkg-head{display:flex;align-items:center;gap:10px;padding:6px 16px 8px;font-size:12px;color:var(--muted);font-weight:800}
+.pkg-head input{
+  flex:1;background:#0a1428;border:1px solid var(--line);border-radius:8px;color:var(--text);
+  padding:6px 11px;font-size:12px;outline:none;font-family:var(--mono);direction:ltr;text-align:left;
+}
+.pkg-list{display:flex;flex-wrap:wrap;gap:7px;padding:0 16px 16px}
+.pkg{
+  display:inline-flex;align-items:center;gap:7px;background:rgba(16,26,51,.85);
+  border:1px solid var(--line);border-radius:999px;padding:5px 11px;font-size:11.5px;
+  font-family:var(--mono);direction:ltr;
+}
+.pkg b{color:#bfe3ff;font-weight:600}
+.pkg i{color:var(--dim);font-style:normal;font-size:10px}
+.pkg .x{color:var(--danger);cursor:pointer;font-weight:900;opacity:.55;font-size:13px;line-height:0}
+.pkg .x:hover{opacity:1}
+.pkg-more{color:var(--dim);font-size:11px;padding:6px 4px}
+
+/* توستس */
+#toasts{position:fixed;bottom:18px;left:18px;display:flex;flex-direction:column;gap:9px;z-index:200;max-width:min(400px,90vw)}
+.toast{
+  background:linear-gradient(180deg,#12203f,#0d1730);border:1px solid var(--line2);
+  border-radius:12px;padding:11px 14px;box-shadow:var(--shadow);font-size:12.5px;
+  animation:slidein .28s ease;display:flex;gap:9px;align-items:flex-start;
+}
+.toast .ic{font-size:15px;flex:none;margin-top:1px}
+.toast.ok{border-color:rgba(45,212,167,.4)}
+.toast.err{border-color:rgba(251,113,133,.45)}
+.toast.warn{border-color:rgba(251,191,36,.4)}
+.toast b{display:block;margin-bottom:2px}
+.toast div{color:var(--muted);white-space:pre-wrap;word-break:break-word;max-height:120px;overflow:auto}
+@keyframes slidein{from{transform:translateX(-30px);opacity:0}to{transform:none;opacity:1}}
+
+/* موبايل */
+.menu-btn{display:none}
+@media (max-width:880px){
+  .topbar{gap:5px;padding:6px 8px;flex-wrap:nowrap}
+  .brand small{display:none}
+  .brand h1{font-size:15px}
+  .brand .logo{width:26px;height:26px}
+  .brand{gap:6px;flex:none}
+  .chip.hide-sm{display:none}
+  .menu-btn{display:inline-flex;flex:none}
+  select.mode{flex:none;max-width:104px;font-size:11px;padding:6px 5px}
+  .spacer{display:none}
+  .btn{padding:7px 10px;font-size:12px;flex:none}
+  .btn.icon{padding:7px 8px}
+  .sidebar{
+    position:absolute;inset:0 auto 0 0;z-index:40;transform:translateX(-105%);
+    transition:.22s;background:#0b1325f2;backdrop-filter:blur(16px);border-left:none;border-right:1px solid var(--line);
+    box-shadow:20px 0 60px rgba(0,0,0,.5);
+  }
+  .sidebar.open{transform:none}
+  .dock{height:38vh}
+  .btn span.txt{display:none}
+  .btn-run span.txt{display:inline}
+}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- ═════ شريط علوي ═════ -->
+  <header class="topbar">
+    <button class="btn icon menu-btn" id="btnMenu" title="الملفات">☰</button>
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 64 64" fill="none">
+        <defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#2dd4a7"/><stop offset="1" stop-color="#3b82f6"/>
+        </linearGradient></defs>
+        <path d="M32 5 L57 29 L46 57 L18 57 L7 29 Z" stroke="url(#lg)" stroke-width="4.5" stroke-linejoin="round"/>
+        <path d="M32 18 L41 32 L32 46 L23 32 Z" fill="url(#lg)"/>
+      </svg>
+      <div><h1>Pyra</h1><small>استوديو بايثون كامل في المتصفح</small></div>
+    </div>
+    <div class="spacer"></div>
+    <span class="chip hide-sm" id="envChip"><span class="dot"></span> <span id="envText">بايثون</span></span>
+    <span class="chip hide-sm" id="stateChip"><span class="dot"></span> <span id="stateText">جاهز</span></span>
+    <select class="mode hide-sm" id="runMode" title="طريقة تشغيل واجهات turtle/tkinter">
+      <option value="auto">تلقائي</option>
+      <option value="light">Pyra Light (داخل الصفحة)</option>
+      <option value="window">نافذة حقيقية (Xvfb)</option>
+    </select>
+    <button class="btn" id="btnSave" title="حفظ (Ctrl+S)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg>
+      <span class="txt">حفظ</span>
+    </button>
+    <button class="btn btn-run" id="btnRun">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+      <span class="txt">تشغيل</span>
+    </button>
+    <button class="btn btn-stop" id="btnStop" disabled>
+      <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+      <span class="txt">إيقاف</span>
+    </button>
+  </header>
+
+  <div class="main">
+    <!-- ═════ الملفات ═════ -->
+    <aside class="sidebar" id="sidebar">
+      <div class="side-head">
+        <span>📁 ملفاتي</span>
+        <button class="mini" id="btnNewFile" title="ملف جديد">+</button>
+      </div>
+      <ul class="file-list" id="fileList"></ul>
+      <div class="side-foot">
+        <div class="templates">
+          <span class="tpl" data-tpl="turtle">🐢 turtle</span>
+          <span class="tpl" data-tpl="tk">🪟 tkinter</span>
+          <span class="tpl" data-tpl="input">⌨️ إدخال</span>
+          <span class="tpl" data-tpl="blank">📄 فارغ</span>
+        </div>
+        <label class="btn upbtn">
+          <span>⬆️ رفع ملفات .py</span>
+          <input type="file" id="upload" multiple accept=".py,.txt,.json,.md,.csv" hidden>
+        </label>
+      </div>
+    </aside>
+
+    <!-- ═════ المحرر + اللوحة ═════ -->
+    <section class="editor-zone">
+      <div class="editor-head">
+        <div class="tab"><span class="py">py</span><span id="tabName">main.py</span><span class="mod" id="modDot" style="display:none">●</span></div>
+        <div class="spacer"></div>
+        <div class="meta">
+          <span id="caretMeta">سطر 1، عمود 1</span>
+          <span class="kbd">Ctrl+Enter</span> تشغيل
+        </div>
+      </div>
+      <div class="editor-wrap"><textarea id="code" spellcheck="false"></textarea></div>
+
+      <div class="dock" id="dock">
+        <div class="dock-resize" id="dockResize"></div>
+        <div class="dock-tabs">
+          <button class="dtab active" data-pane="terminal">▶ الطرفية</button>
+          <button class="dtab" data-pane="preview">🖼️ المعاينة <span class="badge" id="previewBadge" style="display:none">!</span></button>
+          <button class="dtab" data-pane="packages">📦 الحزم (pip)</button>
+          <div class="spacer"></div>
+          <div class="statusline" id="runStatus"></div>
+          <button class="btn icon" id="btnClearTerm" title="مسح الطرفية" style="padding:5px 8px;font-size:12px">🧹</button>
+        </div>
+        <div class="dock-body">
+          <div class="pane active" id="pane-terminal">
+            <pre id="term"><span class="sys">‏⚡ مرحبًا في Pyra — اكتب كودك واضغط «تشغيل» أو Ctrl+Enter.
+‏💡 جرّب: turtle للرسم، tkinter للواجهات، input() للإدخال التفاعلي، وpip لتثبيت أي حزمة.</span></pre>
+            <div class="input-row" id="inputRow">
+              <span class="pr" id="inputPrompt">input() ›</span>
+              <input id="stdin" placeholder="اكتب هنا واضغط Enter…" autocomplete="off" dir="auto">
+            </div>
+          </div>
+          <div class="pane" id="pane-preview">
+            <div id="previewEmpty">
+              <div class="big">🐢 🪟</div>
+              <div><b>المعاينة هنا</b><br>شغّل كود turtle أو tkinter ليظهر في هذه النافذة</div>
+              <div class="hintchips">
+                <span class="tpl" data-tpl="turtle">جرّب مثال السلحفاة</span>
+                <span class="tpl" data-tpl="tk">جرّب مثال tkinter</span>
+              </div>
+            </div>
+            <div class="turtle-wrap" id="turtleWrap">
+              <canvas id="turtleCanvas" width="640" height="480"></canvas>
+              <div class="turtle-bar">
+                <button class="btn" id="btnTurtleDl">⬇️ تنزيل PNG</button>
+                <span class="chip" style="font-size:10.5px">وضع Pyra Light</span>
+              </div>
+            </div>
+            <div id="tkWrap"></div>
+            <div id="winWrap">
+              <div class="win-toolbar">
+                <span class="live"><span class="dot"></span> نافذة حقيقية — انقر داخل الصورة للتفاعل</span>
+                <span style="color:var(--dim)">لوحة المفاتيح تعمل بعد النقر على الصورة</span>
+              </div>
+              <div class="win-frame" id="winFrame" tabindex="0">
+                <img id="winImg" alt="">
+                <div class="waiting" id="winWaiting">
+                  <div class="spinner"></div>
+                  <div>أفتح النافذة…</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="pane" id="pane-packages">
+            <div class="pip-hero">
+              <div class="pip-row">
+                <input id="pipName" placeholder="requests  |  numpy==1.26  |  pillow rich …" spellcheck="false">
+                <button class="btn btn-run" id="btnPipInstall">📦 تثبيت</button>
+              </div>
+              <div class="pip-note">تثبيت حقيقي عبر pip في بيئة الخادم — الحزم تظهر فورًا لباقي الأكواد.</div>
+            </div>
+            <pre id="pipLog"></pre>
+            <div class="pkg-head">
+              <span>المثبتة (<span id="pkgCount">0</span>)</span>
+              <input id="pkgSearch" placeholder="بحث…" spellcheck="false">
+            </div>
+            <div class="pkg-list" id="pkgList"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<div id="toasts"></div>
+
+<script src="/static/vendor/codemirror.min.js"></script>
+<script src="/static/vendor/python.min.js"></script>
+<script src="/static/vendor/closebrackets.min.js"></script>
+<script src="/static/vendor/matchbrackets.min.js"></script>
+<script src="/static/vendor/active-line.min.js"></script>
+<script src="/static/vendor/comment.min.js"></script>
+<script src="/static/vendor/show-hint.min.js"></script>
+<script>
+/* ═════════════════════════ Pyra IDE ═════════════════════════ */
+const $  = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+
+let WS = "my_workspace";
+let currentFile = "main.py";
+let dirty = false;
+let currentRun = null;      // {id, mode}
+let es = null;
+let screenTimer = null;
+let winToken = null;
+let runInputPending = false;
+let lastPreview = { turtle: null, tk: null };
+
+const state = { running: false };
+
+/* ───────── أدوات واجهة ───────── */
+function toast(kind, title, msg, ms=4200){
+  const t = document.createElement("div");
+  t.className = "toast " + (kind||"ok");
+  t.innerHTML = `<span class="ic">${kind==="err"?"⚠️":kind==="warn"?"💡":"✅"}</span><div style="flex:1"><b></b><div></div></div>`;
+  t.querySelector("b").textContent = title;
+  t.querySelector("div div").textContent = msg || "";
+  $("#toasts").appendChild(t);
+  setTimeout(()=>{ t.style.transition=".3s"; t.style.opacity=0; t.style.transform="translateX(-20px)"; setTimeout(()=>t.remove(),320); }, ms);
+}
+function setState(txt, cls){
+  $("#stateText").textContent = txt;
+  $("#stateChip").className = "chip hide-sm" + (cls?(" "+cls):"");
+}
+function esc(s){ return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+function termAppend(txt, cls){
+  const term = $("#term");
+  const span = document.createElement("span");
+  if(cls) span.className = cls;
+  span.textContent = txt;
+  term.appendChild(span);
+  // حد للنمو
+  if(term.textContent.length > 380000) term.textContent = term.textContent.slice(-250000);
+  term.scrollTop = term.scrollHeight;
+}
+function termClear(){ $("#term").innerHTML = ""; }
+
+/* ───────── التبويبات ───────── */
+function showPane(name){
+  $$(".dtab").forEach(b => b.classList.toggle("active", b.dataset.pane === name));
+  $$(".pane").forEach(p => p.classList.toggle("active", p.id === "pane-" + name));
+  if(name === "preview") $("#previewBadge").style.display = "none";
+  if(name === "packages" && !pkgLoaded) loadPackages();
+  if(name === "preview" && lastPreview.turtle && !lastPreview.tk) {} // لا شيء
+}
+$$(".dtab").forEach(b => b.addEventListener("click", () => showPane(b.dataset.pane)));
+
+/* ───────── المحرر ───────── */
+const editor = CodeMirror.fromTextArea($("#code"), {
+  lineNumbers: true, mode: "python", indentUnit: 4, tabSize: 4,
+  lineWrapping: true, autoCloseBrackets: true, matchBrackets: true,
+  styleActiveLine: true,
+  extraKeys: {
+    "Tab": cm => cm.replaceSelection("    ", "end"),
+    "Ctrl-S": () => saveFile(),
+    "Cmd-S": () => saveFile(),
+    "Ctrl-Enter": () => runCode(),
+    "Cmd-Enter": () => runCode(),
+    "Ctrl-/": "toggleComment",
+    "Ctrl-Space": cm => cm.showHint({hint: pyHints, completeSingle: false}),
+  },
+});
+editor.on("change", () => { if(!dirty){ dirty = true; $("#modDot").style.display = "inline"; } });
+editor.on("cursorActivity", () => {
+  const c = editor.getCursor();
+  $("#caretMeta").textContent = `سطر ${c.line+1}، عمود ${c.ch+1}`;
+});
+function pyHints(cm){
+  const cur = cm.getCursor();
+  const word = (cm.getRange({line:cur.line, ch:0}, cur).match(/[\w.]+$/) || [""])[0];
+  if(!word) return null;
+  const text = cm.getValue();
+  const words = new Set();
+  (text.match(/\b[A-Za-z_][A-Za-z0-9_]{2,}\b/g) || []).forEach(w => words.add(w));
+  ["print","input","range","len","str","int","float","list","dict","tuple","set",
+   "for","while","if","elif","else","def","class","return","import","from","try",
+   "except","finally","with","as","lambda","yield","True","False","None","turtle",
+   "tkinter","mainloop","forward","backward","left","right","goto","color","pencolor",
+   "fillcolor","begin_fill","end_fill","circle","write","Screen","Tk","Label","Button",
+   "Entry","Text","pack","geometry","title"].forEach(w=>words.add(w));
+  const list = [...words].filter(w => w.toLowerCase().startsWith(word.toLowerCase()) && w !== word).slice(0, 14);
+  if(!list.length) return null;
+  const start = cur.ch - word.length;
+  return {list, from: CodeMirror.Pos(cur.line, start), to: cur};
+}
+
+/* ───────── الملفات ───────── */
+async function refreshFiles(){
+  try{
+    const r = await fetch(`/api/files?ws=${encodeURIComponent(WS)}`);
+    const d = await r.json();
+    if(!d.ok) return;
+    const ul = $("#fileList");
+    ul.innerHTML = "";
+    d.files.forEach(f => {
+      const li = document.createElement("li");
+      li.className = f.name === currentFile ? "active" : "";
+      const kb = f.size > 1024 ? (f.size/1024).toFixed(1)+"K" : f.size+"B";
+      li.innerHTML = `<span class="fi">${f.name.endsWith(".py")?"🐍":"📄"}</span>
+        <span class="fn"></span><span class="fs">${kb}</span><span class="del" title="حذف">✕</span>`;
+      li.querySelector(".fn").textContent = f.name;
+      li.addEventListener("click", e => {
+        if(e.target.classList.contains("del")){ delFile(f.name); return; }
+        openFile(f.name);
+        $("#sidebar").classList.remove("open");
+      });
+      ul.appendChild(li);
+    });
+  }catch(e){ console.warn(e); }
+}
+async function openFile(name){
+  if(dirty) await saveFile(true);
+  try{
+    const r = await fetch(`/api/file?ws=${encodeURIComponent(WS)}&name=${encodeURIComponent(name)}`);
+    const d = await r.json();
+    if(!d.ok){ toast("err","تعذّر فتح الملف", d.error); return; }
+    currentFile = name;
+    $("#tabName").textContent = name;
+    editor.setValue(d.content);
+    dirty = false; $("#modDot").style.display = "none";
+    editor.clearHistory();
+    refreshFiles();
+  }catch(e){ toast("err","خطأ", String(e)); }
+}
+async function saveFile(silent){
+  try{
+    const r = await fetch("/api/file", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({ws:WS, name: currentFile, content: editor.getValue()})
+    });
+    const d = await r.json();
+    if(!d.ok) throw new Error(d.error || "فشل الحفظ");
+    dirty = false; $("#modDot").style.display = "none";
+    if(!silent) toast("ok","تم الحفظ", currentFile, 1600);
+    refreshFiles();
+  }catch(e){ toast("err","تعذّر الحفظ", String(e.message||e)); }
+}
+async function delFile(name){
+  if(!confirm(`حذف الملف ${name}؟`)) return;
+  await fetch(`/api/file?ws=${encodeURIComponent(WS)}&name=${encodeURIComponent(name)}`, {method:"DELETE"});
+  if(name === currentFile){ currentFile = "main.py"; await openFile("main.py").catch(()=>{}); }
+  refreshFiles();
+}
+$("#btnNewFile").addEventListener("click", async () => {
+  let n = prompt("اسم الملف الجديد (ينتهي بـ .py):", "script.py");
+  if(!n) return;
+  n = n.trim();
+  if(!n.endsWith(".py")) n += ".py";
+  if(!/^[\w\u0600-\u06FF.\- ]+$/.test(n)){ toast("err","اسم غير صالح","حروف وأرقام وشرطة فقط"); return; }
+  await fetch("/api/file", {method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({ws:WS, name:n, content:`# ${n}\nprint("مرحبًا من ${n}")\n`})});
+  await openFile(n);
+});
+$("#btnSave").addEventListener("click", () => saveFile());
+$("#btnClearTerm").addEventListener("click", () => termClear());
+
+/* القوالب */
+const TEMPLATES = {
+  turtle: `# 🐢 رسم بالسلحفاة — يعمل داخل المتصفح مباشرة
+import turtle
+import random
+
+screen = turtle.Screen()
+screen.bgcolor("#0b1120")
+screen.title("Pyra Turtle")
+
+colors = ["#2dd4a7", "#38bdf8", "#fbbf24", "#fb7185", "#a78bfa", "#67e8f9"]
+t = turtle.Turtle()
+t.speed(0)
+t.width(2)
+
+def star(size, col):
+    t.pencolor(col)
+    t.begin_fill()
+    t.fillcolor(col)
+    for _ in range(5):
+        t.forward(size)
+        t.right(144)
+    t.end_fill()
+
+for i in range(12):
+    t.penup()
+    t.goto(0, 0)
+    t.setheading(i * 30)
+    t.forward(90)
+    t.pendown()
+    star(55, random.choice(colors))
+
+t.penup()
+t.goto(0, -190)
+t.color("#ffffff")
+t.write("مرحبًا من Pyra ⚡", align="center", font=("Arial", 16, "bold"))
+
+turtle.done()
+`,
+  tk: `# 🪟 واجهة tkinter — تُعرض داخل صفحة Pyra
+import tkinter as tk
+
+root = tk.Tk()
+root.title("عداد النقرات — Pyra")
+
+count = 0
+
+title = tk.Label(root, text="اضغط الزر لتزيد العداد", font=("Arial", 13))
+title.pack(padx=24, pady=(18, 8))
+
+number = tk.Label(root, text="0", font=("Arial", 36, "bold"))
+number.pack(pady=6)
+
+def increment():
+    global count
+    count += 1
+    number.config(text=str(count))
+
+btn = tk.Button(root, text="➕ زيد", command=increment, font=("Arial", 14))
+btn.pack(padx=24, pady=6)
+
+reset = tk.Button(root, text="↺ تصفير", font=("Arial", 12))
+reset.pack(pady=(0, 18))
+
+root.mainloop()
+`,
+  input: `# ⌨️ إدخال تفاعلي — يظهر صندوق إدخال أسفل الطرفية
+name = input("ما اسمك؟ ")
+age = input("كم عمرك؟ ")
+
+print()
+print(f"أهلًا {name}! 🎉")
+print(f"بعد ٥ سنوات سيصبح عمرك {int(age) + 5} سنة.")
+`,
+  blank: `# ملف جديد
+print("مرحبًا بالعالم 🌍")
+`,
+};
+$$(".tpl").forEach(el => el.addEventListener("click", async () => {
+  const key = el.dataset.tpl;
+  const code = TEMPLATES[key] || TEMPLATES.blank;
+  const names = {turtle:"turtle_art.py", tk:"tk_app.py", input:"inputs.py", blank:"new_file.py"};
+  let n = names[key] || "new_file.py";
+  let i = 1;
+  // تجنب اصطدام الأسماء
+  try{
+    const r = await fetch(`/api/files?ws=${encodeURIComponent(WS)}`);
+    const d = await r.json();
+    const exist = new Set((d.files||[]).map(f=>f.name));
+    while(exist.has(n)){ n = n.replace(/(_\d+)?\.py$/, `_${i++}.py`); }
+  }catch(e){}
+  await fetch("/api/file", {method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({ws:WS, name:n, content:code})});
+  await openFile(n);
+  showPane("terminal");
+  toast("ok","قالب جاهز", `${n} — اضغط تشغيل ▶`, 2400);
+}));
+
+/* رفع الملفات */
+$("#upload").addEventListener("change", async e => {
+  const fd = new FormData();
+  fd.append("ws", WS);
+  for(const f of e.target.files) fd.append("files", f);
+  const r = await fetch("/api/upload", {method:"POST", body: fd});
+  const d = await r.json();
+  if(d.ok && d.saved.length){ toast("ok","تم رفع الملفات", d.saved.join("، ")); refreshFiles(); }
+  else toast("err","فشل الرفع","تأكد من الامتدادات المسموحة");
+  e.target.value = "";
+});
+
+/* ───────── الشريط الجانبي للموبايل ───────── */
+$("#btnMenu").addEventListener("click", () => $("#sidebar").classList.toggle("open"));
+
+/* ───────── سحب ارتفاع اللوحة ───────── */
+(() => {
+  const dock = $("#dock"), handle = $("#dockResize");
+  let startY = 0, startH = 0, dragging = false;
+  handle.addEventListener("mousedown", e => {
+    dragging = true; startY = e.clientY; startH = dock.offsetHeight;
+    document.body.style.userSelect = "none";
+  });
+  window.addEventListener("mousemove", e => {
+    if(!dragging) return;
+    const dh = startY - e.clientY;
+    const h = Math.min(window.innerHeight*0.7, Math.max(110, startH + dh));
+    dock.style.height = h + "px";
+    editor.refresh();
+  });
+  window.addEventListener("mouseup", () => { dragging = false; document.body.style.userSelect = ""; });
+  // لمس
+  handle.addEventListener("touchstart", e => {
+    dragging = true; startY = e.touches[0].clientY; startH = dock.offsetHeight;
+  }, {passive:true});
+  window.addEventListener("touchmove", e => {
+    if(!dragging) return;
+    const dh = startY - e.touches[0].clientY;
+    const h = Math.min(window.innerHeight*0.7, Math.max(110, startH + dh));
+    dock.style.height = h + "px";
+  }, {passive:true});
+  window.addEventListener("touchend", () => dragging = false);
+})();
+
+/* ───────── التشغيل ───────── */
+$("#btnRun").addEventListener("click", runCode);
+$("#btnStop").addEventListener("click", stopRun);
+
+async function runCode(){
+  if(state.running) return;
+  termClear();
+  const mode = $("#runMode").value;
+  setState("يشتغل…", "");
+  $("#runStatus").textContent = "";
+  try{
+    const r = await fetch("/api/run", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({ws:WS, name: currentFile, code: editor.getValue(), mode})
+    });
+    const d = await r.json();
+    if(!d.ok){ toast("err","تعذّر التشغيل", d.error); setState("خطأ","err"); return; }
+    dirty = false; $("#modDot").style.display = "none";
+    refreshFiles();
+    currentRun = {id: d.run_id, mode: d.mode};
+    state.running = true;
+    $("#btnRun").disabled = true;
+    $("#btnStop").disabled = false;
+    $(".dtab[data-pane='terminal']").classList.add("active");
+    showPane("terminal");
+    termAppend(`⚡ تشغيل ${currentFile} — الوضع: ${modeName(d.mode)}\n`, "sys");
+    openStream(d.run_id);
+    if(d.mode === "window"){
+      showPane("preview");
+      startWindowPreview(d.run_id);
+    }
+  }catch(e){
+    toast("err","خطأ في الاتصال", String(e)); setState("خطأ","err");
+  }
+}
+
+function modeName(m){
+  return m === "light" ? "Pyra Light" : m === "window" ? "نافذة حقيقية" : "طرفية";
+}
+
+function openStream(rid){
+  if(es) try{ es.close(); }catch(e){}
+  es = new EventSource(`/api/run/${rid}/stream`);
+  es.addEventListener("out", ev => {
+    const d = JSON.parse(ev.data);
+    termAppend(d.s || "");
+  });
+  es.addEventListener("err", ev => {
+    const d = JSON.parse(ev.data);
+    termAppend(d.s || "", "err");
+  });
+  es.addEventListener("ui", ev => {
+    const p = JSON.parse(ev.data);
+    handleUI(p);
+    // تحديث حي للمعاينة أثناء التشغيل
+    if(p.type === "tk" && currentRun && currentRun.mode !== "window" && state.running){
+      lastPreview.tk = p;
+      renderTK(p);
+      if($("#pane-preview").classList.contains("active") || $("#previewBadge").style.display !== "none"){
+        showPane("preview");
+      }
+    }
+    if(p.type === "turtle" && currentRun && currentRun.mode !== "window"){
+      lastPreview.turtle = p;
+      renderTurtle(p);
+    }
+  });
+  es.addEventListener("input", () => showInputRow());
+  es.addEventListener("exit", () => {});
+  es.addEventListener("eof", ev => {
+    const d = JSON.parse(ev.data);
+    finalizeRun(d);
+  });
+  es.addEventListener("end", () => { try{ es.close(); }catch(e){} es = null; });
+  es.onerror = () => { /* المتصفح يعيد المحاولة تلقائيًا */ };
+}
+
+function handleUI(p){
+  if(p.type === "turtle"){
+    lastPreview.turtle = p;
+    if(currentRun && currentRun.mode !== "window"){
+      $("#previewBadge").style.display = p.turtles && p.turtles.length ? "inline" : "none";
+    }
+  } else if(p.type === "tk"){
+    lastPreview.tk = p;
+    $("#previewBadge").style.display = "inline";
+  } else if(p.type === "msgbox"){
+    toast(p.level === "showerror" ? "err" : p.level === "showwarning" ? "warn" : "ok",
+          p.title || "رسالة", p.message || "");
+  } else if(p.type === "turtle_clear"){
+    lastPreview.turtle = null;
+    clearTurtleCanvas();
+  }
+}
+
+function finalizeRun(d){
+  state.running = false;
+  $("#btnRun").disabled = false;
+  $("#btnStop").disabled = true;
+  hideInputRow();
+  const statusTxt = d.status === "done" ? "انتهى ✓" :
+                    d.status === "killed" ? "أُوقف ■" : "انتهى بخطأ ⚠";
+  setState(d.status === "done" ? "جاهز" : d.status === "killed" ? "متوقف" : "خطأ",
+           d.status === "done" ? "" : d.status === "killed" ? "warn" : "err");
+  $("#runStatus").textContent = statusTxt;
+  termAppend(`\n—— ${statusTxt} ——\n`, "sys");
+  if(d.turtle && d.turtle.turtles && d.turtle.turtles.length){
+    lastPreview.turtle = d.turtle;
+    renderTurtle(d.turtle);
+    if(!(currentRun && currentRun.mode === "window")) showPane("preview");
+  } else if(d.tk && d.tk.windows && d.tk.windows.length){
+    lastPreview.tk = d.tk;
+    if(!(currentRun && currentRun.mode === "window")){
+      renderTK(d.tk);
+      showPane("preview");
+    }
+  } else if(currentRun && currentRun.mode === "window" && winToken){
+    // أبقِ آخر صورة معروضة
+  } else {
+    const hadGui = (d.mode === "light");
+    if(hadGui && !lastPreview.turtle && !lastPreview.tk){
+      // لا شيء يُعرض
+    }
+  }
+  if(currentRun && currentRun.mode === "window") stopWindowPolling(false);
+}
+
+async function stopRun(){
+  if(!currentRun) return;
+  try{
+    await fetch(`/api/run/${currentRun.id}/stop`, {method:"POST"});
+    termAppend("\n■ إيقاف…\n", "sys");
+  }catch(e){}
+  stopWindowPolling(true);
+}
+
+/* ───────── الإدخال التفاعلي ───────── */
+function showInputRow(){
+  runInputPending = true;
+  $("#inputRow").classList.add("show");
+  $("#stdin").focus();
+}
+function hideInputRow(){
+  runInputPending = false;
+  $("#inputRow").classList.remove("show");
+}
+$("#stdin").addEventListener("keydown", async e => {
+  if(e.key !== "Enter" || !currentRun) return;
+  const val = e.target.value;
+  e.target.value = "";
+  hideInputRow();
+  termAppend(val + "\n", "in");
+  try{
+    await fetch(`/api/run/${currentRun.id}/input`, {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({text: val})
+    });
+  }catch(err){ termAppend("[تعذّر إرسال الإدخال]\n", "err"); }
+});
+
+/* ───────── رسم Turtle ───────── */
+function clearTurtleCanvas(){
+  const cv = $("#turtleCanvas");
+  const ctx = cv.getContext("2d");
+  ctx.clearRect(0,0,cv.width,cv.height);
+}
+function renderTurtle(p){
+  const wrap = $("#turtleWrap"), cv = $("#turtleCanvas");
+  wrap.classList.add("show");
+  $("#tkWrap").classList.remove("show");
+  $("#winWrap").classList.remove("show");
+  $("#previewEmpty").style.display = "none";
+
+  const W = Math.min(p.w || 640, 1600), H = Math.min(p.h || 480, 1200);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  cv.width = W * dpr; cv.height = H * dpr;
+  // ملاءمة داخل المساحة المتاحة: نملأ العرض تفاضليًا مع مراعاة الارتفاع
+  const availW = Math.max(260, wrap.clientWidth - 40);
+  const availH = Math.max(180, wrap.clientHeight - 80);
+  const scale = Math.max(0.25, Math.min(availW / W, availH / H, 2.2));
+  cv.style.width = Math.round(W * scale) + "px";
+  cv.style.height = Math.round(H * scale) + "px";
+  cv._scale = scale;
+
+  const ctx = cv.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = p.bg || "#ffffff";
+  ctx.fillRect(0, 0, W, H);
+  const cx = W / 2, cy = H / 2;
+
+  (p.turtles || []).forEach(t => {
+    // التعبئات
+    (t.fills || []).forEach(f => {
+      if(!f.path || f.path.length < 2) return;
+      ctx.beginPath();
+      f.path.forEach(([x, y], i) => {
+        const px = cx + x, py = cy - y;
+        i ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+      });
+      ctx.closePath();
+      ctx.fillStyle = f.fill || "#000";
+      ctx.fill();
+    });
+    // المسارات
+    ctx.strokeStyle = t.color || "#000";
+    ctx.lineWidth = Math.max(0.6, t.w || 1);
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.beginPath();
+    (t.paths || []).forEach(([x1, y1, x2, y2]) => {
+      ctx.moveTo(cx + x1, cy - y1);
+      ctx.lineTo(cx + x2, cy - y2);
+    });
+    ctx.stroke();
+    // النصوص
+    ctx.fillStyle = t.color || "#000";
+    ctx.font = "15px 'Cairo', Arial, sans-serif";
+    ctx.textAlign = "center";
+    (t.texts || []).forEach(tx => {
+      ctx.fillText(tx.text, cx + tx.x, cy - tx.y - 4);
+    });
+    // السلحفاة
+    if(t.shown !== false){
+      ctx.save();
+      ctx.translate(cx + t.x, cy - t.y);
+      ctx.rotate(-(t.h || 0) * Math.PI / 180);
+      const s = Math.max(1, (t.w || 1) / 1.4);
+      ctx.beginPath();
+      ctx.moveTo(9 * s, 0);
+      ctx.lineTo(-6 * s, 5.5 * s);
+      ctx.lineTo(-3 * s, 0);
+      ctx.lineTo(-6 * s, -5.5 * s);
+      ctx.closePath();
+      ctx.fillStyle = t.color || "#111";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,.85)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.restore();
+    }
+  });
+}
+$("#btnTurtleDl").addEventListener("click", () => {
+  const cv = $("#turtleCanvas");
+  const a = document.createElement("a");
+  a.download = "pyra_turtle.png";
+  a.href = cv.toDataURL("image/png");
+  a.click();
+});
+
+/* ───────── رسم tkinter Light ───────── */
+function renderTK(p){
+  $("#previewEmpty").style.display = "none";
+  $("#turtleWrap").classList.remove("show");
+  $("#winWrap").classList.remove("show");
+  const wrap = $("#tkWrap");
+  wrap.classList.add("show");
+  wrap.innerHTML = "";
+  (p.windows || []).forEach(win => {
+    const div = document.createElement("div");
+    div.className = "tkwindow";
+    div.innerHTML = `<div class="tk-title"><span class="tdots"><i></i><i></i><i></i></span><span class="tkname"></span></div><div class="tk-body"></div>`;
+    div.querySelector(".tkname").textContent = win.title || "Tk";
+    const body = div.querySelector(".tk-body");
+    (win.widgets || []).forEach(w => {
+      let el = null;
+      const kind = w.kind;
+      if(["button","ttk_button"].includes(kind)){
+        el = document.createElement("div");
+        el.className = "tkw btnw";
+        el.textContent = w.text || "Button";
+        el.addEventListener("click", async () => {
+          if(!currentRun || !w._click) return;
+          el.style.transform = "translateY(1px)";
+          setTimeout(()=>el.style.transform="", 120);
+          try{
+            await fetch(`/api/run/${currentRun.id}/event`, {
+              method:"POST", headers:{"Content-Type":"application/json"},
+              body: JSON.stringify({type:"call", ref: w._click, args: []})
+            });
+          }catch(err){}
+        });
+      } else if(["label","ttk_label","checkbutton","radiobutton"].includes(kind)){
+        el = document.createElement("div");
+        el.className = "tkw";
+        el.textContent = w.text || "";
+      } else if(["entry","ttk_entry","combobox"].includes(kind)){
+        el = document.createElement("div");
+        el.className = "tkw entryw";
+        el.textContent = w.text || "";
+      } else if(["text","listbox"].includes(kind)){
+        el = document.createElement("div");
+        el.className = "tkw textw";
+        el.textContent = w.text || "";
+      } else if(["canvas"].includes(kind)){
+        el = renderTKCanvas(w);
+      } else if(["frame","labelframe","ttk_frame"].includes(kind)){
+        el = document.createElement("div");
+        el.className = "tkw";
+        el.style.cssText = "border:1px dashed #a9b6d1;border-radius:6px;padding:8px;min-height:30px";
+      } else if(kind === "scale"){
+        el = document.createElement("input");
+        el.type = "range"; el.disabled = true;
+      } else if(kind === "title" || kind === "geometry"){
+        return;
+      } else {
+        el = document.createElement("div");
+        el.className = "tkw";
+        el.style.opacity = .75;
+        el.textContent = w.text || `[${kind}]`;
+      }
+      if(el) body.appendChild(el);
+    });
+    if(!body.children.length){
+      body.innerHTML = `<div class="tkw" style="color:#64748b">— نافذة فارغة —</div>`;
+    }
+    wrap.appendChild(div);
+  });
+  if(!wrap.children.length){
+    wrap.innerHTML = `<div class="tkw" style="color:#8fa3c8">لم تُنشئ النافذة عناصر قابلة للعرض.</div>`;
+  }
+}
+function renderTKCanvas(w){
+  const cv = document.createElement("canvas");
+  const CW = w.width || 400, CH = w.height || 300;
+  cv.width = CW; cv.height = CH;
+  cv.style.cssText = "background:" + (w.bg || "#fff") + ";border:1px solid #8b9bbd;border-radius:5px;max-width:100%";
+  const ctx = cv.getContext("2d");
+  ctx.fillStyle = w.bg || "#fff";
+  ctx.fillRect(0, 0, CW, CH);
+  (w.items || []).forEach(it => {
+    ctx.strokeStyle = it.c || "#000";
+    ctx.fillStyle = it.fill || "transparent";
+    ctx.lineWidth = it.w || 1;
+    if(it.t === "p" && it.pts && it.pts.length){
+      ctx.beginPath();
+      it.pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+      ctx.stroke();
+    } else if(it.t === "o" && it.b){
+      const [x1, y1, x2, y2] = it.b;
+      ctx.beginPath();
+      ctx.ellipse((x1+x2)/2, (y1+y2)/2, Math.abs(x2-x1)/2, Math.abs(y2-y1)/2, 0, 0, Math.PI*2);
+      if(it.fill) ctx.fill();
+      ctx.stroke();
+    } else if(it.t === "r" && it.b){
+      const [x1, y1, x2, y2] = it.b;
+      if(it.fill){ ctx.fillRect(x1, y1, x2-x1, y2-y1); }
+      ctx.strokeRect(x1, y1, x2-x1, y2-y1);
+    } else if(it.t === "t"){
+      ctx.fillStyle = it.c || "#000";
+      ctx.font = "14px 'Cairo', Arial";
+      ctx.fillText(it.s || "", it.x, it.y);
+    } else if(it.t === "g" && it.pts){
+      ctx.beginPath();
+      it.pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+      ctx.closePath();
+      if(it.fill){ ctx.fill(); }
+      ctx.stroke();
+    }
+  });
+  return cv;
+}
+
+/* ───────── نافذة حقيقية: لقطات + تفاعل ───────── */
+async function startWindowPreview(rid){
+  winToken = null;
+  $("#previewEmpty").style.display = "none";
+  $("#turtleWrap").classList.remove("show");
+  $("#tkWrap").classList.remove("show");
+  $("#winWrap").classList.add("show");
+  $("#winWaiting").style.display = "flex";
+  try{
+    const r = await fetch(`/api/run/${rid}/token`);
+    const d = await r.json();
+    if(d.ok){ winToken = d.token; }
+  }catch(e){}
+  if(!winToken){ $("#winWaiting").innerHTML = `<div>تعذّر تجهيز النافذة — تأكد من تثبيت Xvfb على الخادم.</div>`; return; }
+  let first = true;
+  const tick = () => {
+    if(!winToken || !currentRun) return;
+    const img = $("#winImg");
+    const url = `/api/run/${rid}/screen?tok=${encodeURIComponent(winToken)}&t=${Date.now()}`;
+    const probe = new Image();
+    probe.onload = () => {
+      img.src = url; img.style.display = "block";
+      if(first){ first = false; $("#winWaiting").style.display = "none"; }
+    };
+    probe.onerror = () => {};
+    probe.src = url;
+  };
+  tick();
+  screenTimer = setInterval(tick, 700);
+}
+function stopWindowPolling(reset){
+  if(screenTimer){ clearInterval(screenTimer); screenTimer = null; }
+  if(reset && !state.running){ /* أبقِ آخر صورة */ }
+}
+
+/* نقر داخل النافذة الحقيقية → إحداثيات الصورة الأصلية */
+$("#winFrame").addEventListener("click", async e => {
+  if(!currentRun || currentRun.mode !== "window" || !winToken) return;
+  const img = $("#winImg");
+  if(!img.naturalWidth) return;
+  const rect = img.getBoundingClientRect();
+  const x = Math.round((e.clientX - rect.left) / rect.width * img.naturalWidth);
+  const y = Math.round((e.clientY - rect.top) / rect.height * img.naturalHeight);
+  try{
+    await fetch(`/api/run/${currentRun.id}/event`, {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({type:"click", x, y, button: e.button === 2 ? 3 : 1})
+    });
+  }catch(err){}
+  $("#winFrame").focus();
+});
+const KEYMAP = {
+  "Enter":"Return","Backspace":"BackSpace","Tab":"Tab","Escape":"Escape",
+  "ArrowLeft":"Left","ArrowRight":"Right","ArrowUp":"Up","ArrowDown":"Down",
+  "Delete":"Delete","Home":"Home","End":"End","PageUp":"Prior","PageDown":"Next",
+  " ":"space","Shift":"Shift_L","Control":"Control_L","Alt":"Alt_L",
+};
+$("#winFrame").addEventListener("keydown", async e => {
+  if(!currentRun || currentRun.mode !== "window" || !winToken) return;
+  let payload = null;
+  if(KEYMAP[e.key]){
+    payload = {type:"key", key: KEYMAP[e.key]};
+  } else if(e.key.length === 1 && !e.ctrlKey && !e.metaKey){
+    payload = {type:"type", text: e.key};
+  } else if(e.ctrlKey && e.key.length === 1){
+    payload = {type:"key", key: "ctrl+" + e.key.toLowerCase()};
+  }
+  if(payload){
+    e.preventDefault();
+    try{
+      await fetch(`/api/run/${currentRun.id}/event`, {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify(payload)
+      });
+    }catch(err){}
+  }
+});
+
+/* ───────── الحزم ───────── */
+let pkgLoaded = false;
+let pkgData = [];
+let pipPollTimer = null;
+
+async function loadPackages(){
+  pkgLoaded = true;
+  $("#pkgList").innerHTML = `<span class="pkg-more">جارٍ التحميل…</span>`;
+  try{
+    const r = await fetch("/api/packages");
+    const d = await r.json();
+    pkgData = d.packages || [];
+    $("#pkgCount").textContent = d.count || pkgData.length;
+    renderPkgList($("#pkgSearch").value || "");
+  }catch(e){ $("#pkgList").innerHTML = `<span class="pkg-more">تعذّر تحميل الحزم</span>`; }
+}
+function renderPkgList(q){
+  q = (q||"").toLowerCase();
+  const list = $("#pkgList");
+  list.innerHTML = "";
+  let shown = 0;
+  for(const p of pkgData){
+    if(q && !(p.name||"").toLowerCase().includes(q) && !(p.summary||"").toLowerCase().includes(q)) continue;
+    if(shown >= 220) { const m = document.createElement("span"); m.className="pkg-more"; m.textContent = "… زد البحث لتضييق النتائج"; list.appendChild(m); break; }
+    shown++;
+    const el = document.createElement("span");
+    el.className = "pkg";
+    el.innerHTML = `<b></b>${p.version?`<i>${p.version}</i>`:""}<span class="x" title="إزالة">✕</span>`;
+    el.querySelector("b").textContent = p.name;
+    el.title = p.summary || "";
+    el.querySelector(".x").addEventListener("click", async ev => {
+      ev.stopPropagation();
+      if(!confirm(`إزالة الحزمة ${p.name}؟`)) return;
+      const r = await fetch("/api/pip/uninstall", {method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({name: p.name})});
+      const d = await r.json();
+      if(d.ok){ toast("ok","أُزيلت", p.name, 2000); loadPackages(); }
+      else toast("err","تعذّرت الإزالة", d.error || d.output || "");
+    });
+    list.appendChild(el);
+  }
+  if(!list.children.length) list.innerHTML = `<span class="pkg-more">لا نتائج</span>`;
+}
+$("#pkgSearch").addEventListener("input", e => renderPkgList(e.target.value));
+
+$("#btnPipInstall").addEventListener("click", async () => {
+  const raw = $("#pipName").value.trim();
+  if(!raw){ toast("warn","اكتب اسم حزمة","مثل: requests أو numpy==1.26"); return; }
+  const pkgs = raw.split(/[,\s]+/).filter(Boolean);
+  const log = $("#pipLog");
+  log.classList.add("show");
+  log.textContent = `$ pip install ${pkgs.join(" ")}\n`;
+  $("#btnPipInstall").disabled = true;
+  try{
+    const r = await fetch("/api/pip/install", {method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({packages: pkgs})});
+    const d = await r.json();
+    if(!d.ok){ log.textContent += "✗ " + (d.error||"فشل") + "\n"; $("#btnPipInstall").disabled = false; return; }
+    let start = 0;
+    if(pipPollTimer) clearInterval(pipPollTimer);
+    pipPollTimer = setInterval(async () => {
+      try{
+        const rr = await fetch(`/api/pip/log/${d.job}?start=${start}`);
+        const dd = await rr.json();
+        if(!dd.ok) return;
+        if((dd.lines||[]).length){
+          log.textContent += dd.lines.join("\n") + "\n";
+          log.scrollTop = log.scrollHeight;
+          start = dd.next;
+        }
+        if(dd.done){
+          clearInterval(pipPollTimer); pipPollTimer = null;
+          $("#btnPipInstall").disabled = false;
+          if(dd.code === 0){ toast("ok","تم التثبيت ✓", pkgs.join("، "), 3000); $("#pipName").value = ""; loadPackages(); }
+          else toast("err","فشل التثبيت","راجع سجل pip أدناه");
+        }
+      }catch(err){}
+    }, 650);
+  }catch(e){
+    toast("err","خطأ اتصال", String(e));
+    $("#btnPipInstall").disabled = false;
+  }
+});
+
+/* ───────── تشغيل أولي ───────── */
+async function init(){
+  try{
+    const r = await fetch("/api/env");
+    const d = await r.json();
+    if(d.ok){
+      $("#envText").textContent = "Python " + d.python;
+      $("#envChip").title = d.executable;
+      if(!d.has_xvfb){
+        const opt = document.querySelector('#runMode option[value="window"]');
+        opt.textContent += " — غير متاح هنا";
+        opt.disabled = true;
+      }
+    }
+  }catch(e){}
+  await refreshFiles();
+  // افتح main.py أو أول ملف
+  try{
+    const r = await fetch(`/api/files?ws=${encodeURIComponent(WS)}`);
+    const d = await r.json();
+    const names = (d.files||[]).map(f=>f.name);
+    const pick = names.includes("main.py") ? "main.py" : (names[0] || null);
+    if(pick) await openFile(pick);
+    else { location.reload(); }
+  }catch(e){}
+  window.addEventListener("resize", () => {
+    editor.refresh();
+    if(lastPreview.turtle) renderTurtle(lastPreview.turtle);
+  });
+  // قياس دقيق بعد اكتمال التخطيط
+  new ResizeObserver(() => editor.refresh()).observe(document.querySelector(".editor-wrap"));
+  setTimeout(() => editor.refresh(), 400);
+  // حفظ قبل مغادرة الصفحة
+  window.addEventListener("beforeunload", () => { if(dirty){
+    navigator.sendBeacon && fetch("/api/file", {method:"POST", keepalive:true,
+      headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({ws:WS, name: currentFile, content: editor.getValue()})});
+  }});
+}
+init();
+</script>
+<script src="/static/embedded-shim.js"></script>
+</body>
+</html>

@@ -1,0 +1,120 @@
+package com.pyra.ide;
+
+import android.content.Context;
+import android.util.Log;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+/**
+ * PyBridge — يربط التطبيق بمفسّر بايثون المدمج (libpyra_embed.so + libpython3.10.so).
+ *
+ * التدفق:
+ *   unpack()  ← يستخرج assets/pyra_env.zip إلى filesDir/python (stdlib + web + workspace)
+ *   boot()    ← يضبط PYRA_DATA_DIR/PYRA_NATIVE_DIR ثم Py_Initialize + تشغيل pyra_bootstrap.py
+ *
+ * الشيمات (tkinter/turtle) في stdlib؛ وحدات C تحمّلها bootstrap من nativeLibraryDir.
+ */
+public final class PyBridge {
+
+    private static final String TAG = "PyraBridge";
+    private static final String ENV_VERSION = "v2-3.10.19";
+    private static volatile boolean loaded = false;
+
+    static {
+        try {
+            System.loadLibrary("pyra_embed");
+            loaded = true;
+        } catch (Throwable t) {
+            Log.e(TAG, "فشل تحميل libpyra_embed: " + t);
+        }
+    }
+
+    private PyBridge() {}
+
+    public static boolean isReady() { return loaded; }
+
+    public static native boolean nativeSetup(String dataDir, String nativeDir);
+    public static native int nativeRun(String file);
+    public static native String nativePyVersion();
+    public static native void nativeFinalize();
+
+    /** يستخرج بيئة بايثون من assets مرة واحدة (أو عند تغيير ENV_VERSION). */
+    public static File unpack(Context ctx) throws Exception {
+        File out = new File(ctx.getFilesDir(), "python");
+        File stamp = new File(out, ".env_version");
+        if (stamp.isFile() && ENV_VERSION.equals(readText(stamp).trim())) {
+            return out;
+        }
+        deleteRecursive(out);
+        out.mkdirs();
+        Log.i(TAG, "استخراج pyra_env.zip…");
+        try (InputStream is = ctx.getAssets().open("pyra_env.zip");
+             ZipInputStream zis = new ZipInputStream(is)) {
+            ZipEntry e;
+            byte[] buf = new byte[1 << 16];
+            while ((e = zis.getNextEntry()) != null) {
+                File f = new File(out, e.getName());
+                if (e.isDirectory()) {
+                    f.mkdirs();
+                    continue;
+                }
+                File parent = f.getParentFile();
+                if (parent != null) parent.mkdirs();
+                try (FileOutputStream fos = new FileOutputStream(f)) {
+                    int n;
+                    while ((n = zis.read(buf)) > 0) fos.write(buf, 0, n);
+                }
+                zis.closeEntry();
+            }
+        }
+        FileOutputStream fos = new FileOutputStream(stamp);
+        fos.write(ENV_VERSION.getBytes("UTF-8"));
+        fos.close();
+        Log.i(TAG, "اكتمل الاستخراج → " + out);
+        return out;
+    }
+
+    /** يبدأ بايثون + خادم Pyra على خيط خلفي. */
+    public static void boot(Context ctx) {
+        final File data = new File(ctx.getFilesDir(), "python");
+        final String nativeDir = ctx.getApplicationInfo().nativeLibraryDir;
+        Thread t = new Thread(() -> {
+            try {
+                if (!loaded) throw new IllegalStateException("مكتبة المحرك غير محمّلة");
+                boolean ok = nativeSetup(data.getAbsolutePath(), nativeDir);
+                Log.i(TAG, "nativeSetup=" + ok + " py=" + nativePyVersion());
+                if (!ok) throw new IllegalStateException("فشل Py_Initialize");
+                File boot = new File(data, "lib/python3.10/pyra_bootstrap.py");
+                if (!boot.isFile()) throw new IllegalStateException("bootstrap مفقود: " + boot);
+                int rc = nativeRun(boot.getAbsolutePath());
+                Log.i(TAG, "pyra_bootstrap rc=" + rc);
+            } catch (Throwable e) {
+                Log.e(TAG, "boot", e);
+            }
+        }, "pyra-python");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private static String readText(File f) {
+        try (FileInputStream is = new FileInputStream(f)) {
+            byte[] b = new byte[(int) Math.min(f.length(), 4096)];
+            int n = is.read(b);
+            return new String(b, 0, Math.max(n, 0), "UTF-8");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private static void deleteRecursive(File f) {
+        if (f == null || !f.exists()) return;
+        File[] kids = f.listFiles();
+        if (kids != null) for (File k : kids) deleteRecursive(k);
+        f.delete();
+    }
+}

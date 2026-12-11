@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pyra — دخول</title>
+<link rel="stylesheet" href="/static/fonts.css">
+<style>
+body{margin:0;height:100vh;display:grid;place-items:center;background:
+radial-gradient(900px 600px at 70% -10%, rgba(56,189,248,.12), transparent 60%),#070b16;
+font-family:'Cairo',system-ui,sans-serif;color:#eaf1ff}
+.card{background:#0e1730;border:1px solid #1e2c4e;border-radius:18px;padding:34px 30px;width:min(360px,88vw);
+box-shadow:0 24px 70px rgba(0,0,0,.5);text-align:center}
+h1{margin:0 0 6px;font-size:26px;background:linear-gradient(90deg,#2dd4a7,#38bdf8);-webkit-background-clip:text;background-clip:text;color:transparent}
+p{color:#8fa3c8;font-size:13px;margin:0 0 20px}
+input{width:100%;padding:12px 14px;border-radius:10px;border:1px solid #2a3d67;background:#070d1d;color:#fff;
+font-family:inherit;font-size:14px;outline:none;box-sizing:border-box}
+input:focus{border-color:#2dd4a7}
+button{width:100%;margin-top:12px;padding:12px;border:none;border-radius:10px;cursor:pointer;font-weight:800;font-family:inherit;
+background:linear-gradient(135deg,#0ea47a,#22c58b,#19b3c9);color:#03251c;font-size:15px}
+.err{color:#fb7185;font-size:12px;margin-top:10px;min-height:16px}
+</style></head><body>
+<div class="card">
+  <h1>Pyra ⚡</h1>
+  <p>أدخل كلمة المرور للدخول</p>
+  <form method="GET" action="/">
+    <input type="password" name="_p" placeholder="كلمة المرور" autofocus>
+    <button type="submit">دخول</button>
+    <div class="err" id="e"></div>
+  </form>
+</div>
+<script>
+if(location.search.includes('err=1')) document.getElementById('e').textContent = 'كلمة المرور غير صحيحة';
+</script></body></html>

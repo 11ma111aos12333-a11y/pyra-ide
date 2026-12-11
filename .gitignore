@@ -1,0 +1,9 @@
+android/build/
+android/build_env/
+android/assets/pyra_env.zip
+android/include/
+android/keys/
+__pycache__/
+*.pyc
+workspaces/
+.venv/
