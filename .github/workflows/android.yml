@@ -48,7 +48,10 @@ jobs:
           APK=android/build/pyra.apk
           ls -la "$APK"
           "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$APK" | head -3
-          unzip -l "$APK" | grep -E "libpyra_embed|libpython3.10|pyra_env.zip" | head -6
+          unzip -l "$APK" | grep -E "lib/.*libpyra_embed|lib/.*libpython3.10|pyra_env.zip" | head -6
+          # تأكد أن المكتبات تحت lib/<abi>/ (وإلا لن يثبّتها أندرويد)
+          unzip -l "$APK" | grep -q "lib/arm64-v8a/libpython3.10.so" || { echo "✗ lib path wrong"; exit 1; }
+          echo "✓ lib/<abi> layout OK"
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify "$APK"
 
       - name: رفع APK

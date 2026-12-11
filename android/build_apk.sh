@@ -81,8 +81,10 @@ mkdir -p "$BUILD/assets"
 cp "$ROOT/welcome.html" "$BUILD/assets/welcome.html"
 [ -f "$ROOT/assets/pyra_env.zip" ] && cp "$ROOT/assets/pyra_env.zip" "$BUILD/assets/"
 (cd "$BUILD" && zip -qr "apk/unsigned.apk" assets)
-# jniLibs بلا ضغط (aapt2/packaging يتطلب stored لـ .so عند التثبيت)
-(cd "$BUILD" && zip -qr0 "apk/unsigned.apk" jniLibs)
+# المكتبات الأصلية يجب أن تكون في lib/<abi>/ (هكذا يثبّتها أندرويد في nativeLibraryDir)
+mkdir -p "$BUILD/lib"
+(cd "$BUILD/jniLibs" && for abi in *; do mkdir -p "$BUILD/lib/$abi" && cp "$abi"/*.so "$BUILD/lib/$abi/"; done)
+(cd "$BUILD" && zip -qr0 "apk/unsigned.apk" lib)
 "$ZIPALIGN" -f -p 4 "$BUILD/apk/unsigned.apk" "$BUILD/apk/aligned.apk"
 ls -la "$BUILD/assets" "$BUILD/jniLibs/arm64-v8a" | head -12
 
