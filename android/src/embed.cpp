@@ -51,10 +51,10 @@ Java_com_pyra_ide_PyBridge_nativeSetup(JNIEnv *env, jclass,
     // المسار: نستخدم متغيرات البيئة (لا Py_SetPath — أثبتت فشلها مع zipimport)
     char pp[8192];
     snprintf(pp, sizeof pp,
-             "%s/stdlib.zip"                 // zipimport: stdlib + pip + pyra
+             "%s/lib/python3.10/lib-dynload"   // zlib أولًا — zipimport يحتاجه لفك ضغط stdlib.zip
              ":%s/lib/python3.10"
-             ":%s/lib/python3.10/lib-dynload"
-             ":%s/sitepkg",
+             ":%s/sitepkg"
+             ":%s/stdlib.zip",
              data, data, data, data);
     set_env("PYTHONPATH", pp);
     set_env("PYTHONHOME", data);

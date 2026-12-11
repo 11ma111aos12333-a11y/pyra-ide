@@ -276,7 +276,9 @@ print("compiled", ok, "errors", err)
     assets = os.path.join(ROOT, "assets")
     os.makedirs(assets, exist_ok=True)
     stdlib_zip_out = os.path.join(assets, "stdlib.zip")
-    with zipfile.ZipFile(stdlib_zip_out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+    # ZIP_STORED: بلا ضغط عمدًا — zipimport يقدر يقرأ ملفات مخزّنة بدون zlib،
+    # وzlib غير متاح قبل تهيئة بايثون (فشل "can't decompress data; zlib not available").
+    with zipfile.ZipFile(stdlib_zip_out, "w", zipfile.ZIP_STORED) as z:
         # كل stdlib
         for r, _d, files in os.walk(stdlib_dir):
             for fn in files:
