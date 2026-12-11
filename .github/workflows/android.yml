@@ -106,6 +106,12 @@ jobs:
             adb shell cat /data/data/com.pyra.ide/files/pyra_native.log 2>/dev/null | tail -30 || true
             echo "──── pyra_py.log (bootstrap) ────"
             adb shell cat /data/data/com.pyra.ide/files/pyra_py.log 2>/dev/null | tail -20 || true
+            echo "──── إثبات: جلب الواجهة من الخادم المدمج عبر adb forward ────"
+            adb forward tcp:18000 tcp:8000 || true
+            curl -s -m 20 http://127.0.0.1:18000/api/env || echo "curl: فشل الاتصال"
+            echo
+            curl -s -m 25 http://127.0.0.1:18000/ | head -c 300 || true
+            echo
             echo "──── هل port 8000 يستمع؟ ────"
             adb shell "cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | grep -i 1F40" || echo "لم أجد منفذ 8000"
             echo "──── هل الواجهة حمّلت؟ ────"

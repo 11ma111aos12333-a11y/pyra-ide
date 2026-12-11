@@ -61,47 +61,21 @@ public class MainActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(root);
 
-        WebSettings s = web.getSettings();
-        s.setJavaScriptEnabled(true);
-        s.setDomStorageEnabled(true);
-        s.setDatabaseEnabled(true);
-        s.setLoadWithOverviewMode(true);
-        s.setUseWideViewPort(true);
-        s.setAllowFileAccess(false);
-        s.setAllowContentAccess(false);
-        s.setMediaPlaybackRequiresUserGesture(false);
-        s.setCacheMode(WebSettings.LOAD_NO_CACHE);
-        if (Build.VERSION.SDK_INT >= 21) {
-            s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
-        }
-
         web.setWebChromeClient(new WebChromeClient());
-        web.setWebViewClient(new WebViewClient() {
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                if (url.startsWith("http://127.0.0.1") || url.startsWith("http://localhost")
-                        || url.startsWith(getServerUrl())) {
-                    return false;
+
+        // على الأجهزة/المحاكيات الضعيفة قد ينهار WebView renderer — لا نترك التطبيق يموت
+        // (هذا سلوك موثّق في أندرويد ويجب التعامل معه وإلا يُغلق التطبيق كله)
+        if (Build.VERSION.SDK_INT >= 26) {
+            web.setWebViewClient(new WebViewClient() {
+                @Override
+                public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail d) {
+                    Log.e("PyraUI", "[ui] renderer gone, didCrash=" + d.didCrash());
+                    recreateWebView();
+                    return true;   // تعاملنا معه — لا تقتل التطبيق
                 }
-                try {
-                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-                } catch (Exception ignored) { }
-                return true;
-            }
-
-            @Override
-            public void onPageFinished(WebView view, String url) {
-                Log.i("PyraUI", "[ui] page loaded: " + url);
-                // امنح التركيز للمحرر تلقائيًا ليظهر المؤشر عند اللمس الفوري
-                view.requestFocus();
-            }
-
-            @Override
-            public void onReceivedError(WebView view, android.webkit.WebResourceRequest req,
-                                        android.webkit.WebResourceError err) {
-                Log.e("PyraUI", "[ui] error " + req.getUrl() + " → " + err.getDescription());
-            }
-        });
+            });
+        }
+        configureWebView();
 
         // دعم أزرار الصوت/الرجوع: الرجوع داخل الصفحة أولًا
         web.setOnKeyListener((v, keyCode, event) -> {
@@ -134,6 +108,59 @@ public class MainActivity extends Activity {
         } else {
             loadLocal(target);
         }
+    }
+
+    /** إعادة إنشاء WebView بعد انهيار renderer ثم إعادة فتح الواجهة. */
+    private void recreateWebView() {
+        try {
+            root.removeView(web);
+            web.destroy();
+        } catch (Exception ignored) { }
+        final String last = web != null && web.getUrl() != null ? web.getUrl() : getServerUrl();
+        web = new WebView(this);
+        configureWebView();
+        root.addView(web, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+        web.loadUrl(last.startsWith("http") ? last : getServerUrl());
+        Log.i("PyraUI", "[ui] WebView recreated → " + last);
+    }
+
+    /** كل إعدادات WebView في مكان واحد (تُستخدم عند الإنشاء وإعادة الإنشاء). */
+    private void configureWebView() {
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setLoadWithOverviewMode(true);
+        s.setUseWideViewPort(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        if (Build.VERSION.SDK_INT >= 21) {
+            s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        }
+        web.setWebChromeClient(new WebChromeClient());
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                if (url.startsWith("http://127.0.0.1") || url.startsWith("http://localhost")
+                        || url.startsWith(getServerUrl())) {
+                    return false;
+                }
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                } catch (Exception ignored) { }
+                return true;
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                Log.i("PyraUI", "[ui] page loaded: " + url);
+                view.requestFocus();
+            }
+        });
     }
 
     /** صفحة إقلاع سريعة أثناء استخراج البيئة وتشغيل بايثون. */
