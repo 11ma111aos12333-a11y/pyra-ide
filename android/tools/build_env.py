@@ -50,7 +50,7 @@ def native_name(mod):
 def main():
     os.makedirs(CACHE, exist_ok=True)
 
-    stdlib_zip = dl(f"{BASE}/target-{VER}-stdlib-pyc.zip", os.path.join(CACHE, "stdlib-pyc.zip"))
+    stdlib_zip = dl(f"{BASE}/target-{VER}-stdlib.zip", os.path.join(CACHE, "stdlib-src.zip"))
     abi_zips = {a: dl(f"{BASE}/target-{VER}-{a}.zip", os.path.join(CACHE, a + ".zip")) for a in ABIS}
 
     jni_root = os.path.join(ROOT, "build_env", "jniLibs")
@@ -65,7 +65,7 @@ def main():
     os.makedirs(stdlib_dir, exist_ok=True)
 
     # ── 1) stdlib: نُبقي الملفات مؤقتًا (للـweb/pip)، ونضغطها لاحقًا في stdlib.zip
-    print("── stdlib (pyc) ──")
+    print("── stdlib (source .py) ──")
     with zipfile.ZipFile(stdlib_zip) as z:
         z.extractall(stdlib_dir)
 
@@ -190,8 +190,20 @@ def main():
             with zipfile.ZipFile(whl) as z:
                 z.extractall(sitepkg)
             print(f"  ✓ {name} {ver}")
+
         except Exception as e:
             print(f"  ⚠ {name}: {e}")
+
+    # ننسخ pip داخل stdlib_dir (يُستورد من stdlib.zip)
+    for item in os.listdir(sitepkg):
+        if item.endswith(".dist-info") or item.endswith(".pth") or item == "pip":
+            src = os.path.join(sitepkg, item)
+            dst = os.path.join(stdlib_dir, item)
+            if os.path.isdir(src):
+                if os.path.isdir(dst): shutil.rmtree(dst)
+                shutil.copytree(src, dst)
+            else:
+                shutil.copy2(src, dst)
 
     # ── 4) واجهة الويب
     web_src = os.path.join(ROOT, "embedded", "web")
@@ -215,6 +227,49 @@ def main():
             '    print("⭐" * i)\n'
         )
 
+    # ── 5.5) ترجمة stdlib+Pyra إلى .pyc بجانب المصدر (zipimport لا يقرأ __pycache__)
+    py310 = os.environ.get("PYRA_PY310") or "/tmp/py310/python/bin/python3.10"
+    if os.path.isfile(py310):
+        print("── translate → pyc 3.10 ──")
+        import py_compile
+        import subprocess
+        script = """
+import os, sys, py_compile
+root = sys.argv[1]
+ok = err = 0
+for rt, _d, fs in os.walk(root):
+    for fn in fs:
+        if not fn.endswith(".py"):
+            continue
+        src = os.path.join(rt, fn)
+        dst = src[:-3] + ".pyc"
+        try:
+            py_compile.compile(src, cfile=dst, doraise=True, optimize=-1)
+            ok += 1
+        except Exception:
+            err += 1
+print("compiled", ok, "errors", err)
+"""
+        r = subprocess.run([py310, "-c", script, str(stdlib_dir)],
+                           capture_output=True, text=True, timeout=900)
+        print("  ", r.stdout.strip()[-200:], r.stderr.strip()[-300:])
+        # احذف المصادر (نبقيه pyc فقط لتوفير المساحة وإخبار zipimport بأولوية pyc)
+        removed = 0
+        for rt, _d, fs in os.walk(stdlib_dir):
+            for fn in fs:
+                if fn.endswith(".py"):
+                    os.remove(os.path.join(rt, fn))
+                    removed += 1
+        # احذف مجلدات __pycache__ (ملفاتها مكررة)
+        for rt, dirs, _fs in os.walk(stdlib_dir):
+            for d in list(dirs):
+                if d == "__pycache__":
+                    shutil.rmtree(os.path.join(rt, d), ignore_errors=True)
+                    dirs.remove(d)
+        print("  حُذفت", removed, "ملف .py")
+    else:
+        print("  ⚠ py310 غير متوفر — تبقى المصادر .py")
+
     # ── 6) stdlib.zip (zipimport — بديل 1500 ملف مستخرجة)
     #     نضع فيه: stdlib pyc + ملفات Pyra + pip/setuptools/wheel/certifi
     print("── stdlib.zip ──")
@@ -232,13 +287,7 @@ def main():
             src = os.path.join(ROOT, "embedded", f)
             if os.path.exists(src):
                 z.write(src, f)
-        # pip/… (من sitepkg المؤقتة)
-        sp = os.path.join(py_root, "sitepkg")
-        if os.path.isdir(sp):
-            for r, _d, files in os.walk(sp):
-                for fn in files:
-                    fp = os.path.join(r, fn)
-                    z.write(fp, os.path.relpath(fp, sp))
+        # (pip تم نسخه داخل stdlib_dir مسبقًا)
     print(f"  ✓ stdlib.zip {os.path.getsize(stdlib_zip_out)//1024} KB")
 
     # ── 7) pyra_env.zip صغير: web + workspace + sitepkg فارغ
