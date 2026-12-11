@@ -48,25 +48,18 @@ Java_com_pyra_ide_PyBridge_nativeSetup(JNIEnv *env, jclass,
     fprintf(stderr, "=== native setup: data=%s native=%s ===\n", data, nat);
     fflush(stderr);
 
+    // المسار: نستخدم متغيرات البيئة (لا Py_SetPath — أثبتت فشلها مع zipimport)
+    char pp[8192];
+    snprintf(pp, sizeof pp,
+             "%s/stdlib.zip"                 // zipimport: stdlib + pip + pyra
+             ":%s/lib/python3.10"
+             ":%s/lib/python3.10/lib-dynload"
+             ":%s/sitepkg",
+             data, data, data, data);
+    set_env("PYTHONPATH", pp);
+    set_env("PYTHONHOME", data);
+
     if (!g_started) {
-        // ── مسار حتمي: zip أولًا ثم مجلدات stdlib
-        char prog[4096];
-        snprintf(prog, sizeof prog, "%s/python", data);
-        static wchar_t prog_copy[4096];
-        swprintf(prog_copy, sizeof(prog_copy)/sizeof(wchar_t), L"%s", prog);
-        Py_SetProgramName(prog_copy);
-
-        static char path8[16384];
-        snprintf(path8, sizeof path8,
-                 "%s/stdlib.zip"                 // zipimport: stdlib + pip + pyra
-                 ":%s/lib/python3.10"            // (للتوافق مع أي ملفات متبقية)
-                 ":%s/lib/python3.10/lib-dynload"
-                 ":%s/sitepkg",
-                 data, data, data, data);
-        static wchar_t pathw[16384];
-        swprintf(pathw, sizeof(pathw)/sizeof(wchar_t), L"%s", path8);
-        Py_SetPath(pathw);
-
         Py_InitializeEx(0);
         g_started = true;
     }
