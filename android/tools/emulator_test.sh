@@ -3,6 +3,14 @@
 set -u
 APK="$1"
 adb install -r "$APK" || (sleep 20 && adb install -r "$APK") || (sleep 20 && adb install -r "$APK")
+# انتظر ظهور الحزمة فعليًا (TCG قد يعلن النجاح قبل اكتمال pm)
+for i in $(seq 1 30); do
+  if adb shell pm list packages 2>/dev/null | grep -q com.pyra.ide; then
+    echo "✓ الحزمة مثبّتة بعد $((i*5))ث"
+    break
+  fi
+  sleep 5
+done
 adb shell am start -n com.pyra.ide/.MainActivity
 
 LOG=/data/data/com.pyra.ide/files/pyra_py.log
