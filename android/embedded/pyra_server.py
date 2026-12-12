@@ -41,6 +41,17 @@ RUNS_LK = threading.Lock()
 MAX_BODY = 8 * 1024 * 1024
 
 
+def _log(msg):
+    """سجل تشخيصي يُقرأ من ملف داخل مجلد التطبيق (لا يظهر stderr في أندرويد دائمًا)."""
+    import traceback as _tb
+    try:
+        with open(os.path.join(BASE, "..", "pyra_srv.log"), "a", encoding="utf-8") as f:
+            f.write(str(msg) + "\n")
+            f.flush()
+    except Exception:
+        pass
+
+
 # ───────────────────────── أدوات ─────────────────────────
 def safe_ws(rel=""):
     os.makedirs(WS, exist_ok=True)
@@ -533,12 +544,18 @@ for i in range(1, 6):
 
 
 def main():
+    _log("main() entered")
     ensure_workspace()
+    _log("workspace ready: " + WS)
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
-    sys.stderr.write("Pyra embedded server on http://127.0.0.1:%d (token=%s...)\n"
-                     % (PORT, TOKEN[:4]))
+    _log("BOUND 127.0.0.1:%d — serving" % PORT)
+    sys.stderr.write("Pyra embedded server on http://127.0.0.1:%d\n" % PORT)
     sys.stderr.flush()
-    srv.serve_forever()
+    try:
+        srv.serve_forever()
+    except BaseException as e:
+        _log("serve_forever died: %r" % (e,))
+        raise
 
 
 if __name__ == "__main__":

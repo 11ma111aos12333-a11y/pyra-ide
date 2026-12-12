@@ -86,7 +86,12 @@ def main():
         _say("importing pyra_server (zipimport)…")
         import pyra_server
         _say("running server.main()")
-        pyra_server.main()
+        try:
+            pyra_server.main()
+        except BaseException:
+            import traceback
+            _say("SERVER DIED:\n" + traceback.format_exc())
+            raise
     except BaseException as e:
         import traceback
         _say("FATAL " + traceback.format_exc())

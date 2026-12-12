@@ -25,6 +25,8 @@ adb shell date
 echo "── سجل بايثون ──"
 adb shell "cat $LOG 2>/dev/null" | tail -12
 
+echo "── سجل الخادم الداخلي ──"
+adb shell "cat /data/data/com.pyra.ide/files/pyra_srv.log 2>/dev/null" | tail -10 || echo "(لا ملف)"
 echo "── إثبات HTTP: adb forward → curl ──"
 adb forward tcp:18000 tcp:8000 || true
 sleep 2
