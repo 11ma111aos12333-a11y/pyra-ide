@@ -21,7 +21,7 @@ import urllib.request
 import zipfile
 
 VER = "3.10.19-0"
-ABIS = ["arm64-v8a", "x86_64"]
+ABIS = ["arm64-v8a", "armeabi-v7a", "x86_64"]
 BASE = "https://repo1.maven.org/maven2/com/chaquo/python/target/" + VER
 
 HERE = os.path.dirname(os.path.abspath(__file__))          # android/tools

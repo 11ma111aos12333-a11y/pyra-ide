@@ -45,15 +45,16 @@ echo "── 1) موارد (aapt2 compile/link) ──"
 
 echo "── 2) محرك JNI (clang من NDK، ARM64 + x86_64) ──"
 CC_ARM64="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang++"
+CC_ARM32="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/armv7a-linux-androideabi24-clang++"
 CC_X64="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang++"
-for abi in arm64-v8a x86_64; do
+for abi in arm64-v8a armeabi-v7a x86_64; do
   [ -d "$ROOT/build_env/jniLibs/$abi" ] || continue
   mkdir -p "$BUILD/jniLibs/$abi"
   cp "$ROOT"/build_env/jniLibs/$abi/*.so "$BUILD/jniLibs/$abi/"
   # أضف RPATH=$ORIGIN لضمان finding المساعدات
   for so in "$BUILD/jniLibs/$abi/"*.so; do patchelf --set-rpath '$ORIGIN' "$so" 2>/dev/null || true; done
 done
-for pair in "arm64-v8a:$CC_ARM64" "x86_64:$CC_X64"; do
+for pair in "arm64-v8a:$CC_ARM64" "armeabi-v7a:$CC_ARM32" "x86_64:$CC_X64"; do
   abi="${pair%%:*}"; cc="${pair##*:}"
   [ -f "$cc" ] || continue
   "$cc" -shared -fPIC -O2 -std=c++17 -static-libstdc++ \
