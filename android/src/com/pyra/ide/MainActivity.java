@@ -61,20 +61,6 @@ public class MainActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(root);
 
-        web.setWebChromeClient(new WebChromeClient());
-
-        // على الأجهزة/المحاكيات الضعيفة قد ينهار WebView renderer — لا نترك التطبيق يموت
-        // (هذا سلوك موثّق في أندرويد ويجب التعامل معه وإلا يُغلق التطبيق كله)
-        if (Build.VERSION.SDK_INT >= 26) {
-            web.setWebViewClient(new WebViewClient() {
-                @Override
-                public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail d) {
-                    Log.e("PyraUI", "[ui] renderer gone, didCrash=" + d.didCrash());
-                    recreateWebView();
-                    return true;   // تعاملنا معه — لا تقتل التطبيق
-                }
-            });
-        }
         configureWebView();
 
         // دعم أزرار الصوت/الرجوع: الرجوع داخل الصفحة أولًا
@@ -159,6 +145,15 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 Log.i("PyraUI", "[ui] page loaded: " + url);
                 view.requestFocus();
+            }
+
+            // على المحاكيات/الأجهزة الضعيفة قد ينهار WebView renderer.
+            // بدون هذا المعالج يقتل أندرويد التطبيق كله — معه نبني WebView جديدة ونكمل.
+            @Override
+            public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                Log.e("PyraUI", "[ui] renderer gone, didCrash=" + (detail != null && detail.didCrash()));
+                recreateWebView();
+                return true;
             }
         });
     }
