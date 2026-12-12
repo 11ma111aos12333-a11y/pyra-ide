@@ -60,8 +60,14 @@ INC_ARM32="$ROOT/include-arm32"
 if [ ! -f "$INC_ARM32/python3.10/pyconfig.h" ]; then
   mkdir -p "$INC_ARM32"
   cp -r "$ROOT/include/python3.10" "$INC_ARM32/" 2>/dev/null || true
-  Z32="$ROOT/cache/armeabi-v7a.zip"
-  [ -f "$Z32" ] || Z32=$(ls "$ROOT"/cache/*armeabi-v7a*.zip 2>/dev/null | head -1 || true)
+  Z32="${TMPDIR:-/tmp}/pyra_env_cache/3.10.19/armeabi-v7a.zip"
+  [ -f "$Z32" ] || Z32=$(ls "${TMPDIR:-/tmp}"/pyra_env_cache/*/armeabi-v7a.zip "$ROOT"/cache/*armeabi-v7a*.zip 2>/dev/null | head -1 || true)
+  # إن لم تُنزَّل بعد (run جديد بلا كاش) نُنزّلها الآن
+  if [ ! -f "${Z32:-}" ]; then
+    Z32="${TMPDIR:-/tmp}/pyra_env_cache/3.10.19/armeabi-v7a.zip"
+    mkdir -p "$(dirname "$Z32")"
+    curl -sfL -o "$Z32" "https://repo1.maven.org/maven2/com/chaquo/python/target/3.10.19-0/target-3.10.19-0-armeabi-v7a.zip" || true
+  fi
   if [ -n "${Z32:-}" ] && [ -f "${Z32:-}" ]; then
     rm -rf /tmp/a32h && mkdir -p /tmp/a32h
     if unzip -o -q "$Z32" "include/python3.10/pyconfig.h" -d /tmp/a32h; then
