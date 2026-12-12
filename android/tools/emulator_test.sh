@@ -60,10 +60,12 @@ else
 fi
 echo "── اختبار تشغيل كود فعلي عبر HTTP ──"
 TOKEN=$(curl -s -m 30 http://127.0.0.1:18000/api/pyra-token | python3 -c "import sys,json;print(json.load(sys.stdin).get('token',''))")
-RID=$(curl -s -m 30 -X POST -H "Content-Type: application/json" -H "X-Pyra-Token: $TOKEN" \
+RUN_RESP=$(curl -s -m 30 -X POST -H "Content-Type: application/json" -H "X-Pyra-Token: $TOKEN" \
   -d '{"name":"ci_test.py","code":"print(\"مرحبا من CI!\")\nimport sys\nprint(sys.version.split()[0])"}' \
-  http://127.0.0.1:18000/api/run | python3 -c "import sys,json;print(json.load(sys.stdin).get('run_id',''))")
-echo "run_id=$RID"
+  http://127.0.0.1:18000/api/run)
+echo "RUN_RESP: $RUN_RESP"
+RID=$(echo "$RUN_RESP" | python3 -c "import sys,json;print(json.load(sys.stdin).get('run_id',''))" 2>/dev/null || true)
+echo "run_id=$RID (token len=${#TOKEN})"
 sleep 8
 POLL=$(curl -s -m 30 "http://127.0.0.1:18000/api/run/$RID/poll?pos=0")
 echo "POLL: $POLL" | head -c 400
