@@ -93,7 +93,7 @@ jobs:
           disable-animations: true
           disable-spellchecker: true
           emulator-boot-timeout: 1200
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel off -memory 2048 -cores 2
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel off -memory 1536 -cores 2 -no-metrics -camera-back none -camera-front none
           script: |
             bash android/tools/emulator_test.sh dist/pyra.apk
 

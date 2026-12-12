@@ -2,7 +2,13 @@
 # اختبار المحاكي: ينتظر إقلاع الخادم المدمج ثم يجلب الواجهة عبر adb forward
 set -u
 APK="$1"
-adb install -r "$APK" || (sleep 20 && adb install -r "$APK") || (sleep 20 && adb install -r "$APK")
+# انتظر جاهزية خدمة الحزم (TCG قد يُقلع بشكل متقطع)
+echo "── انتظار خدمة package ──"
+for i in $(seq 1 40); do
+  adb shell "service check package 2>/dev/null" | grep -q "found" && echo "✓ package service جاهزة ($((i*10))ث)" && break
+  sleep 10
+done
+adb install -r "$APK" || (sleep 30 && adb install -r "$APK") || (sleep 45 && adb install -r "$APK")
 # انتظر ظهور الحزمة فعليًا (TCG قد يعلن النجاح قبل اكتمال pm)
 for i in $(seq 1 30); do
   if adb shell pm list packages 2>/dev/null | grep -q com.pyra.ide; then
