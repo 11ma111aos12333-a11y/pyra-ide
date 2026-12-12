@@ -552,6 +552,18 @@ def main():
     sys.stderr.write("Pyra embedded server on http://127.0.0.1:%d\n" % PORT)
     sys.stderr.flush()
     try:
+        # نبضة حياة كل 20 ثانية — تكشف إن كان serve_forever يعمل بدل التجمّد
+        import threading as _th
+        got = {"n": 0}
+
+        def _beat():
+            while True:
+                import time as _t
+                _t.sleep(20)
+                got["n"] += 1
+                _log("alive #%d" % got["n"])
+
+        _th.Thread(target=_beat, daemon=True).start()
         srv.serve_forever()
     except BaseException as e:
         _log("serve_forever died: %r" % (e,))
