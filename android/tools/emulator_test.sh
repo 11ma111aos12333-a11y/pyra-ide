@@ -7,7 +7,7 @@ adb shell am start -n com.pyra.ide/.MainActivity
 
 LOG=/data/data/com.pyra.ide/files/pyra_py.log
 echo "── انتظار إقلاع بايثون+الخادم (حتى 15 دقيقة) ──"
-for i in $(seq 1 90); do
+for i in $(seq 1 120); do
   if adb shell "grep -q 'embedded server on' $LOG 2>/dev/null"; then
     echo "✓ الخادم أعلن جاهزيته بعد $((i*10))ث"
     break
@@ -20,6 +20,8 @@ adb shell "ps -A | grep pyra" || echo "✗ عملية التطبيق غير مو
 adb shell "ls -la /data/data/com.pyra.ide/files/ 2>/dev/null" || echo "✗ لا مجلد files"
 echo "── آخر logcat للتطبيق ──"
 adb logcat -d -s PyraBridge:* PyraPython:* PyraUI:* 2>/dev/null | tail -25
+echo "── وقت الاختبار ──"
+adb shell date
 echo "── سجل بايثون ──"
 adb shell "cat $LOG 2>/dev/null" | tail -12
 
