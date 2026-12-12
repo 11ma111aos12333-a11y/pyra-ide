@@ -103,4 +103,5 @@ jobs:
           name: emulator-screenshots
           path: |
             boot1.png
-            boot2.png
+            boot_final.png
+          if-no-files-found: warn

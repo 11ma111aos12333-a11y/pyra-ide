@@ -53,6 +53,18 @@ if echo "$ENV_JSON" | grep -q '"embedded": true'; then
 else
   echo "⚠ لم أستطع تأكيد /api/env"
 fi
+echo "── اختبار تشغيل كود فعلي عبر HTTP ──"
+TOKEN=$(curl -s -m 30 http://127.0.0.1:18000/api/pyra-token | sed -E 's/.*"token":"([^"]+)".*/\1/')
+RID=$(curl -s -m 30 -X POST -H "Content-Type: application/json" -H "X-Pyra-Token: $TOKEN" \
+  -d '{"name":"ci_test.py","code":"print(\"مرحبا من CI!\")\nimport sys\nprint(sys.version.split()[0])"}' \
+  http://127.0.0.1:18000/api/run | sed -E 's/.*"run_id":"([^"]+)".*/\1/')
+echo "run_id=$RID"
+sleep 8
+POLL=$(curl -s -m 30 "http://127.0.0.1:18000/api/run/$RID/poll?pos=0")
+echo "POLL: $POLL" | head -c 400
+if echo "$POLL" | grep -q "مرحبا من CI"; then
+  echo "✅✅✅ تنفيذ كود بايثون داخل التطبيق يعمل عبر HTTP"
+fi
 echo "── صفحة الواجهة (أول 200 حرف) ──"
 curl -s -m 30 http://127.0.0.1:18000/ | head -c 200 || true
 echo
