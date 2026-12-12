@@ -54,11 +54,25 @@ for abi in arm64-v8a armeabi-v7a x86_64; do
   # أضف RPATH=$ORIGIN لضمان finding المساعدات
   for so in "$BUILD/jniLibs/$abi/"*.so; do patchelf --set-rpath '$ORIGIN' "$so" 2>/dev/null || true; done
 done
-for pair in "arm64-v8a:$CC_ARM64" "armeabi-v7a:$CC_ARM32" "x86_64:$CC_X64"; do
-  abi="${pair%%:*}"; cc="${pair##*:}"
+# ترويسات 32-بت: pyconfig.h الخاص بـarmeabi-v7a يختلف (SIZEOF_LONG=4)
+INC_ARM64="$ROOT/include"
+INC_ARM32="$ROOT/include-arm32"
+if [ ! -f "$INC_ARM32/python3.10/pyconfig.h" ]; then
+  mkdir -p "$INC_ARM32"
+  cp -r "$ROOT/include/python3.10" "$INC_ARM32/" 2>/dev/null || true
+  Z32="$ROOT/cache/armeabi-v7a.zip"
+  [ -f "$Z32" ] || Z32=$(ls "$ROOT"/cache/*armeabi-v7a*.zip 2>/dev/null | head -1)
+  if [ -n "$Z32" ] && [ -f "$Z32" ]; then
+    unzip -o -q "$Z32" "include/python3.10/pyconfig.h" -d /tmp/a32h
+    cp /tmp/a32h/include/python3.10/pyconfig.h "$INC_ARM32/python3.10/pyconfig.h"
+    echo "  ✓ pyconfig.h 32-bit جاهز (SIZEOF_LONG=4)"
+  fi
+fi
+for pair in "arm64-v8a:$CC_ARM64:$INC_ARM64" "armeabi-v7a:$CC_ARM32:$INC_ARM32" "x86_64:$CC_X64:$INC_ARM64"; do
+  abi="${pair%%:*}"; rest="${pair#*:}"; cc="${rest%%:*}"; inc="${rest##*:}"
   [ -f "$cc" ] || continue
   "$cc" -shared -fPIC -O2 -std=c++17 -static-libstdc++ \
-    -I"$ROOT/include/python3.10" "$ROOT/src/embed.cpp" \
+    -I"$inc/python3.10" "$ROOT/src/embed.cpp" \
     -L"$BUILD/jniLibs/$abi" -lpython3.10 \
     -Wl,--no-undefined -Wl,-rpath,'\$ORIGIN' -Wl,-soname,libpyra_embed.so \
     -o "$BUILD/jniLibs/$abi/libpyra_embed.so" || { echo "✗ فشل بناء libpyra_embed ($abi)"; exit 1; }
