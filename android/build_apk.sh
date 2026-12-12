@@ -61,16 +61,23 @@ if [ ! -f "$INC_ARM32/python3.10/pyconfig.h" ]; then
   mkdir -p "$INC_ARM32"
   cp -r "$ROOT/include/python3.10" "$INC_ARM32/" 2>/dev/null || true
   Z32="$ROOT/cache/armeabi-v7a.zip"
-  [ -f "$Z32" ] || Z32=$(ls "$ROOT"/cache/*armeabi-v7a*.zip 2>/dev/null | head -1)
-  if [ -n "$Z32" ] && [ -f "$Z32" ]; then
-    unzip -o -q "$Z32" "include/python3.10/pyconfig.h" -d /tmp/a32h
-    cp /tmp/a32h/include/python3.10/pyconfig.h "$INC_ARM32/python3.10/pyconfig.h"
-    echo "  ✓ pyconfig.h 32-bit جاهز (SIZEOF_LONG=4)"
+  [ -f "$Z32" ] || Z32=$(ls "$ROOT"/cache/*armeabi-v7a*.zip 2>/dev/null | head -1 || true)
+  if [ -n "${Z32:-}" ] && [ -f "${Z32:-}" ]; then
+    rm -rf /tmp/a32h && mkdir -p /tmp/a32h
+    if unzip -o -q "$Z32" "include/python3.10/pyconfig.h" -d /tmp/a32h; then
+      cp /tmp/a32h/include/python3.10/pyconfig.h "$INC_ARM32/python3.10/pyconfig.h"
+      echo "  ✓ pyconfig.h 32-bit جاهز (SIZEOF_LONG=4)"
+    else
+      echo "  ⚠ استخراج pyconfig.h 32-bit فشل — سيُستخدم arm64 (سيفشل البناء)"
+    fi
+  else
+    echo "  ⚠ لا توجد حزمة armeabi-v7a في cache — تخطي arm32"
   fi
 fi
 for pair in "arm64-v8a:$CC_ARM64:$INC_ARM64" "armeabi-v7a:$CC_ARM32:$INC_ARM32" "x86_64:$CC_X64:$INC_ARM64"; do
   abi="${pair%%:*}"; rest="${pair#*:}"; cc="${rest%%:*}"; inc="${rest##*:}"
-  [ -f "$cc" ] || continue
+  [ -f "$cc" ] || { echo "  ⚠ لا يوجد مترجم لـ $abi — تخطي"; continue; }
+  [ -f "$inc/python3.10/pyconfig.h" ] || { echo "  ⚠ لا توجد ترويسة لـ $abi — تخطي"; continue; }
   "$cc" -shared -fPIC -O2 -std=c++17 -static-libstdc++ \
     -I"$inc/python3.10" "$ROOT/src/embed.cpp" \
     -L"$BUILD/jniLibs/$abi" -lpython3.10 \
