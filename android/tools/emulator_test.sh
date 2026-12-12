@@ -18,6 +18,11 @@ for i in $(seq 1 30); do
   sleep 5
 done
 adb shell am start -n com.pyra.ide/.MainActivity
+# انتظر بدء عملية التطبيق فعليًا (TCG بطيء في بدء العمليات)
+for i in $(seq 1 30); do
+  adb shell "ps -A | grep -q com.pyra.ide" && echo "✓ العملية بدأت ($((i*10))ث)" && break
+  sleep 10
+done
 
 LOG=/data/data/com.pyra.ide/files/pyra_py.log
 echo "── انتظار إقلاع بايثون+الخادم (حتى 15 دقيقة) ──"
