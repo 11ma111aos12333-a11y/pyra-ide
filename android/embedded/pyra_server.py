@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 BASE = os.environ.get("PYRA_DATA_DIR") or os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(BASE, "web")
-WS = os.path.join(BASE, "workspace")
+WS = os.path.realpath(os.path.join(BASE, "workspace"))  # /data/data is a symlink on Android
 LIB = os.path.join(BASE, "lib", "python3.10")
 EMBED_DIR = os.path.dirname(os.path.abspath(__file__))
 
