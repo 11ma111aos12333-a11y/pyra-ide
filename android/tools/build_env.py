@@ -169,8 +169,17 @@ def main():
     PYPI = "https://pypi.org/pypi"
     for name in ("pip", "setuptools", "wheel", "certifi"):
         try:
-            with urllib.request.urlopen(f"{PYPI}/{name}/json", timeout=30) as r:
-                meta = _json.load(r)
+            meta = None
+            for attempt in range(5):
+                try:
+                    with urllib.request.urlopen(f"{PYPI}/{name}/json", timeout=30) as r:
+                        meta = _json.load(r)
+                    break
+                except Exception as e:
+                    print(f"  ↻ retry {name} ({attempt+1}/5): {e}")
+                    import time as _t; _t.sleep(10 * (attempt + 1))
+            if meta is None:
+                raise RuntimeError("PyPI غير متاح مؤقتًا")
             best = None
             for ver, files in meta.get("releases", {}).items():
                 for f in files:
