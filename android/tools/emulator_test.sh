@@ -59,10 +59,10 @@ else
   echo "⚠ لم أستطع تأكيد /api/env"
 fi
 echo "── اختبار تشغيل كود فعلي عبر HTTP ──"
-TOKEN=$(curl -s -m 30 http://127.0.0.1:18000/api/pyra-token | sed -E 's/.*"token":"([^"]+)".*/\1/')
+TOKEN=$(curl -s -m 30 http://127.0.0.1:18000/api/pyra-token | python3 -c "import sys,json;print(json.load(sys.stdin).get('token',''))")
 RID=$(curl -s -m 30 -X POST -H "Content-Type: application/json" -H "X-Pyra-Token: $TOKEN" \
   -d '{"name":"ci_test.py","code":"print(\"مرحبا من CI!\")\nimport sys\nprint(sys.version.split()[0])"}' \
-  http://127.0.0.1:18000/api/run | sed -E 's/.*"run_id":"([^"]+)".*/\1/')
+  http://127.0.0.1:18000/api/run | python3 -c "import sys,json;print(json.load(sys.stdin).get('run_id',''))")
 echo "run_id=$RID"
 sleep 8
 POLL=$(curl -s -m 30 "http://127.0.0.1:18000/api/run/$RID/poll?pos=0")
