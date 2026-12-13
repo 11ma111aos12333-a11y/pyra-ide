@@ -19,7 +19,7 @@
 ## 📲 تنزيل وتثبيت
 
 **رابط التحميل المباشر (يعمل من متصفح الهاتف):**
-👉 **https://github.com/11ma111aos12333-a11y/pyra-ide/releases/download/v2.0/PyraIDE.apk**
+👉 **https://github.com/11ma111aos12333-a11y/pyra-ide/releases/download/v4.0/PyraIDE.apk**
 
 1. افتح الرابط أعلاه على هاتفك ونزّل `PyraIDE.apk`.
 2. على الهاتف: الإعدادات → التطبيقات → تثبيت من مصادر غير معروفة (لـ Pyra فقط).
