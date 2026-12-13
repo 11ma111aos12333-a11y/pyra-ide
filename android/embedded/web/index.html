@@ -149,24 +149,37 @@ select.mode{
 .CodeMirror-cursor{border-right:2px solid var(--acc);border-left:none}
 .CodeMirror-selected{background:rgba(59,130,246,.25)!important}
 .CodeMirror-activeline-background{background:rgba(56,189,248,.05)}
-.cm-s-default .cm-keyword{color:#ff7ab2;font-weight:600}
-.cm-s-default .cm-def{color:#7dd3fc}
-.cm-s-default .cm-variable{color:#dfe9ff}
-.cm-s-default .cm-variable-2{color:#a5b4fc}
-.cm-s-default .cm-property{color:#93c5fd}
-.cm-s-default .cm-operator{color:#f0abfc}
-.cm-s-default .cm-string{color:#7ee2a8}
-.cm-s-default .cm-string-2{color:#7ee2a8}
-.cm-s-default .cm-number{color:#fbbf24}
-.cm-s-default .cm-comment{color:#5d719a;font-style:italic}
-.cm-s-default .cm-builtin{color:#fda4af}
-.cm-s-default .cm-meta{color:#c4b5fd}
-.cm-s-default .cm-atom{color:#67e8f9}
+/* ═══ ثيم حديث (One Dark / VS Code style) — تلوين غنيّ لكل عناصر بايثون ═══ */
+.cm-s-default .cm-keyword{color:#c792ea!important;font-weight:600}      /* def, if, for, import */
+.cm-s-default .cm-def{color:#82aaff!important;font-weight:600}          /* أسماء الدوال */
+.cm-s-default .cm-variable{color:#d6deeb!important}
+.cm-s-default .cm-variable-2{color:#ffcb6b!important}                   /* وسائط */
+.cm-s-default .cm-variable-3,.cm-s-default .cm-type{color:#ffcb6b!important}
+.cm-s-default .cm-property{color:#82aaff!important}                     /* خصائص */
+.cm-s-default .cm-operator{color:#89ddff!important}                     /* + - * / */
+.cm-s-default .cm-string{color:#c3e88d!important}                       /* نصوص */
+.cm-s-default .cm-string-2{color:#f78c6c!important}
+.cm-s-default .cm-number{color:#f78c6c!important}                       /* أرقام */
+.cm-s-default .cm-comment{color:#637777!important;font-style:italic}    /* تعليقات */
+.cm-s-default .cm-builtin{color:#82aaff!important}                      /* print, len, range */
+.cm-s-default .cm-meta{color:#ffcb6b!important}                         /* decorators */
+.cm-s-default .cm-atom{color:#89ddff!important}                         /* True/False/None */
+.cm-s-default .cm-qualifier{color:#ffcb6b!important}
+.cm-s-default .cm-bracket{color:#d6deeb!important}
+.cm-s-default .cm-error{color:#ff5370!important}
+.CodeMirror-matchingbracket{color:#c3e88d!important;background:rgba(195,232,141,.18)!important;border-radius:2px;font-weight:700}
+div.CodeMirror span.CodeMirror-nonmatchingbracket{color:#ff5370!important}
+.CodeMirror-activeline-background{background:rgba(130,170,255,.06)!important}
+.CodeMirror-activeline .CodeMirror-gutter-elt{color:#82aaff!important}
+.CodeMirror-hints{z-index:100;max-height:190px}
+.CodeMirror-hint{padding:4px 10px!important;border-radius:6px}
+li.CodeMirror-hint-active{background:linear-gradient(90deg,#1d4ed8,#2563eb)!important}
 .CodeMirror-matchingbracket{color:#2dd4a7!important;background:rgba(45,212,167,.15);border-radius:2px}
 /* محاذاة عربية داخل المحرر: النصوص العربية تُعرض من اليمين والكود يبقى LTR */
 .CodeMirror{text-align:left}
 .CodeMirror pre.CodeMirror-line{direction:ltr}
 .CodeMirror-hints{background:#101a33;border:1px solid var(--line2);border-radius:9px;box-shadow:var(--shadow)}
+.cm-matchhighlight{background:rgba(130,170,255,.16);border-radius:2px}
 .CodeMirror-hint{color:#cfe0ff;font-family:var(--mono);font-size:12px}
 li.CodeMirror-hint-active{background:#1d2f5c;color:#fff}
 
@@ -221,6 +234,14 @@ li.CodeMirror-hint-active{background:#1d2f5c;color:#fff}
 #previewEmpty .hintchips{display:flex;gap:7px;flex-wrap:wrap;justify-content:center;margin-top:2px}
 .turtle-wrap{height:100%;display:none;flex-direction:column;align-items:center;justify-content:center;padding:10px 14px;gap:6px}
 .turtle-wrap.show{display:flex}
+#floatStop{
+  position:absolute;top:12px;left:12px;z-index:50;display:none;align-items:center;gap:6px;
+  background:linear-gradient(135deg,#dc2626,#ef4444);color:#fff;border:none;border-radius:11px;
+  padding:9px 15px;font:700 13px var(--ui);cursor:pointer;box-shadow:0 6px 22px rgba(239,68,68,.45);
+  animation:pulseStop 1.8s infinite;
+}
+#floatStop:active{transform:scale(.95)}
+@keyframes pulseStop{0%,100%{box-shadow:0 6px 22px rgba(239,68,68,.45)}50%{box-shadow:0 6px 30px rgba(239,68,68,.75)}}
 #turtleCanvas{
   max-width:100%;max-height:calc(100% - 34px);border-radius:12px;
   box-shadow:0 10px 34px rgba(0,0,0,.5);border:1px solid var(--line2);
@@ -443,6 +464,10 @@ li.CodeMirror-hint-active{background:#1d2f5c;color:#fff}
             </div>
             <div class="turtle-wrap" id="turtleWrap">
               <canvas id="turtleCanvas" width="640" height="480"></canvas>
+              <button id="floatStop" title="إيقاف التشغيل" style="display:none">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+                إيقاف
+              </button>
               <div class="turtle-bar">
                 <button class="btn" id="btnTurtleDl">⬇️ تنزيل PNG</button>
                 <span class="chip" style="font-size:10.5px">وضع Pyra Light</span>
@@ -562,29 +587,129 @@ const editor = CodeMirror.fromTextArea($("#code"), {
     "Ctrl-Space": cm => cm.showHint({hint: pyHints, completeSingle: false}),
   },
 });
+/* إبراز كل تكرارات الكلمة تحت المؤشر (مثل VS Code) */
+let _hlMarks = [];
+editor.on("cursorActivity", () => {
+  _hlMarks.forEach(m => { try{ m.clear(); }catch(e){} });
+  _hlMarks = [];
+  const cur = editor.getCursor();
+  const w = editor.getTokenAt(cur);
+  const word = (w.string || "").trim();
+  if(!/^[A-Za-z_][A-Za-z0-9_]{2,}$/.test(word)) return;
+  const re = new RegExp("\\b" + word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b", "g");
+  const n = editor.lineCount();
+  for(let i=0; i<n; i++){
+    const line = editor.getLine(i);
+    let m;
+    re.lastIndex = 0;
+    while((m = re.exec(line)) !== null){
+      if(i === cur.line && m.index <= cur.ch && m.index + word.length >= cur.ch) continue;
+      _hlMarks.push(editor.markText(
+        {line:i, ch:m.index}, {line:i, ch:m.index + word.length},
+        {className:"cm-matchhighlight"}
+      ));
+      if(_hlMarks.length > 200) break;
+    }
+    if(_hlMarks.length > 200) break;
+  }
+});
 editor.on("change", () => { if(!dirty){ dirty = true; $("#modDot").style.display = "inline"; } });
 editor.on("cursorActivity", () => {
   const c = editor.getCursor();
   $("#caretMeta").textContent = `سطر ${c.line+1}، عمود ${c.ch+1}`;
 });
+// ═════ قاموس إكمال شامل (بايثون + مكتبات شائعة) ═════
+const PY_WORDS = [
+  // كلمات مفتاحية
+  "False","None","True","and","as","assert","async","await","break","class","continue",
+  "def","del","elif","else","except","finally","for","from","global","if","import","in",
+  "is","lambda","nonlocal","not","or","pass","raise","return","try","while","with","yield",
+  // دوال مدمجة
+  "abs","all","any","ascii","bin","bool","bytearray","bytes","callable","chr","classmethod",
+  "compile","complex","delattr","dict","dir","divmod","enumerate","eval","exec","filter",
+  "float","format","frozenset","getattr","globals","hasattr","hash","help","hex","id","input",
+  "int","isinstance","issubclass","iter","len","list","locals","map","max","min","next",
+  "object","oct","open","ord","pow","print","property","range","repr","reversed","round",
+  "set","setattr","slice","sorted","staticmethod","str","sum","super","tuple","type","vars","zip",
+  // مكتبات شائعة
+  "import","from","turtle","tkinter","math","random","time","datetime","os","sys","json",
+  "re","collections","itertools","functools","threading","subprocess","shutil","pathlib",
+  "statistics","string","textwrap","unicodedata","webbrowser","socket","urllib","hashlib",
+  "base64","csv","sqlite3","logging","copy","pickle","typing","dataclasses","abc","io",
+  // turtle
+  "Turtle","Screen","forward","backward","left","right","goto","penup","pendown","pencolor",
+  "fillcolor","begin_fill","end_fill","circle","dot","write","speed","shape","stamp",
+  "hideturtle","showturtle","setheading","home","clear","reset","done","exitonclick",
+  "position","heading","xcor","ycor","distance","towards","colormode","bgcolor","screensize",
+  // tkinter
+  "Tk","Label","Button","Entry","Text","Canvas","Frame","pack","grid","place","geometry",
+  "title","mainloop","destroy","config","configure","insert","delete","get","bind",
+  "StringVar","IntVar","DoubleVar","BooleanVar","messagebox","filedialog","ttk",
+  // pip
+  "install","uninstall","freeze","upgrade",
+];
+// خصائص شائعة بعد النقطة
+const PY_ATTRS = {
+  "turtle": ["forward","backward","left","right","goto","pendown","penup","pencolor","fillcolor","begin_fill","end_fill","circle","dot","write","speed","shape","hideturtle","showturtle","position","heading","done","mainloop","exitonclick","screensize","bgcolor"],
+  "t": ["forward","backward","left","right","goto","pendown","penup","pencolor","fillcolor","circle","write","speed","position","heading"],
+  "screen": ["bgcolor","title","setup","screensize","bye","mainloop","exitonclick","onclick","onkey","tracer","update","colormode"],
+  "tk": ["Tk","Label","Button","Entry","Text","Canvas","Frame","pack","grid","mainloop"],
+  "root": ["mainloop","title","geometry","config","destroy","update","after","bind","resizable","minsize","iconify","deiconify"],
+  "math": ["sqrt","pi","sin","cos","tan","floor","ceil","pow","log","log10","exp","fabs","factorial","degrees","radians","e"],
+  "os": ["path","getcwd","listdir","mkdir","makedirs","remove","rename","getenv","environ","system","name","sep"],
+  "sys": ["version","argv","path","stdout","stderr","stdin","exit","platform","modules","executable"],
+  "json": ["dumps","loads","dump","load"],
+  "random": ["randint","random","choice","shuffle","uniform","seed","randrange","sample"],
+  "datetime": ["now","today","date","time","timedelta","strftime","fromtimestamp"],
+  "re": ["match","search","findall","sub","split","compile","finditer"],
+  "str": ["upper","lower","title","strip","split","join","replace","find","startswith","endswith","format","count","index","isdigit","isalpha","capitalize"],
+  "list": ["append","extend","insert","remove","pop","sort","reverse","index","count","clear","copy"],
+  "dict": ["keys","values","items","get","setdefault","update","pop","clear","copy"],
+  "set": ["add","remove","discard","union","intersection","difference","issubset","issuperset","pop","clear","copy"]
+};
 function pyHints(cm){
   const cur = cm.getCursor();
-  const word = (cm.getRange({line:cur.line, ch:0}, cur).match(/[\w.]+$/) || [""])[0];
-  if(!word) return null;
-  const text = cm.getValue();
-  const words = new Set();
-  (text.match(/\b[A-Za-z_][A-Za-z0-9_]{2,}\b/g) || []).forEach(w => words.add(w));
-  ["print","input","range","len","str","int","float","list","dict","tuple","set",
-   "for","while","if","elif","else","def","class","return","import","from","try",
-   "except","finally","with","as","lambda","yield","True","False","None","turtle",
-   "tkinter","mainloop","forward","backward","left","right","goto","color","pencolor",
-   "fillcolor","begin_fill","end_fill","circle","write","Screen","Tk","Label","Button",
-   "Entry","Text","pack","geometry","title"].forEach(w=>words.add(w));
-  const list = [...words].filter(w => w.toLowerCase().startsWith(word.toLowerCase()) && w !== word).slice(0, 14);
+  const lineText = cm.getRange({line:cur.line, ch:0}, cur);
+  const m = lineText.match(/([A-Za-z_][A-Za-z0-9_]*)$/);
+  const word = m ? m[1] : "";
+  // إكمال بعد النقطة: <obj>.<prefix>
+  const attrM = lineText.match(/([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)?$/);
+  if(attrM){
+    const obj = attrM[1], prefix = (attrM[2] || "").toLowerCase();
+    const props = PY_ATTRS[obj] || [];
+    const list = props.filter(x => x.toLowerCase().startsWith(prefix) && x !== attrM[2]).slice(0, 20);
+    if(!list.length) return null;
+    const start = cur.ch - (attrM[2] || "").length;
+    return {list, from: CodeMirror.Pos(cur.line, start), to: CodeMirror.Pos(cur.line, cur.ch)};
+  }
+  if(word.length < 1) return null;
+  const lower = word.toLowerCase();
+  // اقتراحات من نص الملف نفسه أيضًا
+  const words = new Set(PY_WORDS);
+  const src = cm.getValue();
+  (src.match(/\b[A-Za-z_][A-Za-z0-9_]{2,}\b/g) || []).forEach(w => { if(w !== word) words.add(w); });
+  const list = [...words]
+    .filter(w => w.toLowerCase().startsWith(lower) && w !== word)
+    .sort((a,b) => a.length - b.length || a.localeCompare(b))
+    .slice(0, 20);
   if(!list.length) return null;
   const start = cur.ch - word.length;
-  return {list, from: CodeMirror.Pos(cur.line, start), to: cur};
+  return {list, from: CodeMirror.Pos(cur.line, start), to: CodeMirror.Pos(cur.line, cur.ch)};
 }
+// إكمال تلقائي أثناء الكتابة (حروف/شرطة سفلية/نقطة)
+editor.on("inputRead", (cm, change) => {
+  if(change.origin !== "+input") return;
+  const t = change.text[0] || "";
+  if(!/[A-Za-z_.]/.test(t)) return;
+  clearTimeout(window._hintTimer);
+  window._hintTimer = setTimeout(() => {
+    const cur = cm.getCursor();
+    const before = cm.getRange({line:cur.line, ch:0}, cur);
+    if(!/[A-Za-z_][A-Za-z0-9_]{1,}$/.test(before)) return;
+    if(/^[ \t]*#/.test(before)) return; // داخل تعليق
+    cm.showHint({hint: pyHints, completeSingle: false});
+  }, 120);
+});
 
 /* ───────── الملفات ───────── */
 async function refreshFiles(){
@@ -894,6 +1019,8 @@ function handleUI(p){
 }
 
 function finalizeRun(d){
+  state.running = false; hideFloatingStop();
+  $("#btnRun").disabled = false; $("#btnStop").disabled = true;
   state.running = false;
   $("#btnRun").disabled = false;
   $("#btnStop").disabled = true;
@@ -929,9 +1056,18 @@ async function stopRun(){
   if(!currentRun) return;
   try{
     await fetch(`/api/run/${currentRun.id}/stop`, {method:"POST"});
-    termAppend("\n■ إيقاف…\n", "sys");
-  }catch(e){}
+    termAppend("\n■ أُوقف التشغيل.\n", "sys");
+  }catch(e){
+    termAppend("\n[تعذّر الإيقاف: " + e + "]\n", "err");
+  }
+  // أنهِ الحالة محليًا فورًا (لا تنتظر الخادم)
+  state.running = false;
+  $("#btnRun").disabled = false;
+  $("#btnStop").disabled = true;
+  hideFloatingStop();
+  try{ if(es){ es.close(); es = null; } }catch(e){}
   stopWindowPolling(true);
+  setState("جاهز", "ok");
 }
 
 /* ───────── الإدخال التفاعلي ───────── */
@@ -958,6 +1094,20 @@ $("#stdin").addEventListener("keydown", async e => {
   }catch(err){ termAppend("[تعذّر إرسال الإدخال]\n", "err"); }
 });
 
+/* ───────── زر الإيقاف العائم ───────── */
+function showFloatingStop(){
+  const b = $("#floatStop");
+  if(b) b.style.display = "inline-flex";
+}
+function hideFloatingStop(){
+  const b = $("#floatStop");
+  if(b) b.style.display = "none";
+}
+(function(){
+  const b = $("#floatStop");
+  if(b) b.addEventListener("click", stopRun);
+})();
+
 /* ───────── رسم Turtle ───────── */
 function clearTurtleCanvas(){
   const cv = $("#turtleCanvas");
@@ -967,6 +1117,7 @@ function clearTurtleCanvas(){
 function renderTurtle(p){
   const wrap = $("#turtleWrap"), cv = $("#turtleCanvas");
   wrap.classList.add("show");
+  if(state.running) showFloatingStop();
   $("#tkWrap").classList.remove("show");
   $("#winWrap").classList.remove("show");
   $("#previewEmpty").style.display = "none";
@@ -1050,6 +1201,7 @@ $("#btnTurtleDl").addEventListener("click", () => {
 /* ───────── رسم tkinter Light ───────── */
 function renderTK(p){
   $("#previewEmpty").style.display = "none";
+  if(state.running) showFloatingStop();
   $("#turtleWrap").classList.remove("show");
   $("#winWrap").classList.remove("show");
   const wrap = $("#tkWrap");

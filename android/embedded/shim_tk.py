@@ -529,6 +529,8 @@ def _ui_loop():
     if not ev:
         return
     while not _os.path.exists(ev + ".stop"):
+        if _os.path.exists(ev + ".stop"):
+            break
         if _os.path.exists(ev):
             try:
                 with open(ev, "r", encoding="utf-8") as f:
@@ -687,10 +689,12 @@ def install():
     turbo.Pen = Turtle
     turbo.Screen = Screen
     turbo.TurtleScreen = TurtleScreen
-    turbo.done = _flush_turtle
-    turbo.mainloop = _flush_turtle
-    turbo.bye = _flush_turtle
-    turbo.exitonclick = _flush_turtle
+    # mainloop/done/exitonclick: ادخل حلقة الأحداث وانتظر (النقرات تعمل، وزر
+    # الإيقاف يكتب ملف .stop فيخرج السكربت بنظافة بدل أن يعلق للأبد).
+    turbo.done = _ui_loop
+    turbo.mainloop = _ui_loop
+    turbo.bye = _ui_loop
+    turbo.exitonclick = _ui_loop
     turbo.setup = lambda *a, **k: Screen().setup(*a, **k)
     turbo.bgcolor = lambda *c: Screen().bgcolor(*c)
     turbo.title = lambda t=None: None

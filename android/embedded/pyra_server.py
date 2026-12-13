@@ -145,6 +145,11 @@ def run_python(st, path):
         st.ui_events = os.path.join(WS, ".pyra_ui_%s.events" % st.rid)
         try:
             open(st.ui_events, "w").close()
+            # نظّف أي علامة إيقاف قديمة
+            try:
+                os.remove(st.ui_events + ".stop")
+            except OSError:
+                pass
         except Exception:
             st.ui_events = None
         # حقن شيمات tkinter/turtle
@@ -446,6 +451,21 @@ class Handler(BaseHTTPRequestHandler):
                     q, box = st.pending_input
                     box["v"] = ""
                     q.set()
+                # إيقاف حقيقي: أوقف حلقة الواجهة (mainloop/exitonclick) فورًا
+                ev = getattr(st, "ui_events", None) if st else None
+                if ev:
+                    try:
+                        with open(ev + ".stop", "w", encoding="utf-8") as f:
+                            f.write("1")
+                        with open(ev, "a", encoding="utf-8") as f:
+                            f.write(json.dumps({"kind": "close"}) + "\n")
+                    except Exception:
+                        pass
+                # علّم التشغيل كمنتهٍ كي تتوقف الواجهة عن الاستماع
+                if st:
+                    st.status = "stopped"
+                    st.push("sys", "\n■ أوقفت التشغيل.\n")
+                    st.finished = True
                 return self.send_json({"ok": True})
             if p.startswith("/api/run/") and p.endswith("/event"):
                 rid = p.split("/")[3]
