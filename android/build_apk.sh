@@ -22,7 +22,7 @@ BUILD="$ROOT/build"
 rm -rf "$BUILD" && mkdir -p "$BUILD"/{gen,classes,dex,res-compiled,apk,jniLibs}
 
 AAPT2="$BT/aapt2"; D8="$BT/d8"; ZIPALIGN="$BT/zipalign"; APKSIGNER="$BT/apksigner"
-MIN_SDK=24; TARGET_SDK=34; VERSION_CODE=3; VERSION_NAME="3.0"
+MIN_SDK=24; TARGET_SDK=34; VERSION_CODE=4; VERSION_NAME="4.0"
 
 # ── 0) ضمان وجود الحزم المسبقة (assets + jniLibs + set of libpython)
 if [ ! -f "$ROOT/assets/pyra_env.zip" ] || [ ! -d "$ROOT/build_env/jniLibs" ]; then

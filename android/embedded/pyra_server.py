@@ -499,16 +499,42 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"ok": True, "ignored": True})
             if p == "/api/upload":
                 import base64
+                files = d.get("files") or []
+                if not files and d.get("name"):
+                    files = [{"name": d.get("name"), "data_base64": d.get("data_base64")}]
+                saved, errs = [], []
+                for item in files[:30]:
+                    name = str(item.get("name", "")).strip().replace("\\", "/").split("/")[-1]
+                    if (not name) or name.startswith(".") or ".." in name:
+                        errs.append(str(item.get("name", "?")))
+                        continue
+                    raw = item.get("data_base64") or ""
+                    try:
+                        blob = base64.b64decode(raw.split(",", 1)[-1]) if raw else b""
+                    except Exception:
+                        errs.append(name)
+                        continue
+                    if len(blob) > MAX_BODY:
+                        errs.append(name + " (كبير)")
+                        continue
+                    try:
+                        with open(safe_ws(name), "wb") as f:
+                            f.write(blob)
+                        saved.append(name)
+                    except Exception:
+                        errs.append(name)
+                return self.send_json({"ok": bool(saved), "saved": saved, "errors": errs})
+
+            if p == "/api/download":
                 name = str(d.get("name", "")).strip()
-                if not name or "/" in name or "\\" in name or name.startswith("."):
-                    return self.send_json({"ok": False, "error": "اسم غير صالح"}, 400)
-                raw = d.get("data_base64") or ""
-                blob = base64.b64decode(raw.split(",", 1)[-1]) if raw else b""
-                if len(blob) > MAX_BODY:
-                    return self.send_json({"ok": False, "error": "الملف كبير"}, 400)
-                with open(safe_ws(name), "wb") as f:
-                    f.write(blob)
-                return self.send_json({"ok": True, "name": name})
+                fp = safe_ws(name)
+                if not os.path.isfile(fp):
+                    return self.send_json({"ok": False, "error": "غير موجود"}, 404)
+                import base64
+                with open(fp, "rb") as f:
+                    data = f.read()
+                return self.send_json({"ok": True, "name": name,
+                                       "data_base64": base64.b64encode(data).decode()})
             if p == "/api/pip/uninstall":
                 pkgs = [str(x) for x in (d.get("packages") or [])][:12]
                 if not pkgs:

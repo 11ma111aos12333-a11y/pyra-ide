@@ -110,8 +110,14 @@ select.mode{
 .file-list li .fi{font-size:14px;flex:none;opacity:.9}
 .file-list li .fn{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:ltr;text-align:left;font-family:var(--mono);font-size:11.5px}
 .file-list li .fs{font-size:9.5px;color:var(--dim);flex:none}
-.file-list li .del{opacity:0;color:var(--danger);font-weight:900;padding:0 3px;flex:none}
-.file-list li:hover .del{opacity:.8}
+.file-list li .del{opacity:.7;color:var(--danger);font-weight:900;padding:3px 6px;flex:none;cursor:pointer;border-radius:5px}
+.dl{opacity:.55;font-size:12px;margin-right:4px;cursor:pointer;padding:2px 5px;border-radius:5px}
+.dl:hover{opacity:1;background:rgba(56,189,248,.15)}
+.del:hover{opacity:1;color:#ff6b6b}
+.file-list li:hover .del{opacity:1}
+.file-list li .dl{opacity:.7;color:#7dd3fc;font-weight:700;padding:3px 6px;flex:none;cursor:pointer;border-radius:5px;font-size:12.5px}
+.file-list li:hover .dl{opacity:1}
+@media (max-width:880px){.file-list li .del,.file-list li .dl{opacity:1;padding:7px 10px;font-size:13.5px}}
 .side-foot{padding:10px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:7px}
 .side-foot .btn{justify-content:center;font-size:12px;padding:7px 10px}
 .side-foot .upbtn{border-style:dashed;color:#bcd0f5;background:rgba(56,189,248,.05);width:100%}
@@ -143,6 +149,17 @@ select.mode{
   display:inline-flex;align-items:center;gap:5px;
 }
 .hintbtn:active{transform:scale(.95);background:#1d4ed8}
+.hintbtn.off{background:linear-gradient(135deg,#3f3f46,#52525b);border-color:#71717a;color:#a1a1aa}
+.hintbtn.off::after{content:"";position:absolute;width:0}
+/* زر إظهار الطرفية العائم */
+#btnDockShow{
+  position:absolute;bottom:10px;right:14px;z-index:60;
+  background:linear-gradient(135deg,#0f766e,#0d9488);color:#e6fffa;border:1px solid #14b8a6;
+  border-radius:11px;padding:9px 16px;font:700 12.5px var(--ui);cursor:pointer;
+  box-shadow:0 8px 26px rgba(13,148,136,.4);
+}
+#btnDockShow:active{transform:scale(.95)}
+.dock.hidden{display:none!important}
 /* قائمة الإكمال: كبيرة وواضحة للمس */
 .CodeMirror-hints{
   font-size:14px!important;max-height:240px!important;min-width:180px;
@@ -197,6 +214,32 @@ li.CodeMirror-hint-active{background:linear-gradient(90deg,#1d4ed8,#2563eb)!impo
 .cm-lint-line{background:rgba(255,83,112,.08)!important}
 .cm-lint-mark{background-image:linear-gradient(90deg,#ff5370,#ff5370)!important;background-size:100% 2px!important;background-repeat:repeat-x!important;background-position:0 100%!important}
 .gutter-lint{color:#ff5370!important;font-weight:700}
+
+/* ═══ ألوان المكتبات القياسية — لكل مكتبة لون مميّز ═══ */
+.cm-lib-turtle{color:#f78c6c!important;font-weight:600}       /* turtle — برتقالي */
+.cm-lib-tkinter{color:#c792ea!important;font-weight:600}      /* tkinter — بنفسجي */
+.cm-lib-json{color:#ffcb6b!important;font-weight:600}         /* json — ذهبي */
+.cm-lib-random{color:#89ddff!important;font-weight:600}       /* random — سماوي */
+.cm-lib-math{color:#82aaff!important;font-weight:600}         /* math — أزرق */
+.cm-lib-os{color:#c3e88d!important;font-weight:600}           /* os — أخضر */
+.cm-lib-sys{color:#f07178!important;font-weight:600}          /* sys — أحمر وردي */
+.cm-lib-time{color:#ffcb6b!important;font-weight:600}         /* time/datetime — ذهبي */
+.cm-lib-re{color:#89ddff!important;font-weight:600}           /* re — سماوي */
+.cm-lib-collections{color:#c792ea!important;font-weight:600}  /* collections */
+.cm-lib-threading{color:#f78c6c!important;font-weight:600}    /* threading */
+.cm-lib-functools{color:#82aaff!important;font-weight:600}
+.cm-lib-itertools{color:#c3e88d!important;font-weight:600}
+.cm-lib-pip{color:#ffd35c!important;font-weight:600}
+
+/* أعضاء المكتبات (Turtle, Screen, forward...) */
+.cm-libattr-turtle{color:#ffd8b0!important}
+.cm-libattr-tkinter{color:#e3c7ff!important}
+.cm-libattr-json{color:#ffe9b0!important}
+.cm-libattr-random{color:#c8f0ff!important}
+.cm-libattr-math{color:#c3d9ff!important}
+.cm-libattr-os{color:#dcf5c8!important}
+.cm-libattr-sys{color:#ffc4c8!important}
+.cm-libattr-other{color:#cfd8e8!important}
 .CodeMirror-hint{color:#cfe0ff;font-family:var(--mono);font-size:12px}
 li.CodeMirror-hint-active{background:#1d2f5c;color:#fff}
 
@@ -460,6 +503,7 @@ li.CodeMirror-hint-active{background:#1d2f5c;color:#fff}
           <div class="spacer"></div>
           <div class="statusline" id="runStatus"></div>
           <button class="btn icon" id="btnClearTerm" title="مسح الطرفية" style="padding:5px 8px;font-size:12px">🧹</button>
+          <button class="btn icon" id="btnDockHide" title="إخفاء الطرفية (راحة العين)" style="padding:5px 8px;font-size:12px">▼</button>
         </div>
         <div class="dock-body">
           <div class="pane active" id="pane-terminal">
@@ -522,6 +566,7 @@ li.CodeMirror-hint-active{background:#1d2f5c;color:#fff}
           </div>
         </div>
       </div>
+      <button id="btnDockShow" title="إظهار الطرفية" style="display:none">▲ الطرفية</button>
     </section>
   </div>
 </div>
@@ -590,8 +635,95 @@ function showPane(name){
 $$(".dtab").forEach(b => b.addEventListener("click", () => showPane(b.dataset.pane)));
 
 /* ───────── المحرر ───────── */
+/* ═══════ mode: تلوين المكتبات القياسية وأعضائها ═══════ */
+const PYRA_LIBS = {
+  turtle: "turtle", tkinter: "tkinter", tk: "tkinter", json: "json", random: "random",
+  math: "math", os: "os", sys: "sys", time: "time", datetime: "time", re: "re",
+  collections: "collections", itertools: "itertools", functools: "functools",
+  threading: "threading", pip: "pip", subprocess: "os", pathlib: "os", shutil: "os",
+  statistics: "math", io: "os", csv: "json", sqlite3: "json", hashlib: "re",
+  urllib: "re", socket: "re", typing: "other", dataclasses: "other", abc: "other"
+};
+// أعضاء كل مكتبة (للتلوين)
+const PYRA_LIB_ATTRS = {
+  turtle: ["Turtle","Screen","forward","backward","left","right","goto","setpos","setposition",
+    "setx","sety","setheading","seth","home","circle","dot","speed","delay","tracer","update",
+    "pendown","pd","down","penup","pu","up","isdown","pencolor","color","fillcolor","pensize",
+    "width","begin_fill","end_fill","stamp","clearstamp","clearstamps","undo","shapesize",
+    "turtlesize","shape","showturtle","st","hideturtle","ht","isvisible","write","position",
+    "pos","towards","xcor","ycor","heading","distance","degrees","radians","textinput",
+    "numinput","onscreenclick","onclick","onkey","onkeypress","listen","mainloop","done",
+    "exitonclick","bye","setup","title","bgcolor","colormode","screensize","register_shape",
+    "addshape","getshape","window_width","window_height","mode","begin_poly","end_poly"],
+  tkinter: ["Tk","Toplevel","Canvas","Button","Label","Entry","Text","Frame","LabelFrame",
+    "Checkbutton","Radiobutton","Scale","Listbox","Scrollbar","StringVar","IntVar",
+    "DoubleVar","BooleanVar","Menu","PhotoImage","Message","Spinbox","PanedWindow",
+    "mainloop","destroy","geometry","title","config","configure","pack","grid","place",
+    "bind","after","update","quit","protocol","resizable","minsize","iconify","deiconify","withdraw"],
+  json: ["dumps","loads","dump","load","JSONDecodeError","JSONEncoder"],
+  random: ["randint","random","choice","shuffle","uniform","seed","randrange","sample","gauss","random_int"],
+  math: ["sqrt","pi","e","sin","cos","tan","asin","acos","atan","atan2","floor","ceil","pow",
+    "log","log10","log2","exp","fabs","factorial","degrees","radians","hypot","isnan","isinf","tau"],
+  os: ["path","getcwd","listdir","mkdir","makedirs","remove","rmdir","removedirs","rename",
+    "getenv","environ","system","name","sep","linesep","pathsep","walk","chdir","stat",
+    "rename","replace","utime","urandom","cpu_count","getpid","abspath","dirname","basename","exists"],
+  sys: ["version","version_info","argv","path","stdout","stderr","stdin","exit","platform",
+    "modules","executable","maxsize","byteorder","getsizeof","setrecursionlimit","implementation"],
+  time: ["time","sleep","strftime","strptime","localtime","gmtime","mktime","perf_counter",
+    "monotonic","process_time","ctime","asctime","now","today","datetime","date","timedelta",
+    "fromtimestamp","timestamp","isoformat","total_seconds","tzinfo"],
+  re: ["match","search","findall","finditer","sub","split","compile","escape","fullmatch",
+    "Pattern","Match","IGNORECASE","MULTILINE","DOTALL","VERBOSE"],
+  collections: ["Counter","defaultdict","OrderedDict","namedtuple","deque","ChainMap"],
+  itertools: ["count","cycle","repeat","chain","compress","dropwhile","takewhile","groupby",
+    "permutations","combinations","product","accumulate","islice","zip_longest"],
+  functools: ["reduce","lru_cache","partial","wraps","cache","cmp_to_key"],
+  threading: ["Thread","Lock","RLock","Event","Condition","Semaphore","Timer","current_thread"],
+  pip: ["install","uninstall","freeze","list","upgrade"]
+};
+// mode بسيط: يحلل النص سطرًا سطرًا ويضع ألوان المكتبات
+CodeMirror.defineMode("pyra-libs", function(config, parserConfig) {
+  const base = CodeMirror.getMode(config, "python");
+  return {
+    startState: function() { return base.startState(); },
+    copyState: function(st) { return base.copyState ? base.copyState(st) : st; },
+    token: function(stream, state) {
+      const tok = base.token(stream, state);        // تصنيف بايثون الأساسي
+      // لا نلمس التعليقات والنصوص والكلمات المفتاحية
+      if (!tok || tok === "comment" || /^string/.test(tok) || tok === "keyword" ||
+          tok === "def" || tok === "number" || tok === "operator" || tok === "meta") {
+        return tok;
+      }
+      const word = stream.current();
+      if (!word || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(word)) return tok;
+      const lineText = stream.string || "";
+      const before = lineText.slice(0, stream.start);
+      // 1) اسم مكتبة (بعد import/from أو ككلمة مستقلة)
+      if (PYRA_LIBS[word]) return "lib-" + PYRA_LIBS[word];
+      // 2) عضو مكتبة بعد نقطة: <lib>.<attr>
+      const dotMatch = before.match(/([A-Za-z_][A-Za-z0-9_]*)\.$/);
+      if (dotMatch) {
+        const base = dotMatch[1];
+        const lib = PYRA_LIBS[base] || null;
+        if (lib) {
+          if (PYRA_LIB_ATTRS[lib] && PYRA_LIB_ATTRS[lib].indexOf(word) >= 0) return "libattr-" + lib;
+          return "libattr-" + lib;
+        }
+      }
+      // 3) أعضاء شهيرة بلا نقطة (Turtle, Screen, exitonclick …)
+      for (const lb in PYRA_LIB_ATTRS) {
+        if (PYRA_LIB_ATTRS[lb].indexOf(word) >= 0) return "libattr-" + lb;
+      }
+      return tok;
+    },
+    indent: base.indent ? function(state, textAfter) { return base.indent(state, textAfter); } : undefined,
+    innerMode: function(state) { return { state: state, mode: base }; }
+  };
+});
+CodeMirror.defineMIME("text/x-pyra", "pyra-libs");
+
 const editor = CodeMirror.fromTextArea($("#code"), {
-  lineNumbers: true, mode: "python", indentUnit: 4, tabSize: 4,
+  lineNumbers: true, mode: "pyra-libs", indentUnit: 4, tabSize: 4,
   lineWrapping: true, autoCloseBrackets: true, matchBrackets: true,
   styleActiveLine: true,
   // ← حرج لأندرويد: textarea أصلية بدل contenteditable حتى يعمل المسح
@@ -707,15 +839,23 @@ const PY_WORDS = [
   "re","collections","itertools","functools","threading","subprocess","shutil","pathlib",
   "statistics","string","textwrap","unicodedata","webbrowser","socket","urllib","hashlib",
   "base64","csv","sqlite3","logging","copy","pickle","typing","dataclasses","abc","io",
-  // turtle
-  "Turtle","Screen","forward","backward","left","right","goto","penup","pendown","pencolor",
-  "fillcolor","begin_fill","end_fill","circle","dot","write","speed","shape","stamp",
-  "hideturtle","showturtle","setheading","home","clear","reset","done","exitonclick",
-  "position","heading","xcor","ycor","distance","towards","colormode","bgcolor","screensize",
-  // tkinter
-  "Tk","Label","Button","Entry","Text","Canvas","Frame","pack","grid","place","geometry",
-  "title","mainloop","destroy","config","configure","insert","delete","get","bind",
-  "StringVar","IntVar","DoubleVar","BooleanVar","messagebox","filedialog","ttk",
+  // turtle — القائمة الكاملة
+  "Turtle","Screen","forward","fd","backward","bk","back","left","lt","right","rt","goto","setpos",
+  "setposition","setx","sety","setheading","seth","home","circle","dot","write","speed","shape",
+  "stamp","clearstamp","clearstamps","undo","shapesize","turtlesize","hideturtle","showturtle","ht","st",
+  "isvisible","penup","pu","up","pendown","pd","down","isdown","pencolor","color","fillcolor",
+  "pensize","width","begin_fill","end_fill","begin_poly","end_poly","getshape","register_shape",
+  "addshape","position","pos","towards","xcor","ycor","heading","distance","degrees","radians",
+  "textinput","numinput","onscreenclick","onscreenkey","onkey","onkeypress","onrelease","ondrag",
+  "listen","mainloop","done","exitonclick","bye","setup","title","bgcolor","colormode","screensize",
+  "tracer","update","delay","window_width","window_height","mode","reset","clear","clearscreen","resetscreen",
+  // tkinter — كامل
+  "Tk","Toplevel","Label","Button","Entry","Text","Canvas","Frame","LabelFrame","Checkbutton",
+  "Radiobutton","Scale","Listbox","Scrollbar","Menu","PhotoImage","Message","Spinbox","PanedWindow",
+  "pack","grid","place","geometry","title","mainloop","destroy","config","configure","insert",
+  "delete","get","bind","after","update","quit","protocol","resizable","minsize","iconify",
+  "deiconify","withdraw","StringVar","IntVar","DoubleVar","BooleanVar","messagebox","filedialog",
+  "ttk","showerror","showinfo","showwarning","askyesno","askokcancel","askstring","END",
   // pip
   "install","uninstall","freeze","upgrade",
 ];
@@ -741,7 +881,7 @@ const PY_ATTRS = {
 function pyHints(cm){
   const cur = cm.getCursor();
   const lineText = cm.getRange({line:cur.line, ch:0}, cur);
-  const m = lineText.match(/([A-Za-z_][A-Za-z0-9_]*)$/);
+  const m = lineText.match(/([A-Za-z_][A-Za-z0-9_]*)$/);   // حرف واحد يكفي
   const word = m ? m[1] : "";
   // إكمال بعد النقطة: <obj>.<prefix>
   const attrM = lineText.match(/([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)?$/);
@@ -768,18 +908,27 @@ function pyHints(cm){
   return {list, from: CodeMirror.Pos(cur.line, start), to: CodeMirror.Pos(cur.line, cur.ch)};
 }
 // إكمال تلقائي أثناء الكتابة (حروف/شرطة سفلية/نقطة)
+/* إكمال فوري: تظهر القائمة من أول حرف — مثل VS Code (لا زر مطلوب) */
+let _hintOn = true;                 // زر 💡 يوقفها/يشغّلها
 editor.on("inputRead", (cm, change) => {
+  if(!_hintOn) return;
   if(change.origin !== "+input") return;
   const t = change.text[0] || "";
   if(!/[A-Za-z_.]/.test(t)) return;
+  const cur = cm.getCursor();
+  const before = cm.getRange({line:cur.line, ch:0}, cur);
+  if(/^[ \t]*#/.test(before)) return;                    // داخل تعليق
+  if(!/[A-Za-z_.]$/.test(before)) return;                 // حرف أو نقطة تكفي
+  // لا تُظهر القائمة إن كانت كلمة كاملة مطابقة لاسم موجود
   clearTimeout(window._hintTimer);
   window._hintTimer = setTimeout(() => {
-    const cur = cm.getCursor();
-    const before = cm.getRange({line:cur.line, ch:0}, cur);
-    if(!/[A-Za-z_][A-Za-z0-9_]{1,}$/.test(before)) return;
-    if(/^[ \t]*#/.test(before)) return; // داخل تعليق
-    cm.showHint({hint: pyHints, completeSingle: false});
-  }, 120);
+    try{
+      const c2 = cm.getCursor();
+      const b2 = cm.getRange({line:c2.line, ch:0}, c2);
+      if(!/[A-Za-z_][A-Za-z0-9_.]*$/.test(b2)) return;
+      cm.showHint({hint: pyHints, completeSingle: false});
+    }catch(e){}
+  }, 60);
 });
 
 /* ───────── الملفات ───────── */
@@ -795,10 +944,11 @@ async function refreshFiles(){
       li.className = f.name === currentFile ? "active" : "";
       const kb = f.size > 1024 ? (f.size/1024).toFixed(1)+"K" : f.size+"B";
       li.innerHTML = `<span class="fi">${f.name.endsWith(".py")?"🐍":"📄"}</span>
-        <span class="fn"></span><span class="fs">${kb}</span><span class="del" title="حذف">✕</span>`;
+        <span class="fn"></span><span class="fs">${kb}</span><span class="dl" title="تنزيل">⬇</span><span class="del" title="حذف">✕</span>`;
       li.querySelector(".fn").textContent = f.name;
       li.addEventListener("click", e => {
         if(e.target.classList.contains("del")){ delFile(f.name); return; }
+        if(e.target.classList.contains("dl")){ downloadFile(f.name); return; }
         openFile(f.name);
         $("#sidebar").classList.remove("open");
       });
@@ -832,6 +982,26 @@ async function saveFile(silent){
     if(!silent) toast("ok","تم الحفظ", currentFile, 1600);
     refreshFiles();
   }catch(e){ toast("err","تعذّر الحفظ", String(e.message||e)); }
+}
+async function downloadFile(name){
+  try{
+    const r = await fetch("/api/download", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({ws: WS, name})
+    });
+    const d = await r.json();
+    if(!d.ok){ toast("err","تعذّر التنزيل", d.error || ""); return; }
+    const bin = atob(d.data_base64);
+    const arr = new Uint8Array(bin.length);
+    for(let i=0;i<bin.length;i++) arr[i] = bin.charCodeAt(i);
+    const blob = new Blob([arr], {type:"application/octet-stream"});
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = d.name || name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+    toast("ok","تم التنزيل", d.name || name, 1600);
+  }catch(e){ toast("err","خطأ في التنزيل", String(e)); }
 }
 async function delFile(name){
   if(!confirm(`حذف الملف ${name}؟`)) return;
@@ -951,15 +1121,40 @@ $$(".tpl").forEach(el => el.addEventListener("click", async () => {
 }));
 
 /* رفع الملفات */
+/* رفع الملفات: تحويل إلى base64 وإرسال JSON (متوافق مع الخادم المدمج) */
+function fileToB64(file){
+  return new Promise((res, rej) => {
+    const rd = new FileReader();
+    rd.onload = () => res(String(rd.result).split(",", 2)[1] || "");
+    rd.onerror = rej;
+    rd.readAsDataURL(file);
+  });
+}
 $("#upload").addEventListener("change", async e => {
-  const fd = new FormData();
-  fd.append("ws", WS);
-  for(const f of e.target.files) fd.append("files", f);
-  const r = await fetch("/api/upload", {method:"POST", body: fd});
-  const d = await r.json();
-  if(d.ok && d.saved.length){ toast("ok","تم رفع الملفات", d.saved.join("، ")); refreshFiles(); }
-  else toast("err","فشل الرفع","تأكد من الامتدادات المسموحة");
+  const files = [...e.target.files];
   e.target.value = "";
+  if(!files.length) return;
+  toast("ok", "جارٍ الرفع…", files.map(f => f.name).join("، "), 4000);
+  const payload = [];
+  for(const f of files){
+    try{
+      payload.push({name: f.name, data_base64: await fileToB64(f)});
+    }catch(err){ console.warn("read fail", f.name, err); }
+  }
+  try{
+    const r = await fetch("/api/upload", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({ws: WS, files: payload})
+    });
+    const d = await r.json();
+    if(d.ok && (d.saved||[]).length){
+      toast("ok","تم رفع الملفات ✔", d.saved.join("، "));
+      await refreshFiles();
+      if(d.saved.length === 1) await openFile(d.saved[0]);
+    }else{
+      toast("err","فشل الرفع", (d.errors||[]).join("، ") || d.error || "حاول مجددًا");
+    }
+  }catch(err){ toast("err","خطأ في الرفع", String(err)); }
 });
 
 /* ───────── الشريط الجانبي للموبايل ───────── */
@@ -1141,6 +1336,21 @@ async function stopRun(){
   setState("جاهز", "ok");
 }
 
+/* ───────── إظهار/إخفاء الطرفية (راحة العين) ───────── */
+(function(){
+  const dock = $("#dock"), hide = $("#btnDockHide"), show = $("#btnDockShow");
+  if(!dock) return;
+  function setHidden(h){
+    dock.classList.toggle("hidden", h);
+    if(show) show.style.display = h ? "inline-flex" : "none";
+    try{ localStorage.setItem("pyra_dock_hidden", h ? "1" : "0"); }catch(e){}
+    setTimeout(() => { try{ editor.refresh(); }catch(e){} }, 60);
+  }
+  if(hide) hide.addEventListener("click", () => setHidden(true));
+  if(show) show.addEventListener("click", () => setHidden(false));
+  try{ if(localStorage.getItem("pyra_dock_hidden") === "1") setHidden(true); }catch(e){}
+})();
+
 /* ───────── الإدخال التفاعلي ───────── */
 function showInputRow(){
   runInputPending = true;
@@ -1179,16 +1389,18 @@ function hideFloatingStop(){
   if(b) b.addEventListener("click", stopRun);
 })();
 
-/* زر الإكمال المرئي — يعمل بلمسة واحدة على الجوال */
+/* زر 💡 = تشغيل/إيقاف الإكمال التلقائي (مثل VS Code: يظهر تلقائيًا ويمكن إسكاته) */
 (function(){
   const hb = $("#btnHint");
   if(!hb) return;
   hb.addEventListener("click", (e) => {
     e.preventDefault();
-    editor.focus();
-    try{
-      editor.showHint({hint: pyHints, completeSingle: false});
-    }catch(err){ toast("err", "الإكمال", String(err)); }
+    _hintOn = !_hintOn;
+    hb.classList.toggle("off", !_hintOn);
+    hb.textContent = _hintOn ? "💡 إكمال" : "💡 إكمال (موقوف)";
+    toast(_hintOn ? "ok" : "warn", "الإكمال التلقائي", _hintOn ? "مفعّل — تظهر القائمة تلقائيًا" : "موقوف", 1600);
+    if(_hintOn){ editor.focus(); }
+    else { try{ editor.closeHint(); }catch(err){} }
   });
 })();
 
@@ -1580,8 +1792,20 @@ async function init(){
     const d = await r.json();
     const names = (d.files||[]).map(f=>f.name);
     const pick = names.includes("main.py") ? "main.py" : (names[0] || null);
-    if(pick) await openFile(pick);
-    else { location.reload(); }
+    if(pick){
+      await openFile(pick);
+    }else{
+      // لا ملفات؟ أنشئ main.py افتراضيًا بدل إعادة تحميل لا نهائية
+      const starter = "# ⚡ مرحبًا في Pyra\n# اكتب كودك هنا ثم اضغط ▶ تشغيل\nprint('مرحبا بالعالم!')\n";
+      await fetch("/api/file", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({ws:WS, name:"main.py", content: starter})
+      }).catch(()=>{});
+      currentFile = "main.py";
+      editor.setValue(starter);
+      $("\#tabName").textContent = "main.py";
+      await refreshFiles();
+    }
   }catch(e){}
   window.addEventListener("resize", () => {
     editor.refresh();
@@ -1590,6 +1814,10 @@ async function init(){
   // قياس دقيق بعد اكتمال التخطيط
   new ResizeObserver(() => editor.refresh()).observe(document.querySelector(".editor-wrap"));
   setTimeout(() => editor.refresh(), 400);
+  // حفظ تلقائي كل 20 ثانية إن كان هناك تغيير غير محفوظ
+  setInterval(() => {
+    if(dirty && currentFile){ saveFile(true).catch(()=>{}); }
+  }, 20000);
   // حفظ قبل مغادرة الصفحة
   window.addEventListener("beforeunload", () => { if(dirty){
     navigator.sendBeacon && fetch("/api/file", {method:"POST", keepalive:true,
