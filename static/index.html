@@ -201,7 +201,7 @@ li.CodeMirror-hint-active{background:linear-gradient(90deg,#1d4ed8,#3b82f6)!impo
 div.CodeMirror span.CodeMirror-nonmatchingbracket{color:#ff5370!important}
 .CodeMirror-activeline-background{background:rgba(130,170,255,.06)!important}
 .CodeMirror-activeline .CodeMirror-gutter-elt{color:#82aaff!important}
-.CodeMirror-hints{z-index:100;max-height:190px}
+.CodeMirror-hints{z-index:10000;max-height:190px}
 .CodeMirror-hint{padding:4px 10px!important;border-radius:6px}
 li.CodeMirror-hint-active{background:linear-gradient(90deg,#1d4ed8,#2563eb)!important}
 .CodeMirror-matchingbracket{color:#2dd4a7!important;background:rgba(45,212,167,.15);border-radius:2px}
@@ -292,7 +292,7 @@ li.CodeMirror-hint-active{background:#1d2f5c;color:#fff}
 }
 #previewEmpty .big{font-size:30px;opacity:.85}
 #previewEmpty .hintchips{display:flex;gap:7px;flex-wrap:wrap;justify-content:center;margin-top:2px}
-.turtle-wrap{height:100%;display:none;flex-direction:column;align-items:center;justify-content:center;padding:10px 14px;gap:6px}
+.turtle-wrap{height:100%;display:none;flex-direction:column;align-items:center;justify-content:safe center;padding:10px 14px;gap:6px;overflow:auto;min-height:0}
 .turtle-wrap.show{display:flex}
 #floatStop{
   position:absolute;top:12px;left:12px;z-index:50;display:none;align-items:center;gap:6px;
@@ -303,9 +303,11 @@ li.CodeMirror-hint-active{background:#1d2f5c;color:#fff}
 #floatStop:active{transform:scale(.95)}
 @keyframes pulseStop{0%,100%{box-shadow:0 6px 22px rgba(239,68,68,.45)}50%{box-shadow:0 6px 30px rgba(239,68,68,.75)}}
 #turtleCanvas{
-  max-width:100%;max-height:calc(100% - 34px);border-radius:12px;
+  border-radius:12px;
   box-shadow:0 10px 34px rgba(0,0,0,.5);border:1px solid var(--line2);
+  outline:none;cursor:crosshair;flex:none;
 }
+#turtleCanvas:focus{border-color:var(--acc);box-shadow:0 0 0 3px rgba(45,212,167,.15)}
 .turtle-bar{display:flex;gap:8px;align-items:center}
 .turtle-bar .btn{font-size:11px;padding:5px 10px}
 
@@ -346,6 +348,52 @@ li.CodeMirror-hint-active{background:#1d2f5c;color:#fff}
 .win-frame .waiting{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:var(--dim);font-size:13px}
 .spinner{width:26px;height:26px;border-radius:50%;border:3px solid var(--line2);border-top-color:var(--acc);animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
+
+/* ═══ النافذة العائمة للمعاينة (turtle / tkinter / pygame) ═══ */
+.floatwin{
+  position:fixed;z-index:9000;display:flex;flex-direction:column;
+  width:min(760px,calc(100vw - 16px));height:min(580px,72vh);
+  background:linear-gradient(180deg,#0d172c,#0a1122);
+  border:1px solid var(--line2);border-radius:14px;overflow:hidden;
+  box-shadow:0 26px 80px rgba(0,0,0,.7),0 0 0 1px rgba(45,212,167,.08);
+  direction:rtl;
+}
+.floatwin[hidden]{display:none!important}
+.floatwin.max{left:8px!important;top:8px!important;width:calc(100vw - 16px)!important;height:calc(100vh - 16px)!important;border-radius:10px}
+.floatwin.min{height:auto!important}
+.floatwin.min .fw-body{display:none}
+.fw-head{
+  flex:none;display:flex;align-items:center;gap:8px;height:42px;padding:0 10px;
+  background:linear-gradient(180deg,#16233f,#111c33);border-bottom:1px solid var(--line);
+  cursor:move;touch-action:none;user-select:none;
+}
+.fw-dot{width:9px;height:9px;border-radius:50%;background:#34d399;box-shadow:0 0 0 4px rgba(52,211,153,.14);flex:none}
+.fw-dot.dead{background:#64748b;box-shadow:none}
+.fw-title{font:800 12.5px var(--ui);color:#dbe7ff;white-space:nowrap}
+.fw-size{font:600 10.5px var(--mono);color:var(--dim);background:#0a1428;border:1px solid var(--line);
+  border-radius:999px;padding:2px 8px;direction:ltr}
+.fw-tools{margin-inline-start:auto;display:flex;align-items:center;gap:4px}
+.fw-tools button{
+  width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;
+  background:#0f1c36;border:1px solid var(--line2);border-radius:8px;color:#cfe0ff;
+  font:700 13px var(--ui);cursor:pointer;line-height:0;padding:0;
+}
+.fw-tools button:hover{background:#17284a}
+.fw-tools button:active{transform:scale(.94)}
+.fw-tools #fwZoomVal{font:600 10.5px var(--mono);color:var(--dim);min-width:38px;text-align:center;direction:ltr}
+.fw-tools #fwSizeSel{
+  height:28px;background:#0f1c36;border:1px solid var(--line2);border-radius:8px;color:#cfe0ff;
+  font:600 10.5px var(--ui);padding:0 4px;outline:none;
+}
+.fw-tools .fw-x{background:linear-gradient(135deg,#b91c1c,#ef4444);border-color:#f87171;color:#fff;font-size:12px}
+.fw-tools .fw-x:hover{background:linear-gradient(135deg,#dc2626,#f87171)}
+.fw-body{flex:1;min-height:0;position:relative;overflow:hidden;background:#0a1122}
+.fw-body > .turtle-wrap,.fw-body > #tkWrap,.fw-body > #winWrap{height:100%}
+.fw-resize{
+  position:absolute;left:0;bottom:0;width:18px;height:18px;cursor:nesw-resize;z-index:5;
+  background:linear-gradient(45deg,transparent 46%,#3b4d72 46%,#3b4d72 54%,transparent 54%);
+  opacity:.7;
+}
 
 /* الحزم */
 #packagesPane{padding:0}
@@ -398,6 +446,14 @@ li.CodeMirror-hint-active{background:#1d2f5c;color:#fff}
 
 /* موبايل */
 .menu-btn{display:none}
+@media (max-width:560px){
+  .fw-title{font-size:11.5px;max-width:96px;overflow:hidden;text-overflow:ellipsis}
+  .fw-size{display:none}
+  .fw-tools{gap:2px}
+  .fw-tools button{width:26px;height:26px;border-radius:7px}
+  .fw-tools #fwSizeSel{max-width:64px}
+  .fw-tools #fwZoomVal{min-width:32px}
+}
 @media (max-width:880px){
   .topbar{gap:5px;padding:6px 8px;flex-wrap:nowrap}
   .brand small{display:none}
@@ -524,7 +580,7 @@ li.CodeMirror-hint-active{background:#1d2f5c;color:#fff}
               </div>
             </div>
             <div class="turtle-wrap" id="turtleWrap">
-              <canvas id="turtleCanvas" width="640" height="480"></canvas>
+              <canvas id="turtleCanvas" width="640" height="480" tabindex="0" title="انقر أو اضغط مفتاحًا للتفاعل مع السلحفاة"></canvas>
               <button id="floatStop" title="إيقاف التشغيل" style="display:none">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
                 إيقاف
@@ -572,6 +628,33 @@ li.CodeMirror-hint-active{background:#1d2f5c;color:#fff}
 </div>
 
 <div id="toasts"></div>
+
+<!-- ═══ نافذة المعاينة العائمة: turtle / tkinter / نافذة حقيقية ═══ -->
+<div class="floatwin" id="floatWin" hidden>
+  <div class="fw-head" id="fwHead">
+    <span class="fw-dot" id="fwDot"></span>
+    <span class="fw-title" id="fwTitle">نافذة المعاينة</span>
+    <span class="fw-size" id="fwSize">—</span>
+    <div class="fw-tools">
+      <button id="fwZoomOut" title="تصغير العرض">−</button>
+      <span id="fwZoomVal">100%</span>
+      <button id="fwZoomIn" title="تكبير العرض">+</button>
+      <button id="fwFit" title="ملاءمة الحجم">⤢</button>
+      <select id="fwSizeSel" title="أبعاد شاشة الرسم">
+        <option value="fit">ملاءمة</option>
+        <option value="480x360">480×360</option>
+        <option value="640x480">640×480</option>
+        <option value="800x600">800×600</option>
+        <option value="1024x768">1024×768</option>
+      </select>
+      <button id="fwMin" title="تصغير النافذة">–</button>
+      <button id="fwMax" title="تكبير النافذة">▢</button>
+      <button id="fwClose" class="fw-x" title="إغلاق النافذة وإيقاف التشغيل">✕</button>
+    </div>
+  </div>
+  <div class="fw-body" id="fwBody"></div>
+  <div class="fw-resize" id="fwResize" title="تغيير الحجم"></div>
+</div>
 
 <script src="/static/vendor/codemirror.min.js"></script>
 <script src="/static/vendor/python.min.js"></script>
@@ -633,6 +716,126 @@ function showPane(name){
   if(name === "preview" && lastPreview.turtle && !lastPreview.tk) {} // لا شيء
 }
 $$(".dtab").forEach(b => b.addEventListener("click", () => showPane(b.dataset.pane)));
+
+/* ═══════════ النافذة العائمة للمعاينة ═══════════
+   turtle / tkinter / النافذة الحقيقية تُعرض في نافذة مستقلة فوق الصفحة،
+   قابلة للسحب والتحجيم والتكبير والتصغير، وتُغلق بـ✕ (يوقف التشغيل). */
+let fwOpen = false, fwZoom = 1, fwForce = null, fwDismissed = false;
+const FW_WRAPS = ["#turtleWrap", "#tkWrap", "#winWrap"];
+
+function openFloatWin(kind){
+  const fw = $("#floatWin");
+  if(!fw || fwDismissed) return;
+  if(!fwOpen){
+    FW_WRAPS.forEach(s => { const el = $(s); if(el) $("#fwBody").appendChild(el); });
+    fwOpen = true;
+    const w = Math.min(760, innerWidth - 16);
+    const h = Math.min(580, Math.round(innerHeight * 0.72));
+    fw.style.left = Math.max(8, Math.round((innerWidth - w) / 2)) + "px";
+    fw.style.top  = Math.max(8, Math.round((innerHeight - h) / 2)) + "px";
+  }
+  fw.hidden = false;
+  fw.classList.remove("min");
+  $("#fwDot").classList.toggle("dead", !state.running);
+  $("#fwTitle").textContent =
+    kind === "tk" ? "🪟 نافذة tkinter" :
+    kind === "window" ? "🖥️ نافذة حقيقية" : "🐢 نافذة turtle";
+}
+
+function closeFloatWin(dismissed){
+  const fw = $("#floatWin");
+  if(!fw) return;
+  fw.hidden = true;
+  fw.classList.remove("max", "min");
+  if(fwOpen){
+    const pane = $("#pane-preview");
+    FW_WRAPS.forEach(s => { const el = $(s); if(el && pane) pane.appendChild(el); });
+    fwOpen = false;
+  }
+  FW_WRAPS.forEach(s => { const el = $(s); if(el) el.classList.remove("show"); });
+  const pe = $("#previewEmpty"); if(pe) pe.style.display = "";
+  hideFloatingStop();
+  fwZoom = 1; fwForce = null;
+  const z = $("#fwZoomVal"); if(z) z.textContent = "100%";
+  const ss = $("#fwSizeSel"); if(ss) ss.value = "fit";
+  if(dismissed) fwDismissed = true;
+}
+
+function fwApplyZoom(z){
+  fwZoom = Math.max(0.2, Math.min(4, Math.round(z * 100) / 100));
+  $("#fwZoomVal").textContent = Math.round(fwZoom * 100) + "%";
+  renderTurtle(lastPreview.turtle);
+}
+
+$("#fwZoomIn").addEventListener("click", () => fwApplyZoom(fwZoom + 0.15));
+$("#fwZoomOut").addEventListener("click", () => fwApplyZoom(fwZoom - 0.15));
+$("#fwFit").addEventListener("click", () => {
+  fwZoom = 1; fwForce = null;
+  $("#fwZoomVal").textContent = "100%";
+  $("#fwSizeSel").value = "fit";
+  if(lastPreview.turtle) renderTurtle(lastPreview.turtle);
+});
+$("#fwSizeSel").addEventListener("change", e => {
+  const v = e.target.value;
+  if(v === "fit"){ fwForce = null; }
+  else { const [w, h] = v.split("x").map(Number); fwForce = { w, h }; fwZoom = 1; $("#fwZoomVal").textContent = "100%"; }
+  if(lastPreview.turtle) renderTurtle(lastPreview.turtle);
+});
+$("#fwMin").addEventListener("click", () => $("#floatWin").classList.toggle("min"));
+$("#fwMax").addEventListener("click", () => $("#floatWin").classList.toggle("max"));
+$("#fwClose").addEventListener("click", () => {
+  const wasRunning = state.running;
+  if(wasRunning) stopRun();
+  closeFloatWin(true);
+  if(wasRunning) toast("warn", "أُغلقت النافذة", "تم إيقاف التشغيل أيضًا", 2600);
+});
+
+/* سحب النافذة من الشريط العلوي */
+(function(){
+  const fw = $("#floatWin"), head = $("#fwHead");
+  if(!fw || !head) return;
+  let drag = null;
+  head.addEventListener("pointerdown", e => {
+    if(e.target.closest("button,select")) return;
+    if(fw.classList.contains("max")) return;
+    drag = { x: e.clientX, y: e.clientY, left: fw.offsetLeft, top: fw.offsetTop };
+    head.setPointerCapture && head.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  head.addEventListener("pointermove", e => {
+    if(!drag) return;
+    fw.style.left = Math.max(-fw.offsetWidth + 80, drag.left + e.clientX - drag.x) + "px";
+    fw.style.top  = Math.max(0, Math.min(innerHeight - 44, drag.top + e.clientY - drag.y)) + "px";
+  });
+  const end = () => { drag = null; };
+  head.addEventListener("pointerup", end);
+  head.addEventListener("pointercancel", end);
+})();
+
+/* تحجيم النافذة من المقبض السفلي */
+(function(){
+  const fw = $("#floatWin"), h = $("#fwResize");
+  if(!fw || !h) return;
+  let rs = null;
+  h.addEventListener("pointerdown", e => {
+    rs = { x: e.clientX, y: e.clientY, w: fw.offsetWidth, hh: fw.offsetHeight,
+           left: fw.offsetLeft };
+    h.setPointerCapture && h.setPointerCapture(e.pointerId);
+    fw.classList.remove("max", "min");
+    e.preventDefault();
+  });
+  h.addEventListener("pointermove", e => {
+    if(!rs) return;
+    const dx = e.clientX - rs.x, dy = e.clientY - rs.y;
+    const w = Math.max(300, Math.min(innerWidth - 8, rs.w - dx));
+    fw.style.width = w + "px";
+    fw.style.left = Math.max(0, Math.min(innerWidth - 120, rs.left + (rs.w - w))) + "px";
+    fw.style.height = Math.max(220, Math.min(innerHeight - 8, rs.hh + dy)) + "px";
+  });
+  const end = () => { rs = null; };
+  h.addEventListener("pointerup", end);
+  h.addEventListener("pointercancel", end);
+})();
 
 /* ───────── المحرر ───────── */
 /* ═══════ mode: تلوين المكتبات القياسية وأعضائها ═══════ */
@@ -724,19 +927,74 @@ CodeMirror.defineMIME("text/x-pyra", "pyra-libs");
 
 const editor = CodeMirror.fromTextArea($("#code"), {
   lineNumbers: true, mode: "pyra-libs", indentUnit: 4, tabSize: 4,
-  lineWrapping: true, autoCloseBrackets: true, matchBrackets: true,
+  lineWrapping: true, matchBrackets: true,
+  // أُغلق إضاف CodeMirror لأنها تحذف القوسين معًا عند المسح. الإغلاق التلقائي
+  // يتولاه _autoPair أدناه: يعمل مع IME في أندرويد، ومسح قوس لا يمسّ الآخر.
+  autoCloseBrackets: false,
   styleActiveLine: true,
   // ← حرج لأندرويد: textarea أصلية بدل contenteditable حتى يعمل المسح
   //   على أي سطر مع كل لوحات المفاتيح (Gboard/Samsung/etc)
   inputStyle: "textarea",
+  // ← قائمة الإكمال تُلحق بـ<body> لا بالمحرر: المحرر عنده overflow:hidden
+  //   فكانت القائمة تُقصّ ويظهر منها شريط رفيع فقط (خصوصًا على الهاتف).
+  hintOptions: { container: document.body, paddingForScrollbar: false,
+                 alignWithWord: true, closeOnUnfocus: true },
   extraKeys: {
     "Tab": cm => cm.replaceSelection("    ", "end"),
+    // ← إصلاح «المسافات من العدم»: المسح من بداية سطر مُزاح لا يلصق
+    //   مسافاته بنهاية السطر السابق، بل يُزيل مستوى إزاحة أو يحذف السطر الفارغ.
+    // Enter بإزاحة متوقعة: مثل إزاحة السطر الحالي، +4 بعد النقطتين،
+    // بلا «محاذاة داخل الأقواس» التي كانت تضيف مسافات غريبة (10 مثلًا).
+    "Enter": cm => {
+      const cur = cm.getCursor();
+      const line = cm.getLine(cur.line) || "";
+      // سطر فارغ مُزاح = خروج من الكتلة
+      if(cur.line > 0 && cur.ch === line.length && /^[ \t]*$/.test(line)){
+        cm.replaceRange("\n", {line:cur.line, ch:0}, {line:cur.line, ch:line.length}, "+pyraEnter");
+        return;
+      }
+      const before = line.slice(0, cur.ch);
+      const indent = (before.match(/^[ \t]*/) || [""])[0];
+      const tok = cm.getTokenAt(cur);
+      const inStr = /^string/.test((tok && tok.type) || "");
+      // تجاهل ما داخل النصوص عند حساب الأقواس
+      const code = before.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, "");
+      const opens = (code.match(/[([{]/g) || []).length;
+      const closes = (code.match(/[)\]}]/g) || []).length;
+      const extra = (!inStr && (/:\s*(?:#.*)?$/.test(before.trim()) || opens > closes))
+                    ? "    " : "";
+      cm.replaceSelection("\n" + indent + extra, "end", "+pyraEnter");
+    },
+    "Backspace": cm => {
+      const sels = cm.listSelections();
+      if(sels.length === 1 && sels[0].empty()){
+        const cur = cm.getCursor();
+        if(cur.ch === 0 && cur.line > 0){
+          const line = cm.getLine(cur.line);
+          if(line.length && /^[ \t]+$/.test(line)){
+            // سطر فارغ فيه مسافات فقط: احذفه كاملًا مع الفاصل
+            const prev = cm.getLine(cur.line - 1);
+            cm.replaceRange("", {line:cur.line - 1, ch:prev.length},
+                                {line:cur.line, ch:line.length});
+            return;
+          }
+          const ind = line.match(/^[ \t]+/);
+          if(ind){
+            // إزالة مستوى إزاحة واحد (حتى 4) دون لصق مسافات بالسطر السابق
+            const cut = Math.min(ind[0].length, 4);
+            cm.replaceRange("", {line:cur.line, ch:0}, {line:cur.line, ch:cut});
+            return;
+          }
+        }
+      }
+      cm.execCommand("delCharBefore");
+    },
     "Ctrl-S": () => saveFile(),
     "Cmd-S": () => saveFile(),
     "Ctrl-Enter": () => runCode(),
     "Cmd-Enter": () => runCode(),
     "Ctrl-/": "toggleComment",
-    "Ctrl-Space": cm => cm.showHint({hint: pyHints, completeSingle: false}),
+    "Ctrl-Space": cm => cm.showHint({hint: pyHints, completeSingle: false, container: document.body}),
   },
 });
 /* ═════ تلوين الأخطاء النحوية أثناء الكتابة ═════ */
@@ -878,31 +1136,222 @@ const PY_ATTRS = {
   "dict": ["keys","values","items","get","setdefault","update","pop","clear","copy"],
   "set": ["add","remove","discard","union","intersection","difference","issubset","issuperset","pop","clear","copy"]
 };
+
+/* ═══════ قاعدة إكمال ديناميكية من المكتبات المثبتة فعليًا ═══════
+   الخادم يستخدم dir() على الوحدة/الصنف الحقيقي، فكل أوامر Python
+   والمكتبات المثبتة (pandas, numpy, requests …) متاحة بلا قوائم ناقصة. */
+const MOD_CACHE = {};       // "module" أو "module:Attr" -> [أعضاء]
+const MOD_PENDING = {};
+const MOD_ERRORS = {};
+const MOD_ALIASES = {};     // alias (pd) -> {module:"pandas", attr:null}
+let STAR_MODULES = [];      // من from X import *
+let MODULE_NAMES = [];      // أسماء الوحدات لإكمال import
+const PY_WORD_SET = new Set(PY_WORDS);
+
+const COMPLETE_BASE = ["builtins","turtle","tkinter","math","random","time","datetime","os",
+  "sys","json","re","collections","itertools","functools","string","typing","statistics",
+  "pathlib","sqlite3","csv","hashlib","base64","subprocess","threading","socket","urllib","webbrowser"];
+
+function _ckey(module, attr){ return attr ? module + ":" + attr : module; }
+
+function fetchMembers(module, attr, onReady){
+  const key = _ckey(module, attr);
+  if(MOD_CACHE[key] !== undefined){ if(onReady) onReady(MOD_CACHE[key]); return; }
+  if(MOD_PENDING[key]) return;
+  MOD_PENDING[key] = true;
+  const url = "/api/complete?module=" + encodeURIComponent(module)
+            + (attr ? "&attr=" + encodeURIComponent(attr) : "");
+  fetch(url).then(r => r.json()).then(d => {
+    if(d.pending){
+      // الاستيراد ما زال جاريًا على الخادم: أعد المحاولة بدل اعتباره مفقودًا
+      setTimeout(() => fetchMembers(module, attr, onReady), 900);
+      return;
+    }
+    MOD_CACHE[key] = d.members || [];
+    if(d.missing && !MOD_ERRORS[module]){
+      MOD_ERRORS[module] = true;
+      toast("warn", "مكتبة غير مثبتة", module + " — ثبّتها من تبويب 📦 الحزم ثم ستظهر أوامرها تلقائيًا", 4600);
+    }
+  }).catch(() => { MOD_CACHE[key] = []; })
+    .finally(() => {
+      delete MOD_PENDING[key];
+      if(onReady) onReady(MOD_CACHE[key] || []);
+      else if(editor && editor.hasFocus()) _maybeShowHints(editor, 0);
+    });
+}
+
+/* تحميل قائمة المكتبات القياسية مرة واحدة + أوامر turtle/tkinter كاملة */
+function preloadCompletions(){
+  fetch("/api/modules").then(r => r.json()).then(d => {
+    if(d.ok) MODULE_NAMES = d.modules || [];
+    if(editor && editor.hasFocus()) _maybeShowHints(editor, 0);
+  }).catch(() => {});
+  fetch("/api/complete?modules=" + COMPLETE_BASE.join(",")).then(r => r.json()).then(d => {
+    if(!d.ok || !d.modules) return;
+    for(const m in d.modules){
+      MOD_CACHE[m] = d.modules[m] || [];
+      if(m === "builtins" || m === "turtle" || m === "tkinter"){
+        (d.modules[m] || []).forEach(x => PY_WORD_SET.add(x));
+      }
+    }
+    const t = MOD_CACHE["turtle"] || [], tk = MOD_CACHE["tkinter"] || [];
+    if(t.length){ PY_ATTRS["turtle"] = t; }
+    if(tk.length){ PY_ATTRS["tkinter"] = tk; PY_ATTRS["tk"] = tk; }
+    fetchMembers("turtle", "Turtle", m => { if(m.length) PY_ATTRS["t"] = m; });
+    fetchMembers("turtle", "TurtleScreen", m => {
+      if(m.length){ PY_ATTRS["s"] = m; PY_ATTRS["screen"] = m; PY_ATTRS["scr"] = m; }
+    });
+    fetchMembers("tkinter", "Tk", m => { if(m.length){ PY_ATTRS["root"] = m; PY_ATTRS["win"] = m; } });
+  }).catch(() => {});
+}
+
+/* استخراج الاستيرادات لمتابعة الاسم المستعار: import pandas as pd */
+function parseImports(src, skipLine){
+  // نتجاهل السطر الذي يكتب فيه المؤشر الآن: "import pan" ليست حزمة اسمها pan
+  if(skipLine != null && skipLine >= 0){
+    const arr = src.split("\n");
+    if(skipLine < arr.length) arr[skipLine] = "";
+    src = arr.join("\n");
+  }
+  const impRe = /^[ \t]*import[ \t]+([^\n#]+)/gm;
+  let m;
+  while((m = impRe.exec(src))){
+    for(let part of m[1].split(",")){
+      part = part.trim();
+      if(!part) continue;
+      const bits = part.split(/\s+as\s+/);
+      const mod = bits[0].trim();
+      if(!/^[A-Za-z_][\w.]*$/.test(mod)) continue;
+      const alias = (bits[1] || mod.split(".")[0]).trim();
+      MOD_ALIASES[alias] = { module: mod, attr: null };
+      fetchMembers(mod);
+    }
+  }
+  const fromRe = /^[ \t]*from[ \t]+([A-Za-z_][\w.]*)[ \t]+import[ \t]+([^\n#]+)/gm;
+  while((m = fromRe.exec(src))){
+    const mod = m[1], rest = m[2].replace(/[()\\]/g, " ").trim();
+    if(rest.startsWith("*")){
+      if(STAR_MODULES.indexOf(mod) < 0){
+        STAR_MODULES.push(mod);
+        fetchMembers(mod, "", members => members.forEach(x => PY_WORD_SET.add(x)));
+      }
+      continue;
+    }
+    for(let part of rest.split(",")){
+      part = part.trim();
+      if(!part) continue;
+      const bits = part.split(/\s+as\s+/);
+      const name = bits[0].trim();
+      if(!/^[A-Za-z_]\w*$/.test(name)) continue;
+      const alias = (bits[1] || name).trim();
+      MOD_ALIASES[alias] = { module: mod, attr: name };
+      fetchMembers(mod, name);
+    }
+  }
+
+  // استنتاج نوع المتغير من التعيين: pen = turtle.Turtle() → pen.<أوامر Turtle>
+  const varRe = /([A-Za-z_]\w*)\s*=\s*([A-Za-z_][\w.]*)\s*\.\s*([A-Za-z_]\w*)\s*\(/g;
+  while((m = varRe.exec(src))){
+    const v = m[1], base = m[2], cls = m[3];
+    if(!/^[A-Z]/.test(cls)) continue;          // الأصناف تبدأ بحرف كبير
+    const target = resolveAttr(base);
+    const module = target ? target.module : base;
+    if(!module || module === "builtins") continue;
+    MOD_ALIASES[v] = { module: module, attr: cls };
+    fetchMembers(module, cls);
+  }
+}
+
+/* أي كائن/اسم مستعار وراءه وحدة أو صنف معروف؟ */
+function resolveAttr(obj){
+  if(MOD_ALIASES[obj]) return MOD_ALIASES[obj];
+  const mods = { turtle:"turtle", tkinter:"tkinter", tk:"tkinter", math:"math",
+    random:"random", os:"os", sys:"sys", json:"json", re:"re", time:"time",
+    datetime:"datetime", collections:"collections", itertools:"itertools",
+    functools:"functools", string:"string", typing:"typing", pandas:"pandas",
+    pd:"pandas", numpy:"numpy", np:"numpy", requests:"requests",
+    "matplotlib.pyplot":"matplotlib.pyplot", plt:"matplotlib.pyplot", seaborn:"seaborn", sns:"seaborn" };
+  if(mods[obj]) return { module: mods[obj], attr: null };
+  const inst = { t:{module:"turtle",attr:"Turtle"}, pen:{module:"turtle",attr:"Turtle"},
+    tur:{module:"turtle",attr:"Turtle"}, tom:{module:"turtle",attr:"Turtle"},
+    s:{module:"turtle",attr:"TurtleScreen"}, screen:{module:"turtle",attr:"TurtleScreen"},
+    scr:{module:"turtle",attr:"TurtleScreen"}, root:{module:"tkinter",attr:"Tk"},
+    win:{module:"tkinter",attr:"Tk"} };
+  return inst[obj] || null;
+}
+
+function refreshCompletions(){
+  for(const k in MOD_CACHE) delete MOD_CACHE[k];
+  for(const k in MOD_ERRORS) delete MOD_ERRORS[k];
+  STAR_MODULES = [];
+  if(editor) parseImports(editor.getValue());
+  preloadCompletions();
+}
+
 function pyHints(cm){
   const cur = cm.getCursor();
+
+  // لا قائمة داخل نص أو تعليق — أوامر بايثون لا معنى لها هناك
+  const tok = cm.getTokenAt(cur);
+  const ttype = (tok && tok.type) || "";
+  if(/^string/.test(ttype) || /comment/.test(ttype)) return null;
+
   const lineText = cm.getRange({line:cur.line, ch:0}, cur);
-  const m = lineText.match(/([A-Za-z_][A-Za-z0-9_]*)$/);   // حرف واحد يكفي
-  const word = m ? m[1] : "";
+
+  // إكمال اسم الوحدة في سطر import/from: import pan → pandas
+  const impM = lineText.match(/^\s*(?:import|from)\s+([A-Za-z_][A-Za-z0-9_.]*)$/);
+  if(impM && MODULE_NAMES.length){
+    const pre = impM[1].toLowerCase();
+    const list = MODULE_NAMES.filter(x => x.toLowerCase().startsWith(pre) && x !== impM[1]).slice(0, 40);
+    if(list.length){
+      return {list, from: CodeMirror.Pos(cur.line, cur.ch - impM[1].length),
+              to: CodeMirror.Pos(cur.line, cur.ch)};
+    }
+    return null;
+  }
+
   // إكمال بعد النقطة: <obj>.<prefix>
   const attrM = lineText.match(/([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)?$/);
   if(attrM){
-    const obj = attrM[1], prefix = (attrM[2] || "").toLowerCase();
-    const props = PY_ATTRS[obj] || [];
-    const list = props.filter(x => x.toLowerCase().startsWith(prefix) && x !== attrM[2]).slice(0, 20);
+    const obj = attrM[1], typed = attrM[2] || "", prefix = typed.toLowerCase();
+    let list = [];
+    const target = resolveAttr(obj);
+    if(target){
+      const key = _ckey(target.module, target.attr);
+      const dyn = MOD_CACHE[key];
+      if(dyn && dyn.length){
+        list = dyn.filter(x => x.toLowerCase().startsWith(prefix) && x !== typed);
+      } else if(dyn === undefined){
+        fetchMembers(target.module, target.attr);   // يُحدّث القائمة عند وصولها
+      }
+    }
+    // ضمّ القائمة الثابتة فورًا (قبل وصول الشبكة) ومنع التكرار
+    const stat = PY_ATTRS[obj] || [];
+    if(stat.length){
+      const seen = new Set(list);
+      stat.forEach(x => {
+        if(!seen.has(x) && x.toLowerCase().startsWith(prefix) && x !== typed) list.push(x);
+      });
+    }
+    list.sort((a,b) => a.length - b.length || a.localeCompare(b));
+    list = list.slice(0, 60);
     if(!list.length) return null;
-    const start = cur.ch - (attrM[2] || "").length;
+    const start = cur.ch - typed.length;
     return {list, from: CodeMirror.Pos(cur.line, start), to: CodeMirror.Pos(cur.line, cur.ch)};
   }
+
+  const m = lineText.match(/([A-Za-z_][A-Za-z0-9_]*)$/);   // حرف واحد يكفي
+  const word = m ? m[1] : "";
   if(word.length < 1) return null;
   const lower = word.toLowerCase();
-  // اقتراحات من نص الملف نفسه أيضًا
-  const words = new Set(PY_WORDS);
+  // اقتراحات من نص الملف نفسه + كل أوامر المكتبات القياسية المحمّلة
+  const words = new Set(PY_WORD_SET);
   const src = cm.getValue();
   (src.match(/\b[A-Za-z_][A-Za-z0-9_]{2,}\b/g) || []).forEach(w => { if(w !== word) words.add(w); });
   const list = [...words]
     .filter(w => w.toLowerCase().startsWith(lower) && w !== word)
     .sort((a,b) => a.length - b.length || a.localeCompare(b))
-    .slice(0, 20);
+    .slice(0, 60);
   if(!list.length) return null;
   const start = cur.ch - word.length;
   return {list, from: CodeMirror.Pos(cur.line, start), to: CodeMirror.Pos(cur.line, cur.ch)};
@@ -910,25 +1359,105 @@ function pyHints(cm){
 // إكمال تلقائي أثناء الكتابة (حروف/شرطة سفلية/نقطة)
 /* إكمال فوري: تظهر القائمة من أول حرف — مثل VS Code (لا زر مطلوب) */
 let _hintOn = true;                 // زر 💡 يوقفها/يشغّلها
-editor.on("inputRead", (cm, change) => {
-  if(!_hintOn) return;
-  if(change.origin !== "+input") return;
-  const t = change.text[0] || "";
-  if(!/[A-Za-z_.]/.test(t)) return;
-  const cur = cm.getCursor();
-  const before = cm.getRange({line:cur.line, ch:0}, cur);
-  if(/^[ \t]*#/.test(before)) return;                    // داخل تعليق
-  if(!/[A-Za-z_.]$/.test(before)) return;                 // حرف أو نقطة تكفي
-  // لا تُظهر القائمة إن كانت كلمة كاملة مطابقة لاسم موجود
+
+/* إظهار القائمة إن كان المؤشر داخل كلمة/بعد نقطة.
+   نستخدم container: document.body حتى لا يقصّها overflow المحرر،
+   ونتعامل مع لوحات مفاتيح أندرويد التي ترسل النص كـ composition. */
+function _maybeShowHints(cm, delay){
+  if(!_hintOn || !cm) return;
   clearTimeout(window._hintTimer);
   window._hintTimer = setTimeout(() => {
     try{
+      if(!cm.hasFocus || !cm.hasFocus()) return;
       const c2 = cm.getCursor();
       const b2 = cm.getRange({line:c2.line, ch:0}, c2);
+      // داخل تعليق؟ لا قائمة
+      if(/^[ \t]*#/.test(b2)) return;
+      // يجب أن ينتهي النص بحرف/رقم/_ أو نقطة
       if(!/[A-Za-z_][A-Za-z0-9_.]*$/.test(b2)) return;
-      cm.showHint({hint: pyHints, completeSingle: false});
-    }catch(e){}
-  }, 60);
+      const active = cm.state && cm.state.completionActive;
+      if(active){ // القائمة مفتوحة: حدّثها فقط (أسرع وأخف)
+        active.update && active.update(true);
+        return;
+      }
+      cm.showHint({ hint: pyHints, completeSingle: false,
+                    container: document.body, alignWithWord: true });
+    }catch(e){ /* لا نكسر المحرر أبدًا */ }
+  }, delay == null ? 50 : delay);
+}
+
+/* ═══════ إغلاق تلقائي احتياطي ═══════
+   إضافة CodeMirror تعمل مع ضغطات المفاتيح، لكن لوحات مفاتيح أندرويد كثيرًا
+   ما ترسل النص كـ insertText/composition بلا keypress. هذه الدالة تغطي تلك
+   الحالة: تكتب القوس/العلامة المغلقة إن لم تكن موجودة، ثم تُرجع المؤشر بينهما. */
+const _PAIRS = { "(": ")", "[": "]", "{": "}" };
+function _autoPair(cm, change){
+  if(!change || !change.text || !change.text.length) return;
+  const joined = change.text.join("\n");
+  if(!joined) return;
+  const txt = joined.charAt(joined.length - 1);   // آخر محرف أُدخل
+  const cur = cm.getCursor();
+  const line = cm.getLine(cur.line) || "";
+  const after = line.slice(cur.ch);
+  const tok = cm.getTokenAt({ line: cur.line, ch: Math.max(0, cur.ch - 1) });
+  const tt = (tok && tok.type) || "";
+  const _typeOverNext = () => cm.replaceRange("", cur,
+      { line: cur.line, ch: cur.ch + 1 }, "+pyraTypeOver");
+  if(_PAIRS[txt]){
+    if(after.startsWith(_PAIRS[txt])) return;            // أُضيف مسبقًا
+    if(/^string/.test(tt) || /comment/.test(tt)) return;  // داخل نص/تعليق
+    cm.replaceRange(_PAIRS[txt], cur, cur, "+pyraPair");
+  } else if(txt === ")" || txt === "]" || txt === "}"){
+    // كتابة قوس الإغلاق فوق القوس الموجود: لا نكرره
+    if(after.startsWith(txt)) _typeOverNext();
+    return;
+  } else if(txt === '"' || txt === "'"){
+    if(/comment/.test(tt)) return;   // لا إغلاق داخل تعليق
+    let n = 0;
+    for(let i = 0; i < cur.ch - 1; i++){
+      if(line.charAt(i) === txt && line.charAt(i - 1) !== "\\") n++;
+    }
+    if(n % 2 === 1){                     // علامة إغلاق
+      if(after.startsWith(txt)) _typeOverNext();   // اكتب فوق الموجود
+      return;
+    }
+    // علامة فتح: لا نضيف داخل نص قائم (مثل "a'b")
+    if(/^string/.test(tt) && tok.start < cur.ch - 1) return;
+    // ثالث علامة في """ أو ''' — لا نضيف زوجًا
+    if(n >= 2 && line.charAt(cur.ch - 2) === txt && line.charAt(cur.ch - 3) === txt) return;
+    if(after.startsWith(txt)) return;    // أُضيف مسبقًا
+    cm.replaceRange(txt, cur, cur, "+pyraPair");
+  } else {
+    return;
+  }
+  cm.setCursor(cur);   // المؤشر بين القوسين
+}
+
+editor.on("inputRead", (cm, change) => {
+  _autoPair(cm, change);
+  if(!_hintOn) return;
+  const org = change.origin || "";
+  if(!(org === "+input" || org === "*compose")) return;
+  const t = (change.text && change.text[0]) || "";
+  if(!/[A-Za-z_.]/.test(t)) return;
+  _maybeShowHints(cm, 50);
+});
+// احتياط للوحات المفاتيح التي ترسل النص عبر change بدون inputRead
+let _importsTimer = null;
+editor.on("change", (cm, change) => {
+  const org = change.origin || "";
+  if(org === "*compose" || org === "+input") {
+    _autoPair(cm, change);
+    const t = (change.text && change.text[0]) || "";
+    if(/[A-Za-z_.]/.test(t)) _maybeShowHints(cm, 80);
+  }
+  // تابع الاستيرادات دوريًا حتى تصبح أوامر الحزم المثبتة متاحة
+  clearTimeout(_importsTimer);
+  _importsTimer = setTimeout(() => {
+    parseImports(cm.getValue(), cm.getCursor().line);
+    // قد يكون الاسم المستعار (pd) عُرف للتو — أعد عرض القائمة إن كان المؤشر بعد نقطة
+    if(cm.hasFocus()) _maybeShowHints(cm, 0);
+  }, 450);
 });
 
 /* ───────── الملفات ───────── */
@@ -1210,6 +1739,8 @@ async function runCode(){
     refreshFiles();
     currentRun = {id: d.run_id, mode: d.mode};
     state.running = true;
+    closeFloatWin(false);
+    fwDismissed = false;
     $("#btnRun").disabled = true;
     $("#btnStop").disabled = false;
     $(".dtab[data-pane='terminal']").classList.add("active");
@@ -1226,7 +1757,9 @@ async function runCode(){
 }
 
 function modeName(m){
-  return m === "light" ? "Pyra Light" : m === "window" ? "نافذة حقيقية" : "طرفية";
+  return m === "light" ? "Pyra Light" :
+         m === "window" ? "نافذة حقيقية" :
+         m === "embedded" ? "مدمج (أندرويد)" : "طرفية";
 }
 
 function openStream(rid){
@@ -1247,9 +1780,6 @@ function openStream(rid){
     if(p.type === "tk" && currentRun && currentRun.mode !== "window" && state.running){
       lastPreview.tk = p;
       renderTK(p);
-      if($("#pane-preview").classList.contains("active") || $("#previewBadge").style.display !== "none"){
-        showPane("preview");
-      }
     }
     if(p.type === "turtle" && currentRun && currentRun.mode !== "window"){
       lastPreview.turtle = p;
@@ -1281,6 +1811,11 @@ function handleUI(p){
   } else if(p.type === "turtle_clear"){
     lastPreview.turtle = null;
     clearTurtleCanvas();
+  } else if(p.type === "ui_close"){
+    // البرنامج أغلق نافذته بنفسه (turtle.bye / root.destroy)
+    closeFloatWin(true);
+    if(p.target === "turtle") clearTurtleCanvas();
+    toast("ok", "أُغلقت النافذة", "أغلقها البرنامج نفسه", 2200);
   }
 }
 
@@ -1291,30 +1826,26 @@ function finalizeRun(d){
   $("#btnRun").disabled = false;
   $("#btnStop").disabled = true;
   hideInputRow();
+  const wasStopped = d.status === "killed" || d.status === "stopped";
   const statusTxt = d.status === "done" ? "انتهى ✓" :
-                    d.status === "killed" ? "أُوقف ■" : "انتهى بخطأ ⚠";
-  setState(d.status === "done" ? "جاهز" : d.status === "killed" ? "متوقف" : "خطأ",
-           d.status === "done" ? "" : d.status === "killed" ? "warn" : "err");
+                    wasStopped ? "أُوقف ■" : "انتهى بخطأ ⚠";
+  setState(d.status === "done" ? "جاهز" : wasStopped ? "متوقف" : "خطأ",
+           d.status === "done" ? "" : wasStopped ? "warn" : "err");
   $("#runStatus").textContent = statusTxt;
   termAppend(`\n—— ${statusTxt} ——\n`, "sys");
-  if(d.turtle && d.turtle.turtles && d.turtle.turtles.length){
+  if(d.status === "killed" || d.status === "stopped"){
+    // أُوقف يدويًا: أغلق النافذة العائمة وامسح الرسم
+    closeFloatWin(true);
+    lastPreview.turtle = null; lastPreview.tk = null;
+    clearTurtleCanvas();
+  } else if(d.turtle && d.turtle.turtles && d.turtle.turtles.length){
     lastPreview.turtle = d.turtle;
     renderTurtle(d.turtle);
-    if(!(currentRun && currentRun.mode === "window")) showPane("preview");
   } else if(d.tk && d.tk.windows && d.tk.windows.length){
     lastPreview.tk = d.tk;
-    if(!(currentRun && currentRun.mode === "window")){
-      renderTK(d.tk);
-      showPane("preview");
-    }
-  } else if(currentRun && currentRun.mode === "window" && winToken){
-    // أبقِ آخر صورة معروضة
-  } else {
-    const hadGui = (d.mode === "light");
-    if(hadGui && !lastPreview.turtle && !lastPreview.tk){
-      // لا شيء يُعرض
-    }
+    renderTK(d.tk);
   }
+  if(fwOpen) $("#fwDot").classList.add("dead");
   if(currentRun && currentRun.mode === "window") stopWindowPolling(false);
 }
 
@@ -1333,6 +1864,11 @@ async function stopRun(){
   hideFloatingStop();
   try{ if(es){ es.close(); es = null; } }catch(e){}
   stopWindowPolling(true);
+  // أغلق نافذة المعاينة العائمة وامسح الرسم فورًا
+  closeFloatWin(true);
+  lastPreview.turtle = null;
+  clearTurtleCanvas();
+  $("#runStatus").textContent = "أُوقف ■";
   setState("جاهز", "ok");
 }
 
@@ -1410,7 +1946,30 @@ function clearTurtleCanvas(){
   const ctx = cv.getContext("2d");
   ctx.clearRect(0,0,cv.width,cv.height);
 }
+/* خريطة خطوط turtle العربية: الأسماء الشائعة → خطوط عربية مضمّنة فعليًا.
+   Arial/Times/Courier غير موجودة على أندرويد، فكانت كلها تسقط لنفس الخط. */
+const AR_FONT_MAP = {
+  "arial":"Cairo", "helvetica":"Cairo", "sans-serif":"Cairo", "sans":"Cairo",
+  "tahoma":"Almarai", "verdana":"Almarai", "segoe ui":"Almarai", "trebuchet ms":"Almarai",
+  "times new roman":"Amiri", "times":"Amiri", "serif":"Amiri", "georgia":"Amiri",
+  "garamond":"Amiri", "book antiqua":"Amiri", "palatino":"Amiri",
+  "courier new":"Cairo", "courier":"Cairo", "monospace":"Cairo", "consolas":"Cairo",
+  "reem kufi":"Reem Kufi", "kufi":"Reem Kufi", "amiri":"Amiri", "almarai":"Almarai",
+  "cairo":"Cairo", "noto naskh arabic":"Amiri", "arabic typesetting":"Amiri"
+};
+function _arabicFamily(name){
+  const n = String(name || "Arial").toLowerCase().replace(/["']/g, "").trim();
+  if(AR_FONT_MAP[n]) return AR_FONT_MAP[n];
+  if(/amiri|naskh|serif|times|georgia/i.test(n)) return "Amiri";
+  if(/kufi/i.test(n)) return "Reem Kufi";
+  if(/almarai|tahoma|verdana/i.test(n)) return "Almarai";
+  if(/courier|mono|arial|helvetica|sans|cairo/i.test(n)) return "Cairo";
+  return "Cairo";
+}
+
 function renderTurtle(p){
+  if(!p || fwDismissed) return;
+  openFloatWin("turtle");
   const wrap = $("#turtleWrap"), cv = $("#turtleCanvas");
   wrap.classList.add("show");
   if(state.running) showFloatingStop();
@@ -1418,16 +1977,24 @@ function renderTurtle(p){
   $("#winWrap").classList.remove("show");
   $("#previewEmpty").style.display = "none";
 
-  const W = Math.min(p.w || 640, 1600), H = Math.min(p.h || 480, 1200);
+  // أبعاد "شاشة" الرسم: من turtle.setup() أو من قائمة الأحجام في النافذة
+  const srcW = Math.min(p.w || 640, 1600), srcH = Math.min(p.h || 480, 1200);
+  const W = fwForce ? fwForce.w : srcW;
+  const H = fwForce ? fwForce.h : srcH;
+  const badge = $("#fwSize");
+  if(badge) badge.textContent = W + "×" + H;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   cv.width = W * dpr; cv.height = H * dpr;
   // ملاءمة داخل المساحة المتاحة: نملأ العرض تفاضليًا مع مراعاة الارتفاع
-  const availW = Math.max(260, wrap.clientWidth - 40);
-  const availH = Math.max(180, wrap.clientHeight - 80);
-  const scale = Math.max(0.25, Math.min(availW / W, availH / H, 2.2));
+  const availW = Math.max(200, wrap.clientWidth - 30);
+  const availH = Math.max(150, wrap.clientHeight - 76);
+  const fitScale = Math.min(availW / W, availH / H, 2.2);
+  const scale = Math.max(0.1, fitScale * fwZoom);
   cv.style.width = Math.round(W * scale) + "px";
   cv.style.height = Math.round(H * scale) + "px";
   cv._scale = scale;
+  // نحتاج الأبعاد ومقياس الرسم لتحويل نقرات الماوس إلى إحداثيات السلحفاة
+  cv._geom = { W: W, H: H, scale: scale };
 
   const ctx = cv.getContext("2d");
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1458,13 +2025,37 @@ function renderTurtle(p){
       ctx.lineTo(cx + x2, cy - y2);
     });
     ctx.stroke();
-    // النصوص
-    ctx.fillStyle = t.color || "#000";
-    ctx.font = "15px 'Cairo', Arial, sans-serif";
-    ctx.textAlign = "center";
+    // النصوص — بالحجم والنمط والخط المحدد في turtle.write()
     (t.texts || []).forEach(tx => {
-      ctx.fillText(tx.text, cx + tx.x, cy - tx.y - 4);
+      const f = tx.font || {};
+      const size = Math.max(1, Number(f.size) || 15);
+      const wantBold = /bold/i.test(f.style || "");
+      const wantItalic = /italic/i.test(f.style || "");
+      const fam = _arabicFamily(f.family);
+      const mono = /courier|monospace/i.test(String(f.family || ""));
+      // Amiri عنده وجه إيطاليك حقيقي؛ باقي الخطوط نميلها يدويًا حتى تظهر دائمًا
+      const hasItalicFace = fam === "Amiri";
+      const stylePart = wantItalic && hasItalicFace ? "italic" : "normal";
+      const weight = wantBold ? "700" : "400";
+      ctx.font = `${stylePart} ${weight} ${size}px "${fam}", "Cairo", "Amiri", sans-serif`;
+      try{ ctx.letterSpacing = mono ? Math.max(1, Math.round(size * 0.08)) + "px" : "0px"; }catch(e){}
+      ctx.fillStyle = tx.color || t.color || "#000";
+      ctx.textAlign = tx.align === "center" ? "center" : tx.align === "right" ? "right" : "left";
+      ctx.textBaseline = "alphabetic";
+      const px = cx + tx.x, py = cy - tx.y;
+      if(wantItalic && !hasItalicFace){
+        // ميل صناعي مضمون (بعض محركات الرسم لا تولّد italic للعربية)
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.transform(1, 0, -0.2, 1, 0, 0);
+        ctx.fillText(tx.text, 0, 0);
+        ctx.restore();
+      } else {
+        ctx.fillText(tx.text, px, py);
+      }
     });
+    try{ ctx.letterSpacing = "0px"; }catch(e){}
+    ctx.textAlign = "left";
     // السلحفاة
     if(t.shown !== false){
       ctx.save();
@@ -1488,18 +2079,96 @@ function renderTurtle(p){
 }
 $("#btnTurtleDl").addEventListener("click", () => {
   const cv = $("#turtleCanvas");
-  const a = document.createElement("a");
-  a.download = "pyra_turtle.png";
-  a.href = cv.toDataURL("image/png");
-  a.click();
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+  const name = "pyra_turtle_" + stamp + ".png";
+
+  const saveHref = (href, revoke) => {
+    const a = document.createElement("a");
+    a.href = href;
+    a.download = name;
+    a.rel = "noopener";
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      try{ a.remove(); }catch(e){}
+      if(revoke){ try{ URL.revokeObjectURL(href); }catch(e){} }
+    }, 5000);
+  };
+
+  const openFallback = () => {
+    // خيار أخير (مثل WebView بلا تنزيل): اعرض الصورة ليمكن حفظها بالضغط المطوّل
+    try{
+      const data = cv.toDataURL("image/png");
+      const w = window.open("", "_blank");
+      if(w && w.document){
+        w.document.title = name;
+        const img = w.document.createElement("img");
+        img.src = data;
+        img.style.cssText = "max-width:100%;height:auto;display:block;margin:0 auto";
+        w.document.body.style.cssText = "margin:0;background:#0b1020";
+        w.document.body.appendChild(img);
+      } else {
+        saveHref(data, false);
+      }
+    }catch(e){
+      toast("err", "تعذّر التنزيل", String(e));
+    }
+  };
+
+  // Blob أوثق من data: في Chrome أندرويد (يمنع تنزيل data URLs أحيانًا)
+  if(cv.toBlob){
+    try{
+      cv.toBlob(blob => {
+        if(!blob){ openFallback(); return; }
+        const url = URL.createObjectURL(blob);
+        saveHref(url, true);
+        toast("ok", "تم تنزيل الصورة", name, 2600);
+      }, "image/png");
+    }catch(e){ openFallback(); }
+  } else {
+    openFallback();
+  }
+});
+
+/* نقر/مفاتيح على لوحة السلحفاة → استدعاء onclick/onkey المسجّلة في الكود */
+async function _turtleCall(ref, args){
+  if(!ref || !currentRun) return;
+  try{
+    await fetch(`/api/run/${currentRun.id}/event`, {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({type:"call", ref: ref, args: args || []})
+    });
+  }catch(e){}
+}
+$("#turtleCanvas").addEventListener("click", e => {
+  const p = lastPreview.turtle, cv = e.currentTarget, g = cv._geom;
+  if(!p || !p.clicks || !p.clicks.length || !g) return;
+  const rect = cv.getBoundingClientRect();
+  const ux = Math.round(((e.clientX - rect.left) / g.scale - g.W / 2) * 100) / 100;
+  const uy = Math.round((g.H / 2 - (e.clientY - rect.top) / g.scale) * 100) / 100;
+  cv.focus();
+  // كل معالجات onclick المسجّلة (turtle يستدعيها كلها)
+  p.clicks.forEach(ref => _turtleCall(ref, [ux, uy]));
+});
+$("#turtleCanvas").addEventListener("keydown", e => {
+  const p = lastPreview.turtle;
+  if(!p || !p.keys || !p.keys.length) return;
+  if(e.key.length === 1 || ["Enter","Space","Left","Right","Up","Down"].includes(e.key)){
+    e.preventDefault();
+    _turtleCall(p.keys[0], []);
+  }
 });
 
 /* ───────── رسم tkinter Light ───────── */
 function renderTK(p){
+  if(!p || fwDismissed) return;
+  openFloatWin("tk");
   $("#previewEmpty").style.display = "none";
   if(state.running) showFloatingStop();
   $("#turtleWrap").classList.remove("show");
   $("#winWrap").classList.remove("show");
+  const sizeBadge = $("#fwSize"); if(sizeBadge) sizeBadge.textContent = "tkinter";
   const wrap = $("#tkWrap");
   wrap.classList.add("show");
   wrap.innerHTML = "";
@@ -1611,6 +2280,8 @@ function renderTKCanvas(w){
 /* ───────── نافذة حقيقية: لقطات + تفاعل ───────── */
 async function startWindowPreview(rid){
   winToken = null;
+  openFloatWin("window");
+  $("#fwSize").textContent = "مباشر";
   $("#previewEmpty").style.display = "none";
   $("#turtleWrap").classList.remove("show");
   $("#tkWrap").classList.remove("show");
@@ -1759,7 +2430,12 @@ $("#btnPipInstall").addEventListener("click", async () => {
         if(dd.done){
           clearInterval(pipPollTimer); pipPollTimer = null;
           $("#btnPipInstall").disabled = false;
-          if(dd.code === 0){ toast("ok","تم التثبيت ✓", pkgs.join("، "), 3000); $("#pipName").value = ""; loadPackages(); }
+          if(dd.code === 0){
+            toast("ok","تم التثبيت ✓", pkgs.join("، "), 3000);
+            $("#pipName").value = "";
+            loadPackages();
+            refreshCompletions();   // أوامر الحزمة الجديدة تظهر في الإكمال فورًا
+          }
           else toast("err","فشل التثبيت","راجع سجل pip أدناه");
         }
       }catch(err){}
@@ -1814,6 +2490,18 @@ async function init(){
   // قياس دقيق بعد اكتمال التخطيط
   new ResizeObserver(() => editor.refresh()).observe(document.querySelector(".editor-wrap"));
   setTimeout(() => editor.refresh(), 400);
+  // قاعدة الإكمال: أوامر Python/turtle/tkinter كاملة + أي مكتبة مثبتة
+  preloadCompletions();
+  parseImports(editor.getValue());
+  // حمّل وجوه الخطوط العربية مسبقًا حتى يرسمها canvas بالنمط الصحيح
+  if(document.fonts){
+    ["400 48px Cairo","700 48px Cairo","italic 400 48px Amiri","700 48px Amiri",
+     "italic 700 48px Amiri","400 48px Almarai","700 48px Almarai",
+     "400 48px Reem Kufi","700 48px Reem Kufi"].forEach(f => {
+      try{ document.fonts.load(f, "مرحبا Pyra"); }catch(e){}
+    });
+    document.fonts.ready.then(() => { if(lastPreview.turtle) renderTurtle(lastPreview.turtle); });
+  }
   // حفظ تلقائي كل 20 ثانية إن كان هناك تغيير غير محفوظ
   setInterval(() => {
     if(dirty && currentFile){ saveFile(true).catch(()=>{}); }

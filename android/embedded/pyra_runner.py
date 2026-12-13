@@ -91,6 +91,7 @@ def main():
     if gui_mode:
         try:
             import shim_tk
+            shim_tk.reset()
             shim_tk.install()
         except Exception:
             traceback.print_exc()

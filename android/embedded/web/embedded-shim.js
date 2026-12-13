@@ -26,6 +26,7 @@
       this.closed = false;
       this.listeners = {};
       this.pos = 0;
+      this._lastUi = null;
       this._start();
     }
     addEventListener(ev, fn){
@@ -53,7 +54,11 @@
               else if (ln.k === 'input') this._fire('input', {});
               else if (ln.k === 'echo') this._fire('out', {s: ln.s});
             }
-            if (d.ui && d.ui.type) this._fire('ui', d.ui);
+            // لا تكرر نفس الحمولة كل دورة (كانت ui_close تتكرر وتُغلق النافذة مرارًا)
+            if (d.ui && d.ui.type){
+              const sig = JSON.stringify(d.ui);
+              if (sig !== this._lastUi){ this._lastUi = sig; this._fire('ui', d.ui); }
+            }
             if (d.finished){
               this._fire('eof', {status: d.status, mode: 'embedded', turtle: (d.ui||{}).type==='turtle' ? d.ui : null, tk: (d.ui||{}).type==='tk' ? d.ui : null});
               this._fire('end', {});

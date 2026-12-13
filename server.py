@@ -16,17 +16,21 @@ Safety (for the owner):
   • مصمم للاستخدام الشخصي/الفريق الصغير — لا تعرّضه للإنترنت المفتوح
 """
 
+import importlib
 import json
 import os
 import queue
 import re
 import secrets
 import shutil
+import signal
 import subprocess
 import sys
 import threading
 import time
 import traceback
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
 
 from flask import (Flask, Response, jsonify, request, send_from_directory,
                    stream_with_context)
@@ -276,12 +280,18 @@ def api_run():
             src = f.read(300000)
     except Exception:
         pass
-    uses_gui = bool(re.search(r"^\s*(?:import|from)\s+(?:turtle|tkinter|Tkinter)\b", src, re.M)) \
-        or bool(re.search(r"\bmainloop\s*\(", src))
+    uses_gui = bool(re.search(
+        r"^\s*(?:import|from)\s+(?:turtle|tkinter|Tkinter|pygame|PyQt5|PyQt6|PySide2|PySide6|kivy|wx)\b",
+        src, re.M)) or bool(re.search(r"\bmainloop\s*\(", src))
+    uses_pygame = bool(re.search(r"^\s*(?:import|from)\s+pygame\b", src, re.M))
     needs_input = bool(re.search(r"(?<![\.\w])input\s*\(", src))
 
     if mode == "auto":
-        mode = "light" if uses_gui else "subprocess"
+        # pygame/SDL يحتاج نافذة حقيقية؛ turtle/tkinter لهم شيم داخل الصفحة
+        if uses_pygame and _has_window_support():
+            mode = "window"
+        else:
+            mode = "light" if uses_gui else "subprocess"
 
     run_id = secrets.token_hex(8)
     with RUNS_LOCK:
@@ -296,9 +306,9 @@ def api_run():
         ok = _start_window(st, p)
         if not ok:
             st.mode = "light"
-            _start_light(st, p)
+            _start_light(st, p, headless_sdl=uses_pygame)
     else:
-        _start_light(st, p)
+        _start_light(st, p, headless_sdl=uses_pygame)
 
     return jsonify({"ok": True, "run_id": run_id, "mode": st.mode,
                     "needs_input": needs_input})
@@ -341,11 +351,7 @@ def _watchdog(st):
         if st.status == "running":
             st.status = "killed"
             _pusher(st, "\n[انتهت مهلة التشغيل — أُوقف البرنامج تلقائيًا]\n", "err")
-            try:
-                if st.proc and st.proc.poll() is None:
-                    st.proc.kill()
-            except Exception:
-                pass
+            _kill_tree(st)
             try:
                 if st.xvfb and st.xvfb.poll() is None:
                     st.xvfb.kill()
@@ -359,6 +365,23 @@ def _pusher(st, text, kind="out"):
     if isinstance(text, bytes):
         text = text.decode("utf-8", "replace")
     st.lines.put((kind, text))
+
+
+def _kill_tree(st):
+    """يقتل عملية التشغيل مع كل أبنائها (turtle/tkinter/pygame) بلا رحمة.
+
+    نستخدم مجموعة عمليات مستقلة (start_new_session) حتى لا يبقى أي طفل
+    حيًّا بعد الضغط على «إيقاف» — كانت النوافذ تظل موجودة سابقًا لهذا السبب.
+    """
+    proc = getattr(st, "proc", None)
+    if proc is not None and proc.poll() is None:
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
 
 
 def _start_subprocess(st, path):
@@ -376,6 +399,7 @@ def _start_subprocess(st, path):
                 cwd=st.workdir, env=env,
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True, encoding="utf-8", errors="replace", bufsize=1,
+                start_new_session=True,
             )
             skip_rest = [False]
             for raw, complete in _pump(st.proc.stdout):
@@ -397,7 +421,9 @@ def _start_subprocess(st, path):
                     continue
                 _pusher(st, text + ("" if not complete else "\n"))
             st.proc.wait()
-            st.status = "done" if st.proc.returncode == 0 else "error"
+            # لا تطمس حالة الإيقاف اليدوي (SIGKILL يجعل returncode سالبًا)
+            if st.status != "killed":
+                st.status = "done" if st.proc.returncode == 0 else "error"
             _pusher(st, "", "exit")
         except Exception as e:
             _pusher(st, f"[خطأ في التشغيل] {e}\n", "err")
@@ -418,13 +444,17 @@ def _translate_line(st, line):
     return line
 
 
-def _start_light(st, path):
+def _start_light(st, path, headless_sdl=False):
     env = dict(os.environ)
     env["PYTHONUNBUFFERED"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYRA_GUI"] = "light"
     env.pop("DISPLAY", None)
     env["MPLBACKEND"] = "Agg"
+    if headless_sdl:
+        # pygame/SDL بلا شاشة: يعمل لكن لا نافذة — نمنعه من الانهيار فقط
+        env["SDL_VIDEODRIVER"] = "dummy"
+        env["SDL_AUDIODRIVER"] = "dummy"
     st.ui_events = os.path.join(st.workdir, ".pyra_ui_%s.events" % st.run_id)
     try:
         open(st.ui_events, "w").close()
@@ -434,12 +464,16 @@ def _start_light(st, path):
 
     def work():
         st.status = "running"
+        if headless_sdl:
+            _pusher(st, "[pygame] لا توجد شاشة على هذا الخادم — يعمل بوضع بلا واجهة. "
+                        "اختر «نافذة حقيقية (Xvfb)» من القائمة لرؤية النافذة.\n", "err")
         try:
             st.proc = subprocess.Popen(
                 [sys.executable, "-u", os.path.join(BASE_DIR, "pyra_runner.py"), path],
                 cwd=st.workdir, env=env,
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True, encoding="utf-8", errors="replace", bufsize=1,
+                start_new_session=True,
             )
             for raw, complete in _pump(st.proc.stdout):
                 text = raw
@@ -450,7 +484,9 @@ def _start_light(st, path):
                     pass
                 _pusher(st, text + ("" if not complete else "\n"))
             st.proc.wait()
-            st.status = "done" if st.proc.returncode == 0 else "error"
+            # لا تطمس حالة الإيقاف اليدوي (SIGKILL يجعل returncode سالبًا)
+            if st.status != "killed":
+                st.status = "done" if st.proc.returncode == 0 else "error"
             # أي UI متبقٍ
             _pusher(st, "", "exit")
         except Exception as e:
@@ -485,6 +521,10 @@ def _free_display():
         if not os.path.exists(f"/tmp/.X{n}-lock"):
             return f":{n}"
     return ":99"
+
+
+def _has_window_support():
+    return bool(shutil.which("Xvfb") and shutil.which("import") and shutil.which("xdotool"))
 
 
 def _start_window(st, path):
@@ -530,6 +570,7 @@ def _start_window(st, path):
                 cwd=st.workdir, env=env,
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True, encoding="utf-8", errors="replace", bufsize=1,
+                start_new_session=True,
             )
             threading.Thread(target=capture_loop, args=(st.proc,), daemon=True).start()
 
@@ -543,7 +584,9 @@ def _start_window(st, path):
 
             st.proc.wait()
             _capture(st)
-            st.status = "done" if st.proc.returncode == 0 else "error"
+            # لا تطمس حالة الإيقاف اليدوي (SIGKILL يجعل returncode سالبًا)
+            if st.status != "killed":
+                st.status = "done" if st.proc.returncode == 0 else "error"
             _pusher(st, "", "exit")
         except Exception as e:
             _pusher(st, f"[خطأ في تشغيل النافذة] {e}\n", "err")
@@ -604,21 +647,36 @@ def _capture(st):
         pass
 
 
+# سطر xwininfo مثل: 0x400003 "Tk": ("tk" "Tk")  500x380+0+0  +0+0
+_WIN_TREE_RE = re.compile(
+    r'^\s*(0x[0-9a-fA-F]+)\s+"([^"]*)".*?\s(\d+)x(\d+)\+(-?\d+)\+(-?\d+).*$')
+
+
 def _find_tk_window(env):
-    """ابحث عن نافذة Tk عبر شجرة xwininfo (تعمل مهما كانت اللغة/العنوان)."""
+    """ابحث عن أكبر نافذة مرئية داخل Xvfb — أي تطبيق: Tk أو pygame/SDL أو Qt.
+
+    سابقًا كان يبحث عن نافذة Tk فقط، لذلك نوافذ pygame لم تكن تُلتقط ولا تُقتص.
+    """
     try:
         out = subprocess.run(["xwininfo", "-root", "-tree"], env=env,
                              capture_output=True, text=True, timeout=4,
                              errors="replace").stdout
         best = None
         for ln in out.splitlines():
-            if '"tk" "Tk"' in ln:
-                parts = ln.split()
-                for p in parts:
-                    if p.startswith("0x"):
-                        best = p
-                        break
-        return best
+            m = _WIN_TREE_RE.match(ln)
+            if not m:
+                continue
+            wid, name, w, h, x, y = m.groups()
+            w, h = int(w), int(h)
+            if w < 60 or h < 60:
+                continue  # تلميحات/أدوات صغيرة
+            if w >= 3000 and h >= 2000:
+                continue  # سطح المكتب نفسه
+            area = w * h
+            score = area + (20000 if ("Tk" in ln or "tk" in name.lower()) else 0)
+            if best is None or score > best[0]:
+                best = (score, wid)
+        return best[1] if best else None
     except Exception:
         return None
 
@@ -690,17 +748,12 @@ def api_stop(rid):
     st = RUNS.get(rid)
     if not st:
         return jsonify({"ok": False, "error": "unknown"}), 404
+    if st.status in ("done", "error", "killed") and st.eof_sent:
+        return jsonify({"ok": True, "already": True})
+
     st.status = "killed"
-    if st.proc and st.proc.poll() is None:
-        try:
-            st.proc.kill()
-        except Exception:
-            pass
-    if st.xvfb and st.xvfb.poll() is None:
-        try:
-            st.xvfb.kill()
-        except Exception:
-            pass
+
+    # 1) إشارة تعاونية: حلقة turtle/tkinter (mainloop/exitonclick) تقرأ ملف .stop
     if st.input_request:
         try:
             with open(st.input_request + ".done", "w") as f:
@@ -715,8 +768,24 @@ def api_stop(rid):
                 f.write(json.dumps({"kind": "close"}) + "\n")
         except Exception:
             pass
-    st.lines.put(("err", "\n[أُوقف التشغيل]\n"))
-    st.lines.put(("eof", None))
+
+    # 2) مهلة قصيرة ليخرج السكربت تنظيفًا (finally/atexit) ثم اقتل الشجرة كلها
+    if st.proc is not None and st.proc.poll() is None:
+        try:
+            st.proc.wait(timeout=0.4)
+        except Exception:
+            pass
+    _kill_tree(st)
+
+    # 3) أغلق شاشة Xvfb إن وُجدت (وضع النافذة الحقيقية)
+    if st.xvfb is not None and st.xvfb.poll() is None:
+        try:
+            st.xvfb.kill()
+        except Exception:
+            pass
+    if not st.eof_sent:
+        st.lines.put(("err", "\n[أُوقف التشغيل]\n"))
+        st.lines.put(("eof", None))
     return jsonify({"ok": True})
 
 
@@ -788,6 +857,137 @@ def api_event(rid):
         except Exception as e:
             return jsonify({"ok": False, "error": str(e)}), 500
     return jsonify({"ok": True, "ignored": True})
+
+
+# ───────────────────────────── الإكمال الذكي ─────────────────────────────
+# نستخدم dir() الحقيقي على المكتبات المثبتة، فلا نحتاج قوائم يدوية ناقصة.
+# أي حزمة تُثبَّت عبر pip تصبح أوامرها متاحة فورًا بعد إبطال الذاكرة المؤقتة.
+COMPLETE_CACHE = {}
+COMPLETE_LOCK = threading.Lock()
+_COMPLETE_POOL = ThreadPoolExecutor(max_workers=4)
+MODULES_CACHE = {"names": None}
+
+
+def _load_members(module, attr=""):
+    import builtins
+    # turtle/tkinter هنا يعملان عبر شيم Pyra (لا يحتاج tkinter الأصلي المثبت
+    # على الخادم)، فنأخذ الأسماء من الشيم نفسه — أي الأوامر المدعومة فعلًا.
+    if module in ("turtle", "tkinter", "Tkinter"):
+        try:
+            import shim_tk
+            kind = "turtle" if module == "turtle" else "tkinter"
+            if attr:
+                kind += "." + attr
+            names = shim_tk.api_names(kind)
+            if names:
+                return names
+            return []          # وحدة turtle/tkinter تُخدم من الشيم دائمًا
+        except Exception:
+            pass
+    mod = builtins if module in ("builtins", "__builtins__") else importlib.import_module(module)
+    obj = mod
+    if attr:
+        for part in attr.split("."):
+            obj = getattr(obj, part)
+    names = [n for n in dir(obj) if not n.startswith("_")]
+    names.sort(key=lambda x: (x.lower(), x))
+    return names
+
+
+def _module_members(module, attr=""):
+    """يرجع (members, error). يُنفَّذ الاستيراد في خيط مع مهلة حتى لا يعلّق الطلب."""
+    key = (module, attr or "")
+    with COMPLETE_LOCK:
+        entry = COMPLETE_CACHE.get(key)
+        if entry is None:
+            fut = _COMPLETE_POOL.submit(_load_members, module, attr)
+            entry = {"future": fut, "members": None, "error": None}
+            COMPLETE_CACHE[key] = entry
+    if entry["members"] is None and entry["error"] is None:
+        try:
+            entry["members"] = entry["future"].result(timeout=5.0)
+        except FutureTimeout:
+            return None, "timeout"          # الاستيراد ما زال جاريًا — أعد المحاولة لاحقًا
+        except Exception as e:
+            entry["error"] = str(e) or e.__class__.__name__
+            entry["members"] = []
+    return entry["members"] or [], entry["error"]
+
+
+def invalidate_completion_cache():
+    with COMPLETE_LOCK:
+        COMPLETE_CACHE.clear()
+    MODULES_CACHE["names"] = None
+    try:
+        importlib.invalidate_caches()
+    except Exception:
+        pass
+
+
+@app.get("/api/modules")
+def api_modules():
+    """أسماء الوحدات القياسية والمثبّتة — لإكمال سطر import/from."""
+    if MODULES_CACHE["names"] is None:
+        names = set(getattr(sys, "stdlib_module_names", ()))
+        try:
+            import pkgutil
+            for m in pkgutil.iter_modules():
+                names.add(m.name)
+        except Exception:
+            pass
+        for extra in ("turtle", "tkinter", "pandas", "numpy", "matplotlib"):
+            names.add(extra)
+        MODULES_CACHE["names"] = sorted(names, key=str.lower)
+    return jsonify({"ok": True, "modules": MODULES_CACHE["names"]})
+
+
+@app.get("/api/complete")
+def api_complete():
+    """أعضاء أي وحدة/صنف مثبّت: /api/complete?module=pandas أو ?module=turtle&attr=Turtle"""
+    modules = request.args.get("modules", "").strip()
+    if modules:
+        out = {}
+        for name in [x.strip() for x in modules.split(",") if x.strip()][:40]:
+            if not re.fullmatch(r"[A-Za-z_][\w\.]*", name):
+                continue
+            members, _err = _module_members(name)
+            out[name] = members or []
+        return jsonify({"ok": True, "modules": out})
+
+    module = request.args.get("module", "").strip()
+    attr = request.args.get("attr", "").strip()
+    if not re.fullmatch(r"[A-Za-z_][\w\.]*", module or ""):
+        return jsonify({"ok": False, "error": "اسم وحدة غير صالح"}), 400
+    if attr and not re.fullmatch(r"[A-Za-z_]\w*(\.[A-Za-z_]\w*)*", attr):
+        attr = ""
+    members, err = _module_members(module, attr)
+    return jsonify({"ok": True, "module": module, "attr": attr or None,
+                    "members": members or [], "pending": err == "timeout",
+                    "missing": bool(err and err != "timeout"),
+                    "error": err if err else None})
+
+
+# ───────────────────────────── فحص الصياغة ─────────────────────────────
+@app.post("/api/lint")
+def api_lint():
+    """فحص نحوي سريع بلا تنفيذ (compile فقط) — يغذّي الخط الأحمر في المحرر."""
+    d = request.get_json(force=True, silent=True) or {}
+    code = str(d.get("code", ""))[:200000]
+    errors = []
+    try:
+        compile(code, "<editor>", "exec")
+    except SyntaxError as e:
+        errors.append({
+            "line": max(0, (e.lineno or 1) - 1),
+            "col": max(0, (e.offset or 1) - 1),
+            "msg": e.msg or "خطأ في الصياغة",
+            "text": (e.text or "").rstrip(),
+        })
+    except (ValueError, OverflowError) as e:
+        errors.append({"line": 0, "col": 0, "msg": str(e), "text": ""})
+    except Exception:
+        pass
+    return jsonify({"ok": True, "errors": errors})
 
 
 # ───────────────────────────── pip ─────────────────────────────
@@ -862,6 +1062,8 @@ def api_pip_install():
             ent["lines"].append(f"[خطأ] {e}")
             ent["code"] = 1
         finally:
+            # أوامر الحزمة الجديدة تظهر في الإكمال فورًا
+            invalidate_completion_cache()
             ent["done"] = True
 
     threading.Thread(target=work, daemon=True).start()
@@ -887,6 +1089,7 @@ def api_pip_uninstall():
     try:
         p = subprocess.run([sys.executable, "-m", "pip", "uninstall", "-y", name],
                            capture_output=True, text=True, timeout=120)
+        invalidate_completion_cache()
         return jsonify({"ok": p.returncode == 0,
                         "output": (p.stdout + p.stderr)[-4000:]})
     except Exception as e:

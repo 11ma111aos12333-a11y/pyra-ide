@@ -39,6 +39,18 @@ def _new_id():
     return _next[0]
 
 
+# نوافذ أُغلقت (سواء من زر ✕ في الواجهة أو من الكود نفسه)
+_closed = set()
+
+
+def _close_window(target):
+    """أبلغ الواجهة أن نافذة انتهت — فتُغلق النافذة العائمة فورًا."""
+    if target in _closed:
+        return
+    _closed.add(target)
+    _emit({"type": "ui_close", "target": target})
+
+
 def _cmd(fn):
     if fn is None:
         return None
@@ -140,8 +152,9 @@ class Tk(_Misc):
     def winfo_screenwidth(self): return 1280
     def winfo_screenheight(self): return 800
     def mainloop(self, n=0): _ui_loop()
-    def quit(self): pass
-    def destroy(self): pass
+    # destroy/quit = إغلاق النافذة فعلًا (كانتا لا تفعلان شيئًا، فتبقى النافذة)
+    def quit(self): _close_window("tk")
+    def destroy(self): _close_window("tk")
 
 
 TK = Tk
@@ -154,6 +167,8 @@ def _walk(w):
 
 
 def _flush_widgets():
+    if "tk" in _closed:
+        return
     out = []
     for r in list(_ROOTS):
         items = []
@@ -403,6 +418,43 @@ class Turtle:
     def resizemode(self, *a): pass
     def tilt(self, *a): pass
     def settiltangle(self, *a): pass
+    def tiltangle(self, *a):
+        return 0
+
+    # —— استكمال واجهة turtle الرسمية (حتى لا تكون هناك أوامر ناقصة) ——
+    def begin_poly(self):
+        self._poly = [(round(self.x, 2), round(self.y, 2))]
+        self._poly_done = []
+    def end_poly(self):
+        self._poly_done = list(getattr(self, "_poly", []))
+    def get_poly(self):
+        return list(getattr(self, "_poly_done", []))
+    def clone(self):
+        n = Turtle()
+        n.x, n.y, n.h = self.x, self.y, self.h
+        n._color, n._fill, n._w = self._color, self._fill, self._w
+        n._down, n._shown = self._down, self._shown
+        return n
+    def getshapes(self):
+        return ["classic", "arrow", "turtle", "circle", "square", "triangle"]
+    def register_shape(self, name, shape=None): pass
+    addshape = register_shape
+    def getcanvas(self): return None
+    def bgpic(self, *a, **k): pass
+    def screensize(self, *a, **k): return Screen().screensize(*a, **k)
+    def window_width(self): return Screen().window_width()
+    def window_height(self): return Screen().window_height()
+    def title(self, *a, **k): return Screen().title(*a, **k)
+    def textinput(self, *a, **k): return Screen().textinput(*a, **k)
+    def numinput(self, *a, **k): return Screen().numinput(*a, **k)
+    def mode(self, *a): return Screen().mode(*a)
+    def colormode(self, *a): return Screen().colormode(*a)
+    def onkeyrelease(self, *a, **k): pass
+    def setundobuffer(self, n=None): pass
+    def undobufferentries(self): return 0
+    def shearfactor(self, *a): pass
+    def shapetransform(self, *a): pass
+    def get_shapepoly(self): return []
     def showturtle(self): self._shown = True
     st = showturtle
     def hideturtle(self): self._shown = False
@@ -410,8 +462,24 @@ class Turtle:
     def isvisible(self): return self._shown
 
     def write(self, arg, move=False, align="left", font=("Arial", 10, "normal")):
+        # نحفظ العائلة والحجم والنمط حتى يرسمها المتصفح بالحجم المطلوب
+        fam, size, style = "Arial", 10, "normal"
+        if isinstance(font, (tuple, list)):
+            if len(font) >= 1 and isinstance(font[0], str):
+                fam = font[0]
+            if len(font) >= 2:
+                try:
+                    size = int(font[1])
+                except Exception:
+                    size = 10
+            if len(font) >= 3 and font[2]:
+                style = str(font[2])
+        elif isinstance(font, str):
+            fam = font
         self.texts.append({"x": round(self.x, 2), "y": round(self.y, 2),
-                           "text": str(arg), "color": self._color})
+                           "text": str(arg), "color": self._color,
+                           "align": align if align in ("left", "center", "right") else "left",
+                           "font": {"family": fam, "size": max(1, size), "style": style}})
 
     # —— أحداث ——
     def onclick(self, fn, btn=1, add=None): _bind_click(fn)
@@ -471,6 +539,7 @@ class TurtleScreen:
         self.bg = bg
         self.width = width
         self.height = height
+        self._exit_on_click = False
 
     def bgcolor(self, *c):
         if c: self.bg = _color(*c)
@@ -486,8 +555,13 @@ class TurtleScreen:
     def update(self): _flush_turtle()
     def delay(self, d=None): pass
     def listen(self): pass
-    def bye(self): _flush_turtle()
-    def exitonclick(self): _ui_loop()
+    def bye(self): _close_window("turtle")
+    def exitonclick(self):
+        self._exit_on_click = True
+        # سجّل نقرة كي تصلنا من الواجهة، ثم انتظر (النقر يُغلق النافذة)
+        _bind_click(lambda *a: None)
+        _flush_turtle()
+        _ui_loop()
     def mainloop(self): _ui_loop()
     done = mainloop
     def onkey(self, fn, key=None): _bind_key(fn)
@@ -507,6 +581,25 @@ class TurtleScreen:
     def window_width(self): return self.width
     def window_height(self): return self.height
     def distance(self, x, y): return math.hypot(x, y)
+    def textinput(self, title="", prompt=""): return ""
+    def numinput(self, title="", prompt="", default=None, minval=None, maxval=None):
+        return default if default is not None else 0
+    def getshapes(self):
+        return ["classic", "arrow", "turtle", "circle", "square", "triangle"]
+    def register_shape(self, name, shape=None): pass
+    addshape = register_shape
+    def getcanvas(self): return None
+    def bgpic(self, *a, **k): pass
+    def onkeyrelease(self, *a, **k): pass
+    def reset(self): self.clear()
+    def clearscreen(self): self.clear()
+    resetscreen = reset
+    def clear(self):
+        for t in _TURTLES:
+            del t.paths[:]
+            del t.fills[:]
+            del t.texts[:]
+        _emit({"type": "turtle_clear"})
     def clearmode(self): pass
 
 
@@ -528,7 +621,14 @@ def _ui_loop():
     ev = _os.environ.get("PYRA_UI_EVENTS", "")
     if not ev:
         return
-    while not _os.path.exists(ev + ".stop"):
+    def _window_gone():
+        # destroy()/bye() ينهي الانتظار مثل mainloop الحقيقي
+        if "tk" in _closed and _ROOTS:
+            return True
+        if "turtle" in _closed and (_TURTLES or _DEFAULT_SCREEN[0] is not None):
+            return True
+        return False
+    while not _os.path.exists(ev + ".stop") and not _window_gone():
         if _os.path.exists(ev):
             try:
                 with open(ev, "r", encoding="utf-8") as f:
@@ -545,22 +645,40 @@ def _ui_loop():
                         except Exception:
                             continue
                         if cmd.get("kind") == "close":
-                            _flush_turtle(); _flush_widgets()
+                            # طلب إغلاق من الواجهة (زر ✕ / إيقاف)
+                            _close_window("turtle")
+                            _close_window("tk")
                             return
-                        fn = _refs.get(cmd.get("ref", ""))
+                        ref = cmd.get("ref", "")
+                        fn = _refs.get(ref)
                         if fn is not None:
                             try:
                                 fn(*cmd.get("args", []))
+                            except SystemExit:
+                                _close_window("turtle")
+                                _close_window("tk")
+                                return
                             except Exception:
                                 pass
                             _flush_turtle()
                             _flush_widgets()
+                            # exitonclick(): أول نقرة تُغلق النافذة وتُنهي الانتظار
+                            scr = _DEFAULT_SCREEN[0]
+                            if (scr is not None and getattr(scr, "_exit_on_click", False)
+                                    and ref in _CLICK_BINDS):
+                                _close_window("turtle")
+                                return
             except Exception:
                 pass
         time.sleep(0.12)
+    # أُوقف التشغيل من الواجهة: أبلغ بإغلاق النوافذ ليزول عرضها فورًا
+    _close_window("turtle")
+    _close_window("tk")
 
 
 def _flush_turtle():
+    if "turtle" in _closed:
+        return
     screen = _DEFAULT_SCREEN[0]
     payload = {
         "type": "turtle",
@@ -598,7 +716,12 @@ _TOP_FUNCS = ["forward", "fd", "backward", "bk", "back", "right", "rt", "left", 
               "stamp", "clearstamp", "clearstamps", "undo", "shapesize", "turtlesize",
               "shape", "showturtle", "st", "hideturtle", "ht", "isvisible", "write",
               "position", "pos", "towards", "xcor", "ycor", "heading", "distance",
-              "getturtle", "getpen", "reset", "clearscreen", "clear"]
+              "getturtle", "getpen", "reset", "clearscreen", "resetscreen", "clear",
+              "begin_poly", "end_poly", "get_poly", "clone", "getshapes", "getcanvas",
+              "register_shape", "addshape", "bgpic", "screensize", "window_width",
+              "window_height", "title", "textinput", "numinput", "mode", "colormode",
+              "onkeyrelease", "setundobuffer", "undobufferentries", "shearfactor",
+              "shapetransform", "get_shapepoly", "tiltangle", "setworldcoordinates"]
 
 _TOP_FUNCS_DEFINED = {}
 
@@ -616,6 +739,29 @@ def _make_top(name):
 
 for _n in _TOP_FUNCS:
     _TOP_FUNCS_DEFINED[_n] = _make_top(_n)
+
+
+def api_names(kind="turtle"):
+    """أسماء API التي يدعمها الشيم — يستخدمها محرك الإكمال بدل استيراد tkinter."""
+    if kind == "turtle":
+        return sorted(set(_TOP_FUNCS) | {"Turtle", "RawTurtle", "RawPen", "Pen",
+                                         "Screen", "TurtleScreen", "done", "mainloop",
+                                         "bye", "exitonclick", "setup", "bgcolor", "title"},
+                      key=str.lower)
+    if kind in ("turtle.Turtle", "turtle.RawTurtle", "turtle.Pen", "turtle.RawPen"):
+        return sorted([n for n in dir(Turtle) if not n.startswith("_")], key=str.lower)
+    if kind in ("turtle.TurtleScreen", "turtle.Screen"):
+        return sorted([n for n in dir(TurtleScreen) if not n.startswith("_")], key=str.lower)
+    if kind == "tkinter":
+        return sorted({"Tk", "TK", "Toplevel", "Canvas", "Button", "Label", "Entry", "Text",
+                       "Frame", "LabelFrame", "Checkbutton", "Radiobutton", "Scale", "Listbox",
+                       "Scrollbar", "Message", "Spinbox", "PanedWindow", "PhotoImage", "Menu",
+                       "StringVar", "IntVar", "DoubleVar", "BooleanVar", "ttk", "messagebox",
+                       "filedialog", "simpledialog", "colorchooser", "font", "END", "LEFT",
+                       "RIGHT", "TOP", "BOTTOM", "X", "Y", "BOTH"}, key=str.lower)
+    if kind == "tkinter.Tk":
+        return sorted([n for n in dir(Tk) if not n.startswith("_")], key=str.lower)
+    return []
 
 
 # ────────────────────────── التثبيت ──────────────────────────
@@ -687,10 +833,12 @@ def install():
     turbo.Pen = Turtle
     turbo.Screen = Screen
     turbo.TurtleScreen = TurtleScreen
-    turbo.done = _flush_turtle
-    turbo.mainloop = _flush_turtle
-    turbo.bye = _flush_turtle
-    turbo.exitonclick = _flush_turtle
+    # done/mainloop: ينتظران فعلًا (فتظل النافذة حيّة) حتى الإغلاق أو الإيقاف.
+    # bye: يغلق النافذة. exitonclick: ينتظر أول نقرة ثم يغلق.
+    turbo.done = _ui_loop
+    turbo.mainloop = _ui_loop
+    turbo.bye = lambda: _close_window("turtle")
+    turbo.exitonclick = lambda: Screen().exitonclick()
     turbo.setup = lambda *a, **k: Screen().setup(*a, **k)
     turbo.bgcolor = lambda *c: Screen().bgcolor(*c)
     turbo.title = lambda t=None: None
@@ -732,6 +880,20 @@ def _flush_turtle_now():
         _flush_turtle()
     if _ROOTS:
         _flush_widgets()
+
+
+def reset():
+    """تصفير الحالة بين تشغيلين — ضروري في أندرويد المدمج (مفسّر واحد دائم)."""
+    _refs.clear()
+    _next[0] = 0
+    del _TURTLES[:]
+    del _CLICK_BINDS[:]
+    del _KEY_BINDS[:]
+    _DEFAULT_SCREEN[0] = None
+    del _ROOTS[:]
+    _DEFAULT_ROOT[0] = None
+    _closed.clear()
+    _final_flushed[0] = False
 
 
 def call_ref(cid, args):

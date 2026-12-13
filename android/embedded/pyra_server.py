@@ -38,6 +38,30 @@ PORT = int(os.environ.get("PYRA_PORT", "8000"))
 TOKEN = secrets.token_hex(12)
 RUNS = {}
 RUNS_LK = threading.Lock()
+COMPLETE_CACHE = {}      # (module, attr) -> قائمة الأعضاء من dir()
+MODULES_CACHE = {"names": None}
+
+
+def _complete_members(mod, attr=""):
+    """أعضاء وحدة/صنف. turtle/tkinter من الشيم حتى لو لم يكن tkinter مثبتًا."""
+    if mod in ("turtle", "tkinter", "Tkinter"):
+        try:
+            import shim_tk
+            kind = "turtle" if mod == "turtle" else "tkinter"
+            if attr:
+                kind += "." + attr
+            names = shim_tk.api_names(kind)
+            if names:
+                return names
+            return []
+        except Exception:
+            pass
+    import importlib
+    o = importlib.import_module(mod)
+    for part in [x for x in (attr or "").split(".") if x]:
+        o = getattr(o, part)
+    return sorted([n for n in dir(o) if not n.startswith("_")],
+                  key=str.lower)
 MAX_BODY = 8 * 1024 * 1024
 
 
@@ -75,6 +99,7 @@ class RunState:
         self.finished = False
         self.read_pos = 0
         self.ui = None                # آخر حمولة turtle/tk
+        self.stop_flag = threading.Event()   # إيقاف تعاوني للكود الجاري
 
     def push(self, kind, s=""):
         with self.lock:
@@ -83,6 +108,27 @@ class RunState:
     def snapshot(self, pos):
         with self.lock:
             return self.lines[pos:], len(self.lines)
+
+
+def _force_stop_thread(st):
+    """ارفع SystemExit داخل خيط التشغيل فورًا حتى لو كان في حلقة بايثون مشغولة.
+
+    لا يمكن «قتل» خيط بايثون، لكن PyThreadState_SetAsyncExc ترمي استثناءً
+    عند أول bytecode تالٍ — أفضل من انتظار استدعاء دالة.
+    """
+    tid = getattr(st, "thread_id", None)
+    if not tid:
+        return False
+    try:
+        import ctypes
+        api = ctypes.pythonapi.PyThreadState_SetAsyncExc
+        n = api(ctypes.c_ulong(tid), ctypes.py_object(SystemExit))
+        if n > 1:                     # رقم خيط غير صالح — تراجع
+            api(ctypes.c_ulong(tid), None)
+            return False
+        return n == 1
+    except Exception:
+        return False
 
 
 class OutWriter:
@@ -115,6 +161,62 @@ class OutWriter:
             self.buf = ""
 
 
+# ───────────────────────── توجيه stdout لكل خيط ─────────────────────────
+class _StreamRouter:
+    """sys.stdout/stderr معزول لكل خيط.
+
+    كان تشغيلان في نفس المفسّر يتشاركان sys.stdout فيختلط إخراج برنامج قديم
+    ببرنامج جديد. الآن كل خيط يكتب في قناة تشغيله فقط.
+    """
+    def __init__(self, orig):
+        self.orig = orig
+        self._tls = threading.local()
+
+    def set_writer(self, w):
+        self._tls.w = w
+
+    def get_writer(self):
+        return getattr(self._tls, "w", None)
+
+    def write(self, s):
+        w = self.get_writer()
+        try:
+            if w is not None:
+                return w.write(s)
+            return self.orig.write(s)
+        except Exception:
+            return len(str(s))
+
+    def flush(self):
+        w = self.get_writer()
+        try:
+            if w is not None:
+                w.flush()
+            else:
+                self.orig.flush()
+        except Exception:
+            pass
+
+    def isatty(self):
+        return False
+
+    def fileno(self):
+        try:
+            return self.orig.fileno()
+        except Exception:
+            raise OSError("pyra: no fileno")
+
+    @property
+    def encoding(self):
+        return "utf-8"
+
+
+OUT_ROUTER = _StreamRouter(sys.stdout)
+ERR_ROUTER = _StreamRouter(sys.stderr)
+sys.stdout = OUT_ROUTER
+sys.stderr = ERR_ROUTER
+
+
 # ───────────────────────── تشغيل الكود ─────────────────────────
 def run_python(st, path):
     """تشغيل السكربت في خيط داخل نفس المفسّر."""
@@ -137,10 +239,24 @@ def run_python(st, path):
 
     def work():
         st.status = "running"
-        old_out, old_err, old_in = sys.stdout, sys.stderr, builtins.input
-        sys.stdout = OutWriter(st, "out")
-        sys.stderr = OutWriter(st, "err")
+        st.thread_id = threading.get_ident()
+        old_in = builtins.input
+        OUT_ROUTER.set_writer(OutWriter(st, "out"))
+        ERR_ROUTER.set_writer(OutWriter(st, "err"))
         builtins.input = fake_input
+
+        # إيقاف تعاوني: لا يمكن قتل خيط بايثون مباشرة، فنكسر التنفيذ عند أول
+        # استدعاء دالة بعد ضغط «إيقاف». هذا ينهي حلقات turtle/pygame فورًا.
+        def _tracer(frame, event, arg):
+            if event == "call" and st.stop_flag.is_set():
+                raise SystemExit
+            return None
+        try:
+            # sys.settrace يخص هذا الخيط فقط — لا نستخدم threading.settrace
+            # حتى لا تتأثر خيوط الخادم نفسها ويُقطع رد «إيقاف».
+            sys.settrace(_tracer)
+        except Exception:
+            pass
         # أحداث الواجهة (نقرات/أزرار) عبر ملف — نفس آلية النسخة الكاملة
         st.ui_events = os.path.join(WS, ".pyra_ui_%s.events" % st.rid)
         try:
@@ -158,6 +274,7 @@ def run_python(st, path):
                 sys.path.insert(0, EMBED_DIR)
             os.environ["PYRA_UI_EVENTS"] = st.ui_events or ""
             import shim_tk
+            shim_tk.reset()
             shim_tk.install()
         except Exception as e:
             sys.stderr.write("[Pyra] تعذر تحميل شيم tkinter: %s\n" % e)
@@ -168,9 +285,9 @@ def run_python(st, path):
             code = compile(src, path, "exec")
             try:
                 exec(code, g)
-                st.status = "done"
+                st.status = "stopped" if st.stop_flag.is_set() else "done"
             except SystemExit:
-                st.status = "done"
+                st.status = "stopped" if st.stop_flag.is_set() else "done"
             except EOFError as e:
                 sys.stderr.write("\n[الإدخال] %s\n" % e)
                 st.status = "error"
@@ -192,8 +309,14 @@ def run_python(st, path):
                     sys.modules["shim_tk"]._flush_turtle_now()
             except Exception:
                 pass
-            sys.stdout, sys.stderr = old_out, old_err
+            try:
+                sys.settrace(None)
+            except Exception:
+                pass
+            OUT_ROUTER.set_writer(None)
+            ERR_ROUTER.set_writer(None)
             builtins.input = old_in
+            st.thread_id = None
             st.finished = True
 
     threading.Thread(target=work, daemon=True).start()
@@ -231,9 +354,9 @@ def pip_install(pkgs, uninstall=False):
     os.makedirs(sitepkg, exist_ok=True)
 
     def work():
-        old_out, old_err = sys.stdout, sys.stderr
         w = _PipWriter()
-        sys.stdout = sys.stderr = w
+        OUT_ROUTER.set_writer(w)
+        ERR_ROUTER.set_writer(w)
         rc = 1
         try:
             import importlib
@@ -260,7 +383,10 @@ def pip_install(pkgs, uninstall=False):
                 sys.path.insert(0, sitepkg)
             importlib.invalidate_caches()
         finally:
-            sys.stdout, sys.stderr = old_out, old_err
+            OUT_ROUTER.set_writer(None)
+            ERR_ROUTER.set_writer(None)
+            COMPLETE_CACHE.clear()      # أوامر الحزمة الجديدة تظهر فورًا
+            MODULES_CACHE["names"] = None
             PIP_RUN["code"] = rc
             PIP_RUN["active"] = False
             PIP_RUN["done"] = True
@@ -376,6 +502,51 @@ class Handler(BaseHTTPRequestHandler):
                     "status": st.status, "finished": st.finished,
                     "ui": st.ui,
                 })
+            if p == "/api/modules":
+                if MODULES_CACHE["names"] is None:
+                    names = set(getattr(sys, "stdlib_module_names", ()))
+                    try:
+                        import pkgutil
+                        for mm in pkgutil.iter_modules():
+                            names.add(mm.name)
+                    except Exception:
+                        pass
+                    for extra in ("turtle", "tkinter", "pandas", "numpy", "matplotlib"):
+                        names.add(extra)
+                    MODULES_CACHE["names"] = sorted(names, key=str.lower)
+                return self.send_json({"ok": True, "modules": MODULES_CACHE["names"]})
+            if p == "/api/complete":
+                mods = (q.get("modules") or [""])[0].strip()
+                if mods:
+                    out = {}
+                    for nm in [x.strip() for x in mods.split(",") if x.strip()][:40]:
+                        if not re.fullmatch(r"[A-Za-z_][\w\.]*", nm):
+                            continue
+                        key = (nm, "")
+                        if key not in COMPLETE_CACHE:
+                            try:
+                                COMPLETE_CACHE[key] = _complete_members(nm)
+                            except Exception:
+                                COMPLETE_CACHE[key] = []
+                        out[nm] = COMPLETE_CACHE[key]
+                    return self.send_json({"ok": True, "modules": out})
+                mod = (q.get("module") or [""])[0].strip()
+                attr = (q.get("attr") or [""])[0].strip()
+                if not re.fullmatch(r"[A-Za-z_][\w\.]*", mod or ""):
+                    return self.send_json({"ok": False, "error": "اسم وحدة غير صالح"}, 400)
+                if attr and not re.fullmatch(r"[A-Za-z_]\w*(\.[A-Za-z_]\w*)*", attr):
+                    attr = ""
+                key = (mod, attr)
+                if key not in COMPLETE_CACHE:
+                    try:
+                        COMPLETE_CACHE[key] = _complete_members(mod, attr)
+                    except Exception as e:
+                        COMPLETE_CACHE[key] = []
+                        return self.send_json({"ok": True, "module": mod, "attr": attr or None,
+                                               "members": [], "missing": True,
+                                               "error": str(e) or e.__class__.__name__})
+                return self.send_json({"ok": True, "module": mod, "attr": attr or None,
+                                       "members": COMPLETE_CACHE[key], "missing": False})
             if p == "/api/packages":
                 pk = []
                 try:
@@ -466,7 +637,13 @@ class Handler(BaseHTTPRequestHandler):
                     q, box = st.pending_input
                     box["v"] = ""
                     q.set()
-                # إيقاف حقيقي: أوقف حلقة الواجهة (mainloop/exitonclick) فورًا
+                # إيقاف تعاوني: ارفع الراية ليُنهي الـtracer الكود الجاري عند
+                # أول استدعاء دالة (يعمل مع while True و turtle/mainloop).
+                if st:
+                    st.stop_flag.set()
+                    if not st.finished:
+                        _force_stop_thread(st)
+                # إيقاف حلقة الواجهة (mainloop/exitonclick) فورًا
                 ev = getattr(st, "ui_events", None) if st else None
                 if ev:
                     try:
@@ -481,6 +658,8 @@ class Handler(BaseHTTPRequestHandler):
                     st.status = "stopped"
                     st.push("sys", "\n■ أوقفت التشغيل.\n")
                     st.finished = True
+                    # لا تُظهر حمولة واجهة جديدة بعد الإيقاف
+                    st.ui = None
                 return self.send_json({"ok": True})
             if p.startswith("/api/run/") and p.endswith("/event"):
                 rid = p.split("/")[3]
