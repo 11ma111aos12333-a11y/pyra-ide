@@ -22,7 +22,7 @@ import java.util.zip.ZipInputStream;
 public final class PyBridge {
 
     private static final String TAG = "PyraBridge";
-    private static final String ENV_VERSION = "v4-3.10.19";
+    private static final String ENV_VERSION = "v5-3.10.19";
     private static volatile boolean loaded = false;
 
     static {

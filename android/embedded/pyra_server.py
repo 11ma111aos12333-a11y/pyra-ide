@@ -420,6 +420,21 @@ class Handler(BaseHTTPRequestHandler):
                 with open(safe_ws(name), "w", encoding="utf-8") as f:
                     f.write(str(d.get("content", "")))
                 return self.send_json({"ok": True})
+            if p == "/api/lint":
+                code = str(d.get("code", ""))
+                errs = []
+                try:
+                    compile(code, "<editor>", "exec")
+                except SyntaxError as e:
+                    errs.append({
+                        "line": (e.lineno or 1) - 1,
+                        "col": (e.offset or 1) - 1,
+                        "msg": e.msg or "خطأ في الصياغة",
+                        "text": (e.text or "").rstrip()
+                    })
+                except Exception as e:
+                    errs.append({"line": 0, "col": 0, "msg": str(e), "text": ""})
+                return self.send_json({"ok": True, "errors": errs})
             if p == "/api/run":
                 name = str(d.get("name", "main.py")) or "main.py"
                 if not name.endswith(".py"):

@@ -137,6 +137,19 @@ select.mode{
 .tab .py{color:#ffd35c;font-weight:800}
 .tab .mod{color:var(--warn);font-size:15px;line-height:0}
 .editor-head .meta{font-size:11px;color:var(--dim);display:flex;gap:10px;align-items:center}
+.hintbtn{
+  background:linear-gradient(135deg,#1e3a8a,#1d4ed8);color:#dbeafe;border:1px solid #3b82f6;
+  border-radius:8px;padding:5px 11px;font:600 11.5px var(--ui);cursor:pointer;
+  display:inline-flex;align-items:center;gap:5px;
+}
+.hintbtn:active{transform:scale(.95);background:#1d4ed8}
+/* قائمة الإكمال: كبيرة وواضحة للمس */
+.CodeMirror-hints{
+  font-size:14px!important;max-height:240px!important;min-width:180px;
+  border-radius:12px!important;box-shadow:0 12px 40px rgba(0,0,0,.6)!important;
+}
+.CodeMirror-hint{padding:9px 14px!important;min-height:38px;display:flex;align-items:center}
+li.CodeMirror-hint-active{background:linear-gradient(90deg,#1d4ed8,#3b82f6)!important}
 .editor-wrap{flex:1;min-height:0;position:relative;background:#0a1122}
 .editor-wrap .CodeMirror{
   position:absolute;inset:0;height:auto;
@@ -180,6 +193,10 @@ li.CodeMirror-hint-active{background:linear-gradient(90deg,#1d4ed8,#2563eb)!impo
 .CodeMirror pre.CodeMirror-line{direction:ltr}
 .CodeMirror-hints{background:#101a33;border:1px solid var(--line2);border-radius:9px;box-shadow:var(--shadow)}
 .cm-matchhighlight{background:rgba(130,170,255,.16);border-radius:2px}
+/* تلوين الأخطاء النحوية أثناء الكتابة (مثل VS Code) */
+.cm-lint-line{background:rgba(255,83,112,.08)!important}
+.cm-lint-mark{background-image:linear-gradient(90deg,#ff5370,#ff5370)!important;background-size:100% 2px!important;background-repeat:repeat-x!important;background-position:0 100%!important}
+.gutter-lint{color:#ff5370!important;font-weight:700}
 .CodeMirror-hint{color:#cfe0ff;font-family:var(--mono);font-size:12px}
 li.CodeMirror-hint-active{background:#1d2f5c;color:#fff}
 
@@ -429,7 +446,7 @@ li.CodeMirror-hint-active{background:#1d2f5c;color:#fff}
         <div class="spacer"></div>
         <div class="meta">
           <span id="caretMeta">سطر 1، عمود 1</span>
-          <span class="kbd">Ctrl+Enter</span> تشغيل
+          <button id="btnHint" class="hintbtn" title="إظهار قائمة الإكمال">💡 إكمال</button>
         </div>
       </div>
       <div class="editor-wrap"><textarea id="code" spellcheck="false"></textarea></div>
@@ -577,6 +594,9 @@ const editor = CodeMirror.fromTextArea($("#code"), {
   lineNumbers: true, mode: "python", indentUnit: 4, tabSize: 4,
   lineWrapping: true, autoCloseBrackets: true, matchBrackets: true,
   styleActiveLine: true,
+  // ← حرج لأندرويد: textarea أصلية بدل contenteditable حتى يعمل المسح
+  //   على أي سطر مع كل لوحات المفاتيح (Gboard/Samsung/etc)
+  inputStyle: "textarea",
   extraKeys: {
     "Tab": cm => cm.replaceSelection("    ", "end"),
     "Ctrl-S": () => saveFile(),
@@ -587,6 +607,57 @@ const editor = CodeMirror.fromTextArea($("#code"), {
     "Ctrl-Space": cm => cm.showHint({hint: pyHints, completeSingle: false}),
   },
 });
+/* ═════ تلوين الأخطاء النحوية أثناء الكتابة ═════ */
+let _lintMarks = [], _lintTimer = null, _lastLintKey = "";
+function clearLint(){
+  _lintMarks.forEach(m => { try{m.clear();}catch(e){} });
+  _lintMarks = [];
+  document.querySelectorAll(".cm-lint-line").forEach(el => el.classList.remove("cm-lint-line"));
+}
+async function runLint(){
+  if(!editor) return;
+  const code = editor.getValue();
+  // لا نرسل طلبًا إن لم يتغير شيء
+  const key = code.split("\n").length + ":" + code.length;
+  if(key === _lastLintKey) return;
+  _lastLintKey = key;
+  try{
+    const r = await fetch("/api/lint", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({code})
+    });
+    const d = await r.json();
+    if(!d.ok) return;
+    clearLint();
+    (d.errors || []).forEach(e => {
+      try{
+        const ln = Math.max(0, Math.min(e.line, editor.lineCount()-1));
+        const lineText = editor.getLine(ln) || "";
+        const from = Math.min(e.col, lineText.length);
+        const to = Math.min(from + Math.max(1, (e.msg||"").includes("expected") ? 3 : lineText.length - from), lineText.length);
+        if(to > from){
+          _lintMarks.push(editor.markText(
+            {line:ln, ch:from},
+            {line:ln, ch:to || lineText.length || 1},
+            {className:"cm-lint-mark", title: e.msg}
+          ));
+        }
+        const lnEl = editor.getLineHandle(ln) && editor.display && null;
+      }catch(err){}
+    });
+    // نقطة حمراء في هامش السطر
+    editor.eachLine(lh => editor.removeGutterMarker && 0);
+    if((d.errors||[]).length){
+      setState((d.errors.length === 1 ? "خطأ نحوي" : d.errors.length + " أخطاء") + " — السطر " + ((d.errors[0].line||0)+1), "err");
+    }
+  }catch(e){ /* صامت: الخادم قد يكون مشغولًا */ }
+}
+editor.on("change", () => {
+  clearTimeout(_lintTimer);
+  _lintTimer = setTimeout(runLint, 550);
+});
+setTimeout(runLint, 1200);
+
 /* إبراز كل تكرارات الكلمة تحت المؤشر (مثل VS Code) */
 let _hlMarks = [];
 editor.on("cursorActivity", () => {
@@ -1106,6 +1177,19 @@ function hideFloatingStop(){
 (function(){
   const b = $("#floatStop");
   if(b) b.addEventListener("click", stopRun);
+})();
+
+/* زر الإكمال المرئي — يعمل بلمسة واحدة على الجوال */
+(function(){
+  const hb = $("#btnHint");
+  if(!hb) return;
+  hb.addEventListener("click", (e) => {
+    e.preventDefault();
+    editor.focus();
+    try{
+      editor.showHint({hint: pyHints, completeSingle: false});
+    }catch(err){ toast("err", "الإكمال", String(err)); }
+  });
 })();
 
 /* ───────── رسم Turtle ───────── */

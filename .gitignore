@@ -2,7 +2,7 @@ android/build/
 android/build_env/
 android/assets/pyra_env.zip
 android/include/
-android/keys/
+# android/keys/ — مفتاح التوقيع يجب أن يبقى لضمان التحديث فوق نفس التطبيق
 __pycache__/
 *.pyc
 workspaces/
