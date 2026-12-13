@@ -17,6 +17,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import urllib.request
 import zipfile
 
@@ -33,13 +34,36 @@ HELPER_LIBS = ["libssl_python.so", "libcrypto_python.so", "libsqlite3_python.so"
 MAIN_LIB = "libpython3.10.so"
 
 
-def dl(url, dest):
-    if os.path.exists(dest) and os.path.getsize(dest) > 1 << 16:
+def dl(url, dest, tries=4):
+    """تنزيل مع إعادة محاولة (Maven قد يعطي 404/انقطاعًا عابرًا)."""
+    def valid(p):
+        if not os.path.exists(p) or os.path.getsize(p) < (1 << 16):
+            return False
+        try:
+            import zipfile
+            with zipfile.ZipFile(p) as z:
+                z.namelist()
+            return True
+        except Exception:
+            return False
+    if valid(dest):
         return dest
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     sys.stderr.write("  ⬇ %s\n" % os.path.basename(dest))
-    urllib.request.urlretrieve(url, dest)
-    return dest
+    last = None
+    for i in range(tries):
+        try:
+            tmp = dest + ".part"
+            urllib.request.urlretrieve(url, tmp)
+            os.replace(tmp, dest)
+            if valid(dest):
+                return dest
+            last = "ملف تالف"
+        except Exception as e:
+            last = e
+            sys.stderr.write("    ↻ محاولة %d/%d فشلت: %s\n" % (i + 1, tries, e))
+            time.sleep(4 * (i + 1))
+    raise SystemExit("✗ فشل تنزيل %s: %s" % (os.path.basename(dest), last))
 
 
 def native_name(mod):
