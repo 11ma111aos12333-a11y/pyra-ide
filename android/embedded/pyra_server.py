@@ -26,7 +26,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 BASE = os.environ.get("PYRA_DATA_DIR") or os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(BASE, "web")
-WS = os.path.realpath(os.path.join(BASE, "workspace"))  # /data/data is a symlink on Android
+WS_ROOT = os.path.realpath(os.path.join(BASE, "workspace"))  # /data/data is a symlink on Android
+WS = WS_ROOT                      # المساحة الافتراضية (my_workspace)
 LIB = os.path.join(BASE, "lib", "python3.10")
 EMBED_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -77,6 +78,39 @@ def _log(msg):
 
 
 # ───────────────────────── أدوات ─────────────────────────
+_WS_SEG = re.compile(r"[A-Za-z0-9_\-\u0600-\u06FF ]{1,40}")
+
+
+def _ws_path(name):
+    """اسم مجلد أو مسار نسبي داخل جذر المشاريع (الجذر نفسه = my_workspace)."""
+    name = str(name or "").strip().replace("\\", "/")
+    if name in ("", ".", "my_workspace"):
+        return WS_ROOT
+    parts = [p for p in name.split("/") if p not in ("", ".")]
+    if not parts or len(parts) > 5 or any(p == ".." or not _WS_SEG.fullmatch(p) for p in parts):
+        raise ValueError("اسم مجلد غير صالح")
+    q = os.path.realpath(os.path.join(WS_ROOT, *parts))
+    if not q.startswith(WS_ROOT + os.sep):
+        raise ValueError("مسار غير مسموح")
+    return q
+
+
+def _seed_ws(p):
+    os.makedirs(p, exist_ok=True)
+    try:
+        if not os.listdir(p):
+            with open(os.path.join(p, "main.py"), "w", encoding="utf-8") as f:
+                f.write("# مرحبًا في Pyra\nprint('مرحبا بالعالم!')\n")
+    except Exception:
+        pass
+
+
+def _ws_rel(p):
+    if p == WS_ROOT:
+        return "my_workspace"
+    return os.path.relpath(p, WS_ROOT).replace(os.sep, "/")
+
+
 def safe_ws(rel=""):
     os.makedirs(WS, exist_ok=True)
     p = os.path.realpath(os.path.join(WS, rel)) if rel else os.path.realpath(WS)
@@ -313,6 +347,17 @@ def run_python(st, path):
                 sys.settrace(None)
             except Exception:
                 pass
+            # نظّف ملفات أحداث الواجهة المؤقتة
+            try:
+                ev = getattr(st, "ui_events", None)
+                if ev:
+                    for q in (ev, ev + ".stop", ev + ".done"):
+                        try:
+                            os.remove(q)
+                        except OSError:
+                            pass
+            except Exception:
+                pass
             OUT_ROUTER.set_writer(None)
             ERR_ROUTER.set_writer(None)
             builtins.input = old_in
@@ -476,13 +521,35 @@ class Handler(BaseHTTPRequestHandler):
                     "workspace_default": "my_workspace",
                     "run_timeout": 600,
                 })
+            if p == "/api/workspaces":
+                _seed_ws(WS_ROOT)
+                items = []
+                try:
+                    root_files = sum(1 for e in os.scandir(WS_ROOT)
+                                     if e.is_file() and not e.name.startswith("."))
+                except Exception:
+                    root_files = 0
+                items.append({"name": "my_workspace", "path": WS_ROOT,
+                              "files": root_files, "root": True})
+                for name in sorted(os.listdir(WS_ROOT), key=str.lower):
+                    q = os.path.join(WS_ROOT, name)
+                    if not os.path.isdir(q) or name.startswith("."):
+                        continue
+                    try:
+                        cnt = sum(1 for e in os.scandir(q)
+                                  if e.is_file() and not e.name.startswith("."))
+                    except Exception:
+                        cnt = 0
+                    items.append({"name": name, "path": q, "files": cnt})
+                return self.send_json({"ok": True, "root": WS_ROOT,
+                                       "default": "my_workspace", "workspaces": items})
             if p == "/api/files":
                 fs = []
                 for name in sorted(os.listdir(safe_ws())):
                     fp = os.path.join(WS, name)
                     if os.path.isfile(fp) and not name.startswith("."):
                         fs.append({"name": name, "size": os.path.getsize(fp)})
-                return self.send_json({"ok": True, "workspace": "my_workspace", "files": fs})
+                return self.send_json({"ok": True, "workspace": _ws_rel(WS), "files": fs})
             if p == "/api/file":
                 name = (q.get("name") or [""])[0]
                 fp = safe_ws(name)
@@ -511,7 +578,7 @@ class Handler(BaseHTTPRequestHandler):
                             names.add(mm.name)
                     except Exception:
                         pass
-                    for extra in ("turtle", "tkinter", "pandas", "numpy", "matplotlib"):
+                    for extra in ("turtle", "tkinter"):
                         names.add(extra)
                     MODULES_CACHE["names"] = sorted(names, key=str.lower)
                 return self.send_json({"ok": True, "modules": MODULES_CACHE["names"]})
@@ -578,12 +645,36 @@ class Handler(BaseHTTPRequestHandler):
 
     # ── POST ──
     def do_POST(self):
+        global WS
         u = urllib.parse.urlparse(self.path)
         p = u.path
         if not self.check_token():
             return self.send_json({"ok": False, "error": "forbidden"}, 403)
         d = self.read_body()
         try:
+            if p == "/api/workspaces":
+                name = str(d.get("name", "")).strip()
+                if not name:
+                    return self.send_json({"ok": False, "error": "اكتب اسم المجلد"}, 400)
+                try:
+                    q = _ws_path(name)
+                except ValueError as e:
+                    return self.send_json({"ok": False, "error": str(e)}, 400)
+                if q == WS_ROOT:
+                    return self.send_json({"ok": False, "error": "اختر اسمًا جديدًا"}, 400)
+                existed = os.path.isdir(q) and bool(os.listdir(q))
+                _seed_ws(q)
+                return self.send_json({"ok": True, "name": _ws_rel(q), "path": q,
+                                       "existed": existed})
+            if p == "/api/workspace/select":
+                name = str(d.get("name", "")).strip()
+                try:
+                    q = _ws_path(name)
+                except ValueError as e:
+                    return self.send_json({"ok": False, "error": str(e)}, 400)
+                _seed_ws(q)
+                WS = q
+                return self.send_json({"ok": True, "name": _ws_rel(q), "path": q})
             if p == "/api/file":
                 name = str(d.get("name", ""))
                 if not name or "/" in name or "\\" in name or name.startswith("."):

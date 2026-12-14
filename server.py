@@ -89,15 +89,96 @@ def _gc_runs():
 
 
 # ───────────────────────────── أمان المسارات ─────────────────────────────
+_WS_SEG = re.compile(r"[A-Za-z0-9_\-\u0600-\u06FF ]{1,40}")
+
+
+def _normalize_ws(ws):
+    """يقبل اسم مجلد أو مسارًا نسبيًا/مطلقًا داخل جذر المشاريع فقط."""
+    raw = (ws or DEFAULT_WORKSPACE).strip().replace("\\", "/")
+    root_real = os.path.realpath(WORKSPACES_DIR)
+    if os.path.isabs(raw):
+        real = os.path.realpath(raw)
+    else:
+        parts = [p for p in raw.split("/") if p not in ("", ".")]
+        if not parts or len(parts) > 5 or any(p == ".." or not _WS_SEG.fullmatch(p) for p in parts):
+            raise ValueError("اسم مجلد العمل غير صالح")
+        real = os.path.realpath(os.path.join(root_real, *parts))
+    if real == root_real:
+        raise ValueError("اختر مجلد مشروع داخل الجذر")
+    if not real.startswith(root_real + os.sep):
+        raise ValueError("المسار خارج مجلد المشاريع")
+    return real
+
+
 def workspace_root(ws):
-    ws = (ws or DEFAULT_WORKSPACE).strip()
-    if not re.fullmatch(r"[A-Za-z0-9_\-\u0600-\u06FF]{1,40}", ws):
-        raise ValueError("اسم مجلد العمل غير صالح")
-    root = os.path.realpath(os.path.join(WORKSPACES_DIR, ws))
-    if not root.startswith(os.path.realpath(WORKSPACES_DIR) + os.sep):
-        raise ValueError("مسار غير مسموح")
+    root = _normalize_ws(ws)
     os.makedirs(root, exist_ok=True)
     return root
+
+
+def _seed_workspace(root):
+    """أضف main.py بسيطًا للمجلد الجديد الفارغ."""
+    try:
+        if os.listdir(root):
+            return
+        dst = os.path.join(root, "main.py")
+        sample = os.path.join(SAMPLES_DIR, "main.py")
+        if os.path.isfile(sample):
+            shutil.copyfile(sample, dst)
+        else:
+            with open(dst, "w", encoding="utf-8") as f:
+                f.write("# مرحبًا في Pyra\nprint('مرحبا بالعالم!')\n")
+    except Exception:
+        pass
+
+
+@app.get("/api/workspaces")
+def api_workspaces():
+    root = os.path.realpath(WORKSPACES_DIR)
+    os.makedirs(root, exist_ok=True)
+    items = []
+    for name in sorted(os.listdir(root), key=str.lower):
+        p = os.path.join(root, name)
+        if not os.path.isdir(p) or name.startswith("."):
+            continue
+        try:
+            count = sum(1 for e in os.scandir(p)
+                        if e.is_file() and not e.name.startswith("."))
+        except Exception:
+            count = 0
+        items.append({"name": name, "path": p, "files": count})
+    return jsonify({"ok": True, "root": root, "default": DEFAULT_WORKSPACE,
+                    "workspaces": items})
+
+
+@app.post("/api/workspaces")
+def api_workspace_create():
+    d = request.get_json(force=True, silent=True) or {}
+    name = str(d.get("name", "")).strip()
+    if not name:
+        return jsonify({"ok": False, "error": "اكتب اسم المجلد"}), 400
+    try:
+        p = _normalize_ws(name)
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    existed = os.path.isdir(p) and bool(os.listdir(p))
+    os.makedirs(p, exist_ok=True)
+    _seed_workspace(p)
+    rel = os.path.relpath(p, os.path.realpath(WORKSPACES_DIR)).replace(os.sep, "/")
+    return jsonify({"ok": True, "name": rel, "path": p, "existed": existed})
+
+
+@app.post("/api/workspace/select")
+def api_workspace_select():
+    d = request.get_json(force=True, silent=True) or {}
+    name = str(d.get("name", "")).strip()
+    try:
+        p = workspace_root(name)
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    _seed_workspace(p)
+    rel = os.path.relpath(p, os.path.realpath(WORKSPACES_DIR)).replace(os.sep, "/")
+    return jsonify({"ok": True, "name": rel, "path": p})
 
 
 def safe_path(ws, rel):
@@ -384,6 +465,24 @@ def _kill_tree(st):
                 pass
 
 
+def _cleanup_run_files(st):
+    """احذف ملفات التشغيل المؤقتة (.pyra_ui_* / .pyra_input_* / لقطة الشاشة)."""
+    for base in (getattr(st, "ui_events", None), getattr(st, "input_file", None)):
+        if not base:
+            continue
+        for q in (base, base + ".stop", base + ".done", base + ".jsonl"):
+            try:
+                os.remove(q)
+            except OSError:
+                pass
+    try:
+        ls = getattr(st, "last_shot", None)
+        if ls and os.path.exists(ls):
+            os.remove(ls)
+    except OSError:
+        pass
+
+
 def _start_subprocess(st, path):
     env = dict(os.environ)
     env["PYTHONUNBUFFERED"] = "1"
@@ -493,6 +592,7 @@ def _start_light(st, path, headless_sdl=False):
             _pusher(st, f"[خطأ في التشغيل] {e}\n", "err")
             st.status = "error"
         finally:
+            _cleanup_run_files(st)
             _pusher(st, "", "eof")
 
     threading.Thread(target=work, daemon=True).start()
@@ -597,6 +697,7 @@ def _start_window(st, path):
                     st.xvfb.kill()
             except Exception:
                 pass
+            _cleanup_run_files(st)
             _pusher(st, "", "eof")
 
     threading.Thread(target=work, daemon=True).start()
@@ -935,7 +1036,7 @@ def api_modules():
                 names.add(m.name)
         except Exception:
             pass
-        for extra in ("turtle", "tkinter", "pandas", "numpy", "matplotlib"):
+        for extra in ("turtle", "tkinter"):
             names.add(extra)
         MODULES_CACHE["names"] = sorted(names, key=str.lower)
     return jsonify({"ok": True, "modules": MODULES_CACHE["names"]})
