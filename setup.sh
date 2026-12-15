@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# تثبيت Pyra IDE محليًا أو على أي خادم Linux
+# تثبيت PyMo IDE محليًا أو على أي خادم Linux
 set -e
 echo "🐍 التحقق من بايثون…"
 python3 -V

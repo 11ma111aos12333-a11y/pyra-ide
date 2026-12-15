@@ -66,7 +66,7 @@
             }
           }
         }catch(e){}
-        setTimeout(tick, 250);
+        setTimeout(tick, 100);
       };
       tick();
     }

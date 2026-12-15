@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Pyra IDE</string>
-    <string name="connect_url_label">عنوان خادم Pyra</string>
+    <string name="app_name">PyMo</string>
+    <string name="connect_url_label">عنوان خادم PyMo</string>
     <string name="connect_url_default">http://127.0.0.1:8000</string>
     <string name="connect_button">اتصال بالخادم</string>
-    <string name="help_text">شغّل خادم Pyra على هذا الجهاز (Termux) أو على شبكتك، ثم اكتب عنوانه هنا.</string>
+    <string name="help_text">شغّل خادم PyMo على هذا الجهاز (Termux) أو على شبكتك، ثم اكتب عنوانه هنا.</string>
 </resources>

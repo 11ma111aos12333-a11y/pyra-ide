@@ -1,8 +1,8 @@
-# 🪟 واجهة tkinter — تُعرض داخل صفحة Pyra
+# 🪟 واجهة tkinter — تُعرض داخل صفحة PyMo
 import tkinter as tk
 
 root = tk.Tk()
-root.title("عداد النقرات — Pyra")
+root.title("عداد النقرات — PyMo")
 
 count = 0
 

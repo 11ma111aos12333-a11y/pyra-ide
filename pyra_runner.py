@@ -1,6 +1,6 @@
 """
-Pyra Runner — يشغّل كود المستخدم في عملية معزولة مع دعم:
-  • turtle و tkinter عبر shim (وضع Pyra Light) إن لم توجد شاشة
+PyMo Runner — يشغّل كود المستخدم في عملية معزولة مع دعم:
+  • turtle و tkinter عبر shim (وضع PyMo Light) إن لم توجد شاشة
   • إدخال تفاعلي عبر ملفات (input()) من واجهة الويب
   • الإنهاء القسري من الزر "إيقاف"
 
@@ -26,10 +26,13 @@ def web_input(prompt=""):
     """input() تفاعلي: نطبع طلبًا في سطر مستقل، ثم ننتظر رد الواجهة."""
     fd, req = tempfile.mkstemp(prefix="pyra_in_", suffix=".txt")
     os.close(fd)
-    print(INPUT_MARK + req, flush=True)
+    # اطبع السؤال أولًا (بسطر جديد) ثم علامة طلب الإدخال، حتى يراه المستخدم
+    # قبل أن تظهر خانة الإدخال بلا ترتيب معكوس.
     if prompt:
-        sys.stdout.write(str(prompt))
+        p = str(prompt)
+        sys.stdout.write(p if p.endswith("\n") else p + "\n")
         sys.stdout.flush()
+    print(INPUT_MARK + req, flush=True)
     done = req + ".done"
     deadline = time.time() + INPUT_TIMEOUT
     try:

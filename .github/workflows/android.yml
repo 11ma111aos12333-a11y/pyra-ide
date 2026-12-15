@@ -52,7 +52,7 @@ jobs:
 
       - name: فحوص APK
         run: |
-          APK=android/build/pyra.apk
+          APK=android/build/PyMo.apk
           ls -la "$APK"
           "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$APK" | head -3
           unzip -l "$APK" | grep -E "lib/.*libpyra_embed|lib/.*libpython3.10|pyra_env.zip" | head -6
@@ -64,8 +64,8 @@ jobs:
       - name: رفع APK
         uses: actions/upload-artifact@v4
         with:
-          name: PyraIDE.apk
-          path: android/build/pyra.apk
+          name: PyMo.apk
+          path: android/build/PyMo.apk
 
   emulator-test:
     needs: build
@@ -76,7 +76,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: PyraIDE.apk
+          name: PyMo.apk
           path: dist
 
       - name: بناء نواتج الاختبار
@@ -95,7 +95,7 @@ jobs:
           emulator-boot-timeout: 1200
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel off -memory 1536 -cores 2 -no-metrics -camera-back none -camera-front none
           script: |
-            bash android/tools/emulator_test.sh dist/pyra.apk
+            bash android/tools/emulator_test.sh dist/PyMo.apk
 
       - name: لقطات الشاشة
         uses: actions/upload-artifact@v4

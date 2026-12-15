@@ -1,12 +1,12 @@
 """
-Pyra — وضع النافذة الحقيقية (Real Tk window mode).
+PyMo — وضع النافذة الحقيقية (Real Tk window mode).
 
 يشغّل نافذة Tk حقيقية على شاشة Xvfb وهمية فيعمل tkinter و turtle الأصليان.
 الخادم يلتقط النافذة صورًا (ImageMagick + قصّ) بينما نرسل النقرات والكتابة
 عبر ملف الإدخال مباشرة إلى Tk عبر event_generate (أدق من xdotool).
 
 بروتوكول:
-  • عنوان النافذة: "Pyra App  [READY]"
+  • عنوان النافذة: "PyMo App  [READY]"
   • ملف الإدخال (PYRA_INPUT_FILE) JSON سطرًا لكل أمر:
       {"type":"click","x":..,"y":..,"button":1}
       {"type":"type","text":"..."} / {"type":"key","key":"Return"}
@@ -21,7 +21,7 @@ import os
 import re
 import sys
 
-READY_TITLE = "Pyra App  [READY]"
+READY_TITLE = "PyMo App  [READY]"
 _input_file = os.environ.get("PYRA_INPUT_FILE", "")
 _read_pos = [0]
 

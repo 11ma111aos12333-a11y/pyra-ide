@@ -1,8 +1,8 @@
 """
-Pyra Light — shim لمحاكاة tkinter و turtle فوق قماش (canvas) داخل المتصفح.
+PyMo Light — shim لمحاكاة tkinter و turtle فوق قماش (canvas) داخل المتصفح.
 
 يُفعَّل تلقائيًا عندما تكون البيئة بلا شاشة (مثل الخادم السحابي)، فتظهر
-واجهة Tk وتُرسم سلاحف turtle داخل صفحة Pyra مباشرة.
+واجهة Tk وتُرسم سلاحف turtle داخل صفحة PyMo مباشرة.
 
 الطريقة: أي أداة تُبنى تُسجَّل، وعند mainloop()/update()/نهاية السكربت
 تُبَث الحالة إلى الخادم على شكل أسطر JSON مميزة بعلامة MAGIC، فيمررها
@@ -15,6 +15,7 @@ Pyra Light — shim لمحاكاة tkinter و turtle فوق قماش (canvas) د
 import builtins
 import json
 import math
+import re
 import sys
 import threading
 import time
@@ -25,6 +26,68 @@ MAGIC = "@@PYRA-UI@@"
 # ────────────────────────── بث الحالة ──────────────────────────
 _refs = {}
 _next = [0]
+
+# جدولة after() الحقيقية (بدل التنفيذ الفوري الذي يسبب RecursionError)
+_AFTER_JOBS = []
+_AFTER_NEXT = [1]
+
+# ───────────────────── حركة turtle الحقيقية ─────────────────────
+# tracer(0) يوقف التحديث التلقائي؛ tracer(n) يحدّث كل n خطوة.
+# speed(0..10) يضبط زمن الخطوة. ميزانية الحركة تمنع أن يصبح رسم ضخم بطيئًا جدًا.
+_SCREEN_TRACER = [1]
+_SCREEN_DELAY_MS = [None]
+_ANIM_BUDGET = [6.0]
+_DRAW_COUNT = [0]
+_LAST_FLUSH = [0.0]
+_SPEED_DELAYS = {0: 0.0, 1: 0.050, 2: 0.038, 3: 0.028, 4: 0.020, 5: 0.013,
+                 6: 0.009, 7: 0.006, 8: 0.004, 9: 0.002, 10: 0.0008}
+
+
+def _speed_delay(speed):
+    try:
+        s = int(speed)
+    except Exception:
+        s = 5
+    return _SPEED_DELAYS.get(max(0, min(10, s)), 0.013)
+
+
+def _anim_tick(speed=5, force=False):
+    """تأخير بسيط + بث حالة الرسم دوريًا حتى تُرى الحركة أثناء التنفيذ."""
+    tracer = _SCREEN_TRACER[0]
+    if tracer == 0:
+        return
+    delay = 0.0
+    if _SCREEN_DELAY_MS[0] is not None:
+        try:
+            delay = max(0.0, float(_SCREEN_DELAY_MS[0])) / 1000.0
+        except Exception:
+            delay = 0.0
+    else:
+        delay = _speed_delay(speed)
+    # رسم ضخم جدًا: أنهِ الحركة فورًا بدل إغراق الواجهة بآلاف الإطارات
+    try:
+        total_paths = sum(len(t.paths) for t in _TURTLES)
+    except Exception:
+        total_paths = 0
+    if total_paths > 1200:
+        _ANIM_BUDGET[0] = 0
+    if delay > 0 and _ANIM_BUDGET[0] > 0:
+        d = min(delay, _ANIM_BUDGET[0])
+        time.sleep(d)
+        _ANIM_BUDGET[0] -= d
+    _DRAW_COUNT[0] += 1
+    try:
+        n = max(1, int(tracer))
+    except Exception:
+        n = 1
+    now = time.monotonic()
+    # 40 إطارًا/ثانية كحد أقصى، وربع ثانية بعد نفاد الميزانية
+    interval = 0.025 if _ANIM_BUDGET[0] > 0 else 0.25
+    if total_paths > 1500:
+        interval = max(interval, 0.12)
+    if (force or _DRAW_COUNT[0] % n == 0) and (now - _LAST_FLUSH[0] >= interval):
+        _flush_turtle()
+        _LAST_FLUSH[0] = now
 
 
 def _emit(obj):
@@ -104,13 +167,33 @@ class _Misc:
     def focus_set(self): pass
     focus = focus_set
     def destroy(self): pass
-    def update_idletasks(self): pass
-    def update(self): _flush_widgets()
+    def update_idletasks(self):
+        _run_after_jobs()
+    def update(self):
+        _run_after_jobs()
+        _flush_widgets()
     def after(self, ms, fn=None, *a):
-        if fn is not None:
-            fn(*a)
-        return "idle0"
-    after_idle = after
+        if fn is None:
+            return "after#0"
+        jid = "after#%d" % _AFTER_NEXT[0]
+        _AFTER_NEXT[0] += 1
+        try:
+            due = time.monotonic() + max(0.0, float(ms)) / 1000.0
+        except Exception:
+            due = time.monotonic()
+        _AFTER_JOBS.append({"id": jid, "due": due, "fn": fn, "args": a})
+        return jid
+
+    def after_idle(self, fn=None, *a):
+        return self.after(0, fn, *a)
+
+    def after_cancel(self, jid):
+        for j in list(_AFTER_JOBS):
+            if j.get("id") == jid:
+                try:
+                    _AFTER_JOBS.remove(j)
+                except ValueError:
+                    pass
 
     def _spec(self, kind):
         spec = {"kind": kind}
@@ -262,14 +345,44 @@ class Listbox(_Misc): pass
 class Scrollbar(_Misc): pass
 
 class Entry(_Misc):
-    def get(self): return str(self._opts.get("text", "") or self._opts.get("_val", ""))
-    def insert(self, i, s): self._opts["text"] = str(self._opts.get("text", "")) + str(s)
-    def delete(self, *a): self._opts["text"] = ""
+    def __init__(self, master=None, **kw):
+        super().__init__(master, **kw)
+        tv = kw.get("textvariable")
+        self._text = str(tv.get()) if hasattr(tv, "get") else str(kw.get("text", "") or "")
+        self._setter = _cmd(self._set_value)
+
+    def _sync(self):
+        tv = self._opts.get("textvariable")
+        if hasattr(tv, "set"):
+            try:
+                tv.set(self._text)
+            except Exception:
+                pass
+
+    def _set_value(self, v):
+        self._text = str(v)
+        self._sync()
+
+    def get(self): return self._text
+    def insert(self, i, s):
+        self._text += str(s)
+        self._sync()
+    def delete(self, *a):
+        self._text = ""
+        self._sync()
+    def _spec(self, kind="entry"):
+        d = super()._spec(kind)
+        d["text"] = self._text
+        d["_set"] = self._setter
+        return d
 
 class Text(_Misc):
     def __init__(self, master=None, **kw):
         super().__init__(master, **kw)
         self._lines = []
+        self._setter = _cmd(self._set_value)
+    def _set_value(self, v):
+        self._lines = str(v).split("\n")
     def get(self, a=None, b=None): return "\n".join(self._lines)
     def insert(self, i, s):
         for ln in str(s).split("\n"):
@@ -278,6 +391,7 @@ class Text(_Misc):
     def _spec(self, kind="text"):
         d = super()._spec(kind)
         d["text"] = "\n".join(self._lines)
+        d["_set"] = self._setter
         return d
 
 
@@ -297,7 +411,7 @@ BooleanVar = _var_class(bool)
 
 # ────────────────────────── turtle ──────────────────────────
 class Turtle:
-    def __init__(self, screen=None, shape="classic", visible=True, undobuffersize=None):
+    def __init__(self, shape="classic", undobuffersize=None, visible=True, **kw):
         self._id = _new_id()
         self.x = 0.0
         self.y = 0.0
@@ -312,17 +426,32 @@ class Turtle:
         self.fills = []          # [{path: [[x,y]...], fill: color}]
         self.texts = []          # [{x,y,text,color}]
         self._fill_path = None
-        self._speed = 5
+        self._speed = 3          # مثل turtle الحقيقي: السرعة الافتراضية 3
+        self._scale = 1.0
         _TURTLES.append(self)
 
     # —— حركة ——
     def _move_to(self, nx, ny):
         px, py = self.x, self.y
-        self.x, self.y = nx, ny
-        if self._down:
-            self.paths.append([round(px, 2), round(py, 2), round(nx, 2), round(ny, 2)])
-        if self._fill_path is not None:
-            self._fill_path.append([round(nx, 2), round(ny, 2)])
+        dist = math.hypot(nx - px, ny - py)
+        steps = 1
+        # تقسيم الحركة الطويلة إلى خطوات صغيرة لتظهر تدريجيًا
+        anim_delay = _SCREEN_DELAY_MS[0]
+        if anim_delay is None:
+            anim_delay = _speed_delay(self._speed)
+        if _SCREEN_TRACER[0] != 0 and dist > 4 and _ANIM_BUDGET[0] > 0 and anim_delay > 0:
+            steps = min(30, max(2, int(dist / 6)))
+        for i in range(1, steps + 1):
+            ix = nx if i == steps else px + (nx - px) * i / steps
+            iy = ny if i == steps else py + (ny - py) * i / steps
+            self.x, self.y = ix, iy
+            if self._down:
+                self.paths.append([round(px + (nx - px) * (i - 1) / steps, 2),
+                                   round(py + (ny - py) * (i - 1) / steps, 2),
+                                   round(ix, 2), round(iy, 2)])
+            if self._fill_path is not None:
+                self._fill_path.append([round(ix, 2), round(iy, 2)])
+            _anim_tick(self._speed)
 
     def forward(self, d):
         r = math.radians(self.h)
@@ -364,16 +493,35 @@ class Turtle:
             self.forward(step_len)
             self.left(sign * extent / max(1, steps))
 
-    def dot(self, size=None, *color): pass
+    def dot(self, size=None, *color):
+        d = float(size) if size is not None else max(float(self._w) + 4.0, 4.0)
+        r = max(0.5, d / 2.0)
+        c = _color(*color) if color else (self._fill or self._color)
+        pts = [[round(self.x + r * math.cos(a), 2), round(self.y + r * math.sin(a), 2)]
+               for a in [i * math.pi / 12 for i in range(24)]]
+        self.fills.append({"path": pts, "fill": c})
+        _anim_tick(self._speed, force=True)
 
     def speed(self, s=None):
         if s is not None:
-            self._speed = s
+            if isinstance(s, str):
+                s = {"fastest": 0, "fast": 10, "normal": 6,
+                     "slow": 3, "slowest": 1}.get(s.strip().lower(), 5)
+            try:
+                self._speed = max(0, min(10, int(s)))
+            except Exception:
+                pass
         return self._speed
 
-    def delay(self, d=None): pass
-    def tracer(self, n=None, delay=None): pass
-    def update(self): _flush_turtle()
+    def delay(self, d=None):
+        return Screen().delay(d)
+
+    def tracer(self, n=None, delay=None):
+        return Screen().tracer(n, delay)
+
+    def update(self):
+        _flush_turtle()
+        _LAST_FLUSH[0] = time.monotonic()
 
     def pendown(self): self._down = True
     pd = down = pendown
@@ -385,7 +533,17 @@ class Turtle:
     def pencolor(self, *c):
         if c: self._color = _color(*c)
         return self._color
-    color = pencolor
+
+    def color(self, *c):
+        if not c:
+            return (self._color, self._fill or self._color)
+        if len(c) == 1:
+            col = _color(c[0]); self._color = col; self._fill = col
+        elif len(c) == 2:
+            self._color = _color(c[0]); self._fill = _color(c[1])
+        else:
+            col = _color(*c[:3]); self._color = col; self._fill = col
+        return (self._color, self._fill)
 
     def fillcolor(self, *c):
         if c: self._fill = _color(*c)
@@ -400,9 +558,10 @@ class Turtle:
         self._fill_path = [[round(self.x, 2), round(self.y, 2)]]
 
     def end_fill(self):
-        if self._fill_path and self._fill:
+        if self._fill_path:
             self._fill_path.append([round(self.x, 2), round(self.y, 2)])
-            self.fills.append({"path": self._fill_path, "fill": self._fill})
+            self.fills.append({"path": self._fill_path,
+                               "fill": self._fill or self._color})
         self._fill_path = None
 
     # —— رسم/إظهار ——
@@ -410,7 +569,13 @@ class Turtle:
     def clearstamp(self, *a): pass
     def clearstamps(self, *a): pass
     def undo(self): pass
-    def shapesize(self, *a, **k): pass
+    def shapesize(self, stretch_wid=None, stretch_len=None, outline=None):
+        if stretch_wid is not None:
+            try:
+                self._scale = max(0.2, min(5.0, float(stretch_wid)))
+            except Exception:
+                pass
+        return self._scale
     turtlesize = shapesize
     def shape(self, s=None):
         if s: self._shape_name = s
@@ -480,13 +645,14 @@ class Turtle:
                            "text": str(arg), "color": self._color,
                            "align": align if align in ("left", "center", "right") else "left",
                            "font": {"family": fam, "size": max(1, size), "style": style}})
+        _anim_tick(self._speed, force=True)
 
     # —— أحداث ——
-    def onclick(self, fn, btn=1, add=None): _bind_click(fn)
+    def onclick(self, fn, btn=1, add=None): _bind_click(fn, add)
     onscreenclick = onclick
     def onrelease(self, fn, *a, **k): pass
     def ondrag(self, fn, *a, **k): pass
-    def onkey(self, fn, key=None): _bind_key(fn)
+    def onkey(self, fn, key=None): _bind_key(fn, key)
     onkeypress = onkey
     def listen(self): pass
 
@@ -513,19 +679,48 @@ class Turtle:
     def _state(self):
         return {"x": round(self.x, 2), "y": round(self.y, 2), "h": self.h,
                 "color": self._color, "w": self._w, "shown": self._shown,
-                "shape": self._shape_name, "paths": self.paths,
+                "shape": self._shape_name, "scale": self._scale, "paths": self.paths,
                 "fills": self.fills, "texts": self.texts}
 
 
+try:
+    from pyra_colors import COLORS as _COLORS
+except Exception:
+    _COLORS = {}
+
+_COLORMODE = [1.0]      # 1.0 أو 255 — مثل turtle.colormode
+
+
+def _rgb_part(vals):
+    vals = list(vals[:3])
+    if _COLORMODE[0] == 1.0 and any(isinstance(x, float) for x in vals) \
+            and all(0 <= float(x) <= 1 for x in vals):
+        vals = [float(x) * 255 for x in vals]
+    return "#%02x%02x%02x" % tuple(max(0, min(255, int(round(float(x))))) for x in vals)
+
+
 def _color(*c):
+    if not c:
+        return "#000000"
     if len(c) == 1:
         v = c[0]
         if isinstance(v, (tuple, list)):
-            return "#%02x%02x%02x" % tuple(int(x) for x in v[:3])
-        return v
+            return _rgb_part(v)
+        s = str(v).strip().lower()
+        if not s or s in ("none", "transparent"):
+            return s or "#000000"
+        if s.startswith("#"):
+            h = s[1:]
+            if len(h) == 3:
+                h = "".join(ch * 2 for ch in h)
+            if len(h) == 8:
+                h = h[:6]
+            return "#" + h if re.fullmatch(r"[0-9a-f]{6}", h) else "#000000"
+        key = s.replace(" ", "")
+        return _COLORS.get(key) or _COLORS.get(s) or "#000000"
     if len(c) == 2:
         return _color(c[0])
-    return "#%02x%02x%02x" % tuple(int(x) for x in c[:3])
+    return _rgb_part(c[:3])
 
 
 _TURTLES = []
@@ -539,6 +734,7 @@ class TurtleScreen:
         self.bg = bg
         self.width = width
         self.height = height
+        self._title = "turtle"
         self._exit_on_click = False
 
     def bgcolor(self, *c):
@@ -548,12 +744,37 @@ class TurtleScreen:
     def setup(self, width=640, height=480, startx=None, starty=None):
         self.width, self.height = width, height
 
-    def title(self, t=None): pass
+    def title(self, t=None):
+        if t is not None:
+            self._title = str(t)
+        return self._title
     def mode(self, m=None): pass
-    def colormode(self, m=None): pass
-    def tracer(self, n=None, delay=None): pass
-    def update(self): _flush_turtle()
-    def delay(self, d=None): pass
+    def colormode(self, m=None):
+        if m is not None:
+            _COLORMODE[0] = float(m)
+        return _COLORMODE[0]
+    def tracer(self, n=None, delay=None):
+        if n is not None:
+            try:
+                _SCREEN_TRACER[0] = max(0, int(n))
+            except Exception:
+                pass
+        if delay is not None:
+            try:
+                _SCREEN_DELAY_MS[0] = max(0.0, float(delay))
+            except Exception:
+                pass
+        return _SCREEN_TRACER[0]
+    def update(self):
+        _flush_turtle()
+        _LAST_FLUSH[0] = time.monotonic()
+    def delay(self, d=None):
+        if d is not None:
+            try:
+                _SCREEN_DELAY_MS[0] = max(0.0, float(d))
+            except Exception:
+                pass
+        return _SCREEN_DELAY_MS[0] if _SCREEN_DELAY_MS[0] is not None else 10
     def listen(self): pass
     def bye(self): _close_window("turtle")
     def exitonclick(self):
@@ -564,9 +785,9 @@ class TurtleScreen:
         _ui_loop()
     def mainloop(self): _ui_loop()
     done = mainloop
-    def onkey(self, fn, key=None): _bind_key(fn)
+    def onkey(self, fn, key=None): _bind_key(fn, key)
     onkeypress = onkey
-    def onclick(self, fn, btn=1, add=None): _bind_click(fn)
+    def onclick(self, fn, btn=1, add=None): _bind_click(fn, add)
     onscreenclick = onclick
     def onrelease(self, fn, *a, **k): pass
     def ondrag(self, fn, *a, **k): pass
@@ -603,18 +824,45 @@ class TurtleScreen:
     def clearmode(self): pass
 
 
-def _bind_click(fn):
+def _bind_click(fn, add=None):
     cid = _cmd(lambda x=0, y=0: fn(x, y))
+    # add=None يعني استبدال معالجات النقر السابقة (مثل turtle الحقيقي)
+    if not add:
+        del _CLICK_BINDS[:]
     _CLICK_BINDS.append(cid)
+    return cid
 
 
-def _bind_key(fn):
+def _bind_key(fn, key=None):
     cid = _cmd(fn)
-    _KEY_BINDS.append(cid)
+    k = "" if key is None else str(key)
+    # استبدال ربط المفتاح نفسه فقط، مع إبقاء بقية المفاتيح
+    _KEY_BINDS[:] = [b for b in _KEY_BINDS
+                     if not (isinstance(b, dict) and b.get("key") == k)]
+    _KEY_BINDS.append({"ref": cid, "key": k})
+    return cid
+
+
+def _run_after_jobs():
+    if not _AFTER_JOBS:
+        return
+    now = time.monotonic()
+    for j in list(_AFTER_JOBS):
+        if j["due"] <= now:
+            try:
+                _AFTER_JOBS.remove(j)
+            except ValueError:
+                continue
+            try:
+                j["fn"](*j["args"])
+            except SystemExit:
+                raise
+            except Exception:
+                pass
 
 
 def _ui_loop():
-    """حلقة معالجة أحداث الواجهة (أزرار/نقرات) في وضع Pyra Light."""
+    """حلقة معالجة أحداث الواجهة (أزرار/نقرات) في وضع PyMo Light."""
     import os as _os
     _flush_turtle()
     _flush_widgets()
@@ -629,6 +877,7 @@ def _ui_loop():
             return True
         return False
     while not _os.path.exists(ev + ".stop") and not _window_gone():
+        _run_after_jobs()
         if _os.path.exists(ev):
             try:
                 with open(ev, "r", encoding="utf-8") as f:
@@ -670,7 +919,11 @@ def _ui_loop():
                                 return
             except Exception:
                 pass
-        time.sleep(0.12)
+        delay = 0.12
+        if _AFTER_JOBS:
+            nxt = min(j["due"] for j in _AFTER_JOBS)
+            delay = max(0.01, min(0.12, nxt - time.monotonic()))
+        time.sleep(delay)
     # أُوقف التشغيل من الواجهة: أبلغ بإغلاق النوافذ ليزول عرضها فورًا
     _close_window("turtle")
     _close_window("tk")
@@ -682,6 +935,7 @@ def _flush_turtle():
     screen = _DEFAULT_SCREEN[0]
     payload = {
         "type": "turtle",
+        "title": screen._title if screen else "turtle",
         "bg": screen.bg if screen else "#ffffff",
         "w": screen.width if screen else 640,
         "h": screen.height if screen else 480,
@@ -741,26 +995,38 @@ for _n in _TOP_FUNCS:
     _TOP_FUNCS_DEFINED[_n] = _make_top(_n)
 
 
+_MODULE_DUNDERS = {"__name__", "__doc__", "__file__", "__package__", "__spec__",
+                   "__loader__", "__builtins__"}
+
+
 def api_names(kind="turtle"):
     """أسماء API التي يدعمها الشيم — يستخدمها محرك الإكمال بدل استيراد tkinter."""
     if kind == "turtle":
-        return sorted(set(_TOP_FUNCS) | {"Turtle", "RawTurtle", "RawPen", "Pen",
+        return sorted(set(_TOP_FUNCS) | _MODULE_DUNDERS | {
+                                         "Turtle", "RawTurtle", "RawPen", "Pen",
                                          "Screen", "TurtleScreen", "done", "mainloop",
                                          "bye", "exitonclick", "setup", "bgcolor", "title"},
                       key=str.lower)
     if kind in ("turtle.Turtle", "turtle.RawTurtle", "turtle.Pen", "turtle.RawPen"):
-        return sorted([n for n in dir(Turtle) if not n.startswith("_")], key=str.lower)
+        return sorted([n for n in dir(Turtle)
+                       if not n.startswith("_") or (n.startswith("__") and n.endswith("__"))],
+                      key=str.lower)
     if kind in ("turtle.TurtleScreen", "turtle.Screen"):
-        return sorted([n for n in dir(TurtleScreen) if not n.startswith("_")], key=str.lower)
+        return sorted([n for n in dir(TurtleScreen)
+                       if not n.startswith("_") or (n.startswith("__") and n.endswith("__"))],
+                      key=str.lower)
     if kind == "tkinter":
-        return sorted({"Tk", "TK", "Toplevel", "Canvas", "Button", "Label", "Entry", "Text",
+        return sorted(set(_MODULE_DUNDERS) | {
+                       "Tk", "TK", "Toplevel", "Canvas", "Button", "Label", "Entry", "Text",
                        "Frame", "LabelFrame", "Checkbutton", "Radiobutton", "Scale", "Listbox",
                        "Scrollbar", "Message", "Spinbox", "PanedWindow", "PhotoImage", "Menu",
                        "StringVar", "IntVar", "DoubleVar", "BooleanVar", "ttk", "messagebox",
                        "filedialog", "simpledialog", "colorchooser", "font", "END", "LEFT",
                        "RIGHT", "TOP", "BOTTOM", "X", "Y", "BOTH"}, key=str.lower)
     if kind == "tkinter.Tk":
-        return sorted([n for n in dir(Tk) if not n.startswith("_")], key=str.lower)
+        return sorted([n for n in dir(Tk)
+                       if not n.startswith("_") or (n.startswith("__") and n.endswith("__"))],
+                      key=str.lower)
     return []
 
 
@@ -841,7 +1107,7 @@ def install():
     turbo.exitonclick = lambda: Screen().exitonclick()
     turbo.setup = lambda *a, **k: Screen().setup(*a, **k)
     turbo.bgcolor = lambda *c: Screen().bgcolor(*c)
-    turbo.title = lambda t=None: None
+    turbo.title = lambda t=None: Screen().title(t)
     for n, f in _TOP_FUNCS_DEFINED.items():
         setattr(turbo, n, f)
 
@@ -893,6 +1159,13 @@ def reset():
     del _ROOTS[:]
     _DEFAULT_ROOT[0] = None
     _closed.clear()
+    del _AFTER_JOBS[:]
+    _AFTER_NEXT[0] = 1
+    _SCREEN_TRACER[0] = 1
+    _SCREEN_DELAY_MS[0] = None
+    _ANIM_BUDGET[0] = 6.0
+    _DRAW_COUNT[0] = 0
+    _LAST_FLUSH[0] = 0.0
     _final_flushed[0] = False
 
 

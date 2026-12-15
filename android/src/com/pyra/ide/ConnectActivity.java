@@ -29,7 +29,7 @@ public class ConnectActivity extends Activity {
         root.setGravity(Gravity.CENTER_HORIZONTAL);
 
         TextView title = new TextView(this);
-        title.setText("Pyra IDE ⚡");
+        title.setText("PyMo IDE ⚡");
         title.setTextSize(26);
         title.setTextColor(0xFFEAf1FF);
         title.setGravity(Gravity.CENTER);

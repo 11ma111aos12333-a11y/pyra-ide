@@ -4,7 +4,7 @@ import random
 
 screen = turtle.Screen()
 screen.bgcolor("#0b1120")
-screen.title("Pyra Turtle")
+screen.title("PyMo Turtle")
 
 colors = ["#2dd4a7", "#38bdf8", "#fbbf24", "#fb7185", "#a78bfa", "#67e8f9"]
 t = turtle.Turtle()
@@ -31,6 +31,6 @@ for i in range(12):
 t.penup()
 t.goto(0, -190)
 t.color("#ffffff")
-t.write("مرحبًا من Pyra ⚡", align="center", font=("Arial", 16, "bold"))
+t.write("مرحبًا من PyMo ⚡", align="center", font=("Arial", 16, "bold"))
 
 turtle.done()

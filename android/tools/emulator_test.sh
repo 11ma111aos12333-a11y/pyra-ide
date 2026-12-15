@@ -38,7 +38,7 @@ echo "── هل التطبيق يعمل؟ ──"
 adb shell "ps -A | grep pyra" || echo "✗ عملية التطبيق غير موجودة"
 adb shell "ls -la /data/data/com.pyra.ide/files/ 2>/dev/null" || echo "✗ لا مجلد files"
 echo "── آخر logcat للتطبيق ──"
-adb logcat -d -s PyraBridge:* PyraPython:* PyraUI:* 2>/dev/null | tail -25
+adb logcat -d -s PyraBridge:* PyMoPython:* PyMoUI:* 2>/dev/null | tail -25
 echo "── وقت الاختبار ──"
 adb shell date
 echo "── سجل بايثون ──"

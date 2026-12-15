@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-build_env.py — يجمع محرك بايثون المدمج لتطبيق Pyra على أندرويد.
+build_env.py — يجمع محرك بايثون المدمج لتطبيق PyMo على أندرويد.
 
 المخرجات:
   android/build_env/jniLibs/<abi>/lib*.so
@@ -9,7 +9,7 @@ build_env.py — يجمع محرك بايثون المدمج لتطبيق Pyra �
         معاد تسميتها lib<module>_py.so (لأن dlopen من مجلدات الكتابة ممنوع
         منذ أندرويد 10؛ مجلد nativeLibraryDir للقراءة فقط ومسموح).
   android/assets/pyra_env.zip
-      ← stdlib (pyc) + خادم Pyra + شيمات + واجهة الويب + مساحة عمل مبدئية.
+      ← stdlib (pyc) + خادم PyMo + شيمات + واجهة الويب + مساحة عمل مبدئية.
 
 المصدر: حزم Chaquopy المنشورة على Maven Central (بدون حساب/توكن).
 """
@@ -96,7 +96,7 @@ def main():
     with zipfile.ZipFile(stdlib_zip) as z:
         z.extractall(stdlib_dir)
 
-    # نضيف ملفات Pyra والمكتبات النقية داخل stdlib.zip أيضًا (zipimport)
+    # نضيف ملفات PyMo والمكتبات النقية داخل stdlib.zip أيضًا (zipimport)
     # ── 1.5) رؤوس libpython (لازم لبناء embed.cpp لاحقًا)
     inc = os.path.join(ROOT, "include", "python3.10")
     if not os.path.isfile(os.path.join(inc, "Python.h")):
@@ -155,9 +155,9 @@ def main():
                                capture_output=True, timeout=15)
         print(f"  ✓ RPATH لكل مكتبات {abi}")
 
-    # ── 3) ملفات Pyra (خادم + شيمات + bootstrap) داخل stdlib
-    print("── ملفات Pyra ──")
-    for f in ("pyra_server.py", "shim_tk.py", "pyra_runner.py", "pyra_bootstrap.py"):
+    # ── 3) ملفات PyMo (خادم + شيمات + bootstrap) داخل stdlib
+    print("── ملفات PyMo ──")
+    for f in ("pyra_server.py", "shim_tk.py", "pyra_runner.py", "pyra_bootstrap.py", "pyra_colors.py", "pyra_pypi_top.py"):
         src = os.path.join(ROOT, "embedded", f)
         if os.path.exists(src):
             shutil.copy(src, stdlib_dir)
@@ -253,9 +253,9 @@ def main():
     os.makedirs(ws, exist_ok=True)
     with open(os.path.join(ws, "main.py"), "w", encoding="utf-8") as f:
         f.write(
-            '# ⚡ مرحبًا في Pyra — بايثون كامل داخل هاتفك (بدون Termux)\n'
+            '# ⚡ مرحبًا في PyMo — بايثون كامل داخل هاتفك (بدون Termux)\n'
             'import sys, math\n\n'
-            'print("🐍 بايثون", sys.version.split()[0], "يعمل داخل Pyra!")\n'
+            'print("🐍 بايثون", sys.version.split()[0], "يعمل داخل PyMo!")\n'
             'print("√2 =", round(math.sqrt(2), 6))\n\n'
             'name = input("ما اسمك؟ ")\n'
             'print(f"أهلًا {name}! 👋")\n'
@@ -263,7 +263,7 @@ def main():
             '    print("⭐" * i)\n'
         )
 
-    # ── 5.5) ترجمة stdlib+Pyra إلى .pyc بجانب المصدر (zipimport لا يقرأ __pycache__)
+    # ── 5.5) ترجمة stdlib+PyMo إلى .pyc بجانب المصدر (zipimport لا يقرأ __pycache__)
     py310 = os.environ.get("PYRA_PY310") or "/tmp/py310/python/bin/python3.10"
     if os.path.isfile(py310):
         print("── translate → pyc 3.10 ──")
@@ -307,7 +307,7 @@ print("compiled", ok, "errors", err)
         print("  ⚠ py310 غير متوفر — تبقى المصادر .py")
 
     # ── 6) stdlib.zip (zipimport — بديل 1500 ملف مستخرجة)
-    #     نضع فيه: stdlib pyc + ملفات Pyra + pip/setuptools/wheel/certifi
+    #     نضع فيه: stdlib pyc + ملفات PyMo + pip/setuptools/wheel/certifi
     print("── stdlib.zip ──")
     assets = os.path.join(ROOT, "assets")
     os.makedirs(assets, exist_ok=True)
@@ -320,8 +320,8 @@ print("compiled", ok, "errors", err)
             for fn in files:
                 fp = os.path.join(r, fn)
                 z.write(fp, os.path.relpath(fp, stdlib_dir))
-        # ملفات Pyra
-        for f in ("pyra_server.py", "shim_tk.py", "pyra_runner.py", "pyra_bootstrap.py"):
+        # ملفات PyMo
+        for f in ("pyra_server.py", "shim_tk.py", "pyra_runner.py", "pyra_bootstrap.py", "pyra_colors.py", "pyra_pypi_top.py"):
             src = os.path.join(ROOT, "embedded", f)
             if os.path.exists(src):
                 z.write(src, f)
@@ -339,9 +339,9 @@ print("compiled", ok, "errors", err)
                     z.write(fp, "web/" + os.path.relpath(fp, web_src))
         # workspace مبدئي
         z.writestr("workspace/main.py",
-            '# ⚡ مرحبًا في Pyra — بايثون كامل داخل هاتفك (بدون Termux)\n'
+            '# ⚡ مرحبًا في PyMo — بايثون كامل داخل هاتفك (بدون Termux)\n'
             'import sys, math\n\n'
-            'print("🐍 بايثون", sys.version.split()[0], "يعمل داخل Pyra!")\n'
+            'print("🐍 بايثون", sys.version.split()[0], "يعمل داخل PyMo!")\n'
             'print("√2 =", round(math.sqrt(2), 6))\n\n'
             'name = input("ما اسمك؟ ")\n'
             'print(f"أهلًا {name}! 👋")\n'

@@ -28,7 +28,7 @@ import java.net.Socket;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Pyra IDE — تطبيق أندرويد يعرض استوديو Pyra (محرر أكواد + تشغيل بايثون + pip + turtle/tkinter).
+ * PyMo IDE — تطبيق أندرويد يعرض استوديو PyMo (محرر أكواد + تشغيل بايثون + pip + turtle/tkinter).
  *
  * طريقة العمل (v2 — المدمجة بالكامل):
  *  1) عند أول تشغيل يستخرج التطبيق بيئة بايثون الكاملة (CPython 3.10 + stdlib)
@@ -37,11 +37,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *     pyra_server.py الذي يخدم الواجهة على 127.0.0.1:8000.
  *  3) يفتح WebView على http://127.0.0.1:8000 — محرر + تشغيل + turtle/tkinter + pip.
  *
- * يبقى وضع "خادم خارجي" مدعومًا: فتح رابط pyra://connect?url=... يفتح أي خادم Pyra.
+ * يبقى وضع "خادم خارجي" مدعومًا: فتح رابط pyra://connect?url=... يفتح أي خادم PyMo.
  */
 public class MainActivity extends Activity {
 
-    private static final String TAG = "PyraMain";
+    private static final String TAG = "PyMoMain";
     public static final String PREFS = "pyra_prefs";
     public static final String KEY_URL = "server_url";
     public static final String DEFAULT_URL = "http://127.0.0.1:8000";
@@ -109,7 +109,7 @@ public class MainActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
         web.loadUrl(last.startsWith("http") ? last : getServerUrl());
-        Log.i("PyraUI", "[ui] WebView recreated → " + last);
+        Log.i("PyMoUI", "[ui] WebView recreated → " + last);
     }
 
     /** كل إعدادات WebView في مكان واحد (تُستخدم عند الإنشاء وإعادة الإنشاء). */
@@ -143,7 +143,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
-                Log.i("PyraUI", "[ui] page loaded: " + url);
+                Log.i("PyMoUI", "[ui] page loaded: " + url);
                 view.requestFocus();
             }
 
@@ -151,7 +151,7 @@ public class MainActivity extends Activity {
             // بدون هذا المعالج يقتل أندرويد التطبيق كله — معه نبني WebView جديدة ونكمل.
             @Override
             public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
-                Log.e("PyraUI", "[ui] renderer gone, didCrash=" + (detail != null && detail.didCrash()));
+                Log.e("PyMoUI", "[ui] renderer gone, didCrash=" + (detail != null && detail.didCrash()));
                 recreateWebView();
                 return true;
             }
@@ -170,7 +170,7 @@ public class MainActivity extends Activity {
                 + "@keyframes r{to{transform:rotate(360deg)}}"
                 + ".t{font-size:19px;font-weight:700}.d{font-size:13px;color:#8b949e;margin-top:8px;"
                 + "max-width:280px;line-height:1.9}</style></head><body>"
-                + "<div class='s'></div><div class='t'>⚡ Pyra يعمل لأول مرة</div>"
+                + "<div class='s'></div><div class='t'>⚡ PyMo يعمل لأول مرة</div>"
                 + "<div class='d' id='d'>تجهيز بيئة بايثون الكاملة داخل جهازك…<br>يستغرق ثوانٍ فقط</div>"
                 + "<script>let t0=Date.now();setInterval(()=>{const s=Math.round((Date.now()-t0)/1000);"
                 + "document.getElementById('d').innerHTML='تجهيز بيئة بايثون الكاملة داخل جهازك…<br>مرت '+s+' ثانية';},600);</script>"
@@ -227,7 +227,7 @@ public class MainActivity extends Activity {
             raf.seek(from);
             String line;
             while ((line = raf.readLine()) != null) {
-                Log.i("PyraPython", new String(line.getBytes("ISO-8859-1"), "UTF-8"));
+                Log.i("PyMoPython", new String(line.getBytes("ISO-8859-1"), "UTF-8"));
             }
         } catch (Exception ignored) { }
     }

@@ -2,8 +2,8 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pyra ⚡ — استوديو بايثون</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<title>PyMo ⚡ — استوديو بايثون</title>
 <script>
 try{
   var _ps = JSON.parse(localStorage.getItem("pyra_settings_v1") || "{}");
@@ -11,7 +11,8 @@ try{
   document.documentElement.dataset.theme = _light ? "light" : "dark";
 }catch(e){}
 </script>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%232dd4a7'/%3E%3Cstop offset='1' stop-color='%233b82f6'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='14' fill='%230b1020'/%3E%3Cpath d='M32 8 L54 30 L44 54 L20 54 L10 30 Z' fill='none' stroke='url(%23g)' stroke-width='4' stroke-linejoin='round'/%3E%3Cpath d='M32 20 L40 32 L32 44 L24 32 Z' fill='url(%23g)'/%3E%3C/svg%3E">
+<link rel="icon" type="image/png" href="/static/icon_pymo_192.png">
+<link rel="apple-touch-icon" href="/static/icon_pymo_192.png">
 <link rel="stylesheet" href="/static/fonts.css">
 <link rel="stylesheet" href="/static/vendor/codemirror.min.css">
 <link rel="stylesheet" href="/static/vendor/show-hint.min.css">
@@ -97,6 +98,8 @@ select.mode{
   background:linear-gradient(180deg, rgba(16,26,51,.55), rgba(11,17,32,.35));
   border-left:1px solid var(--line); min-height:0;
 }
+.side-backdrop{display:none;position:absolute;inset:0;z-index:35;background:rgba(4,8,18,.55)}
+.side-close{display:none}
 .side-head{
   display:flex;align-items:center;justify-content:space-between;
   padding:13px 14px 9px;font-size:12px;font-weight:800;color:var(--muted);letter-spacing:.4px;
@@ -150,6 +153,42 @@ select.mode{
 .tab .py{color:#ffd35c;font-weight:800}
 .tab .mod{color:var(--warn);font-size:15px;line-height:0}
 .editor-head .meta{font-size:11px;color:var(--dim);display:flex;gap:10px;align-items:center}
+/* تحديد النص والنسخ/القص/اللصق (مهم للهاتف) */
+.selbtn{
+  border:1px solid var(--line2);background:var(--bg2);color:var(--muted);
+  border-radius:8px;padding:5px 9px;font:800 11px var(--ui);cursor:pointer;
+  display:inline-flex;align-items:center;gap:4px;white-space:nowrap;
+}
+.selbtn:active{background:rgba(56,189,248,.18);color:var(--text)}
+.sel-menu{
+  position:fixed;z-index:12000;display:flex;gap:2px;padding:4px;
+  background:var(--panel2);border:1px solid var(--line2);border-radius:12px;
+  box-shadow:var(--shadow);direction:rtl;max-width:calc(100vw - 12px);
+}
+.sel-menu[hidden]{display:none!important}
+.sel-menu button{
+  border:0;background:transparent;color:var(--text);font:800 12px var(--ui);
+  padding:10px 11px;border-radius:8px;cursor:pointer;white-space:nowrap;
+}
+.sel-menu button:active{background:rgba(56,189,248,.2)}
+.sel-menu .sel-x{color:var(--muted);padding:10px 8px;font-size:14px}
+.sel-sheet{position:fixed;inset:0;z-index:12500;display:flex;align-items:center;justify-content:center;
+  padding:10px;background:rgba(3,7,16,.72);backdrop-filter:blur(6px)}
+.sel-sheet-card{width:min(780px,100%);height:min(86dvh,780px);display:flex;flex-direction:column;gap:9px;
+  background:var(--panel);border:1px solid var(--line2);border-radius:14px;padding:12px;box-shadow:var(--shadow)}
+.sel-sheet-card h3{margin:0;font-size:15px}
+.sel-sheet-card .hint{font-size:11px;color:var(--muted);line-height:1.6}
+.sel-sheet-card textarea{
+  flex:1;width:100%;resize:none;background:var(--bg2);color:var(--text);
+  border:1px solid var(--line2);border-radius:10px;padding:10px;
+  font:13px/1.55 var(--mono);direction:ltr;text-align:left;
+  white-space:pre;overflow:auto;user-select:text;-webkit-user-select:text;
+}
+.sel-sheet-card textarea:focus{outline:none;border-color:var(--acc)}
+.sel-sheet-actions{display:flex;gap:7px;flex-wrap:wrap;justify-content:flex-end}
+/* النص في الطرفية قابل للتحديد بالضغط المطوّل */
+#term{user-select:text;-webkit-user-select:text;touch-action:pan-y}
+.tk-body,.tk-title,#previewEmpty{user-select:text;-webkit-user-select:text}
 .hintbtn{
   background:linear-gradient(135deg,#1e3a8a,#1d4ed8);color:#dbeafe;border:1px solid #3b82f6;
   border-radius:8px;padding:5px 11px;font:600 11.5px var(--ui);cursor:pointer;
@@ -165,7 +204,8 @@ select.mode{
   border-radius:11px;padding:9px 16px;font:700 12.5px var(--ui);cursor:pointer;
   box-shadow:0 8px 26px rgba(13,148,136,.4);
 }
-#btnDockShow:active{transform:scale(.95)}
+#btnTerm.active{background:linear-gradient(135deg,#0f766e,#0d9488);color:#e6fffa;border-color:#14b8a6}
+.dock.tall{height:60vh!important}
 .dock.hidden{display:none!important}
 /* قائمة الإكمال: كبيرة وواضحة للمس */
 .CodeMirror-hints{
@@ -258,10 +298,14 @@ li.CodeMirror-hint-active{background:#1d2f5c;color:#fff}
 .dock-resize{height:7px;cursor:ns-resize;flex:none;position:relative;top:-4px;z-index:5}
 .dock-resize::after{content:"";position:absolute;left:50%;top:3px;width:44px;height:2px;margin-left:-22px;border-radius:2px;background:var(--line2)}
 .dock-resize:hover::after{background:var(--acc)}
-.dock-tabs{display:flex;align-items:center;gap:5px;padding:6px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.dock-tabs{display:flex;align-items:center;gap:6px;padding:5px 8px;border-bottom:1px solid var(--line);
+  flex-wrap:nowrap;overflow:hidden}
+.dock-tabscroll{display:flex;align-items:center;gap:4px;overflow-x:auto;flex:1;min-width:0;scrollbar-width:none}
+.dock-tabscroll::-webkit-scrollbar{display:none}
+.dock-actions{display:flex;align-items:center;gap:3px;flex:none}
 .dtab{
   border:none;background:transparent;color:var(--muted);font-size:12.5px;font-weight:800;
-  padding:6px 13px;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;
+  padding:6px 11px;flex:none;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;
   font-family:inherit;
 }
 .dtab:hover{color:var(--text);background:rgba(56,189,248,.06)}
@@ -331,14 +375,18 @@ li.CodeMirror-hint-active{background:#1d2f5c;color:#fff}
 .tk-title .tdots i:nth-child(2){background:#fbbf24}
 .tk-title .tdots i:nth-child(3){background:#34d399}
 .tk-body{padding:14px;display:flex;flex-direction:column;gap:9px;min-height:60px}
-.tkw{font-size:13px;color:#111827}
+.tkw{font-size:13px;color:#111827;white-space:pre-wrap}
 .tkw.btnw{
   background:linear-gradient(180deg,#f4f6fb,#dbe2f0);border:1px solid #a9b6d1;border-radius:7px;
   padding:8px 16px;width:max-content;min-width:110px;text-align:center;font-weight:700;cursor:pointer;
   box-shadow:0 1px 2px rgba(0,0,0,.12), inset 0 1px 0 rgba(255,255,255,.7);
 }
 .tkw.btnw:hover{background:linear-gradient(180deg,#fbfdff,#e7edf9)}
-.tkw.entryw{background:#fff;border:1px solid #8b9bbd;border-radius:5px;padding:6px 9px;min-height:32px;font-family:var(--ui);color:#111827;box-shadow:inset 0 1px 3px rgba(0,0,0,.1)}
+.tkw.entryw{background:#fff;border:1px solid #8b9bbd;border-radius:5px;padding:6px 9px;min-height:32px;
+  font-family:var(--ui);color:#111827;box-shadow:inset 0 1px 3px rgba(0,0,0,.1);
+  width:100%;box-sizing:border-box;font-size:13px;outline:none}
+.tkw.entryw:focus{border-color:#3b82f6;box-shadow:0 0 0 2px rgba(59,130,246,.18)}
+textarea.tkw.textw{width:100%;box-sizing:border-box;resize:vertical;outline:none;font-family:var(--mono);font-size:12px}
 .tkw.textw{background:#fff;border:1px solid #8b9bbd;border-radius:5px;padding:8px;font-family:var(--mono);font-size:12px;min-height:70px;white-space:pre-wrap;color:#0f172a;box-shadow:inset 0 1px 3px rgba(0,0,0,.1)}
 
 #winWrap{height:100%;display:none;flex-direction:column;padding:10px;gap:8px}
@@ -370,30 +418,34 @@ li.CodeMirror-hint-active{background:#1d2f5c;color:#fff}
 .floatwin.min{height:auto!important}
 .floatwin.min .fw-body{display:none}
 .fw-head{
-  flex:none;display:flex;align-items:center;gap:8px;height:42px;padding:0 10px;
+  flex:none;display:flex;flex-direction:column;align-items:stretch;gap:5px;padding:6px 8px;
   background:linear-gradient(180deg,#16233f,#111c33);border-bottom:1px solid var(--line);
   cursor:move;touch-action:none;user-select:none;
 }
+.fw-titlerow{display:flex;align-items:center;gap:7px;min-width:0}
+.fw-win-actions{display:flex;gap:4px;flex:none}
 .fw-dot{width:9px;height:9px;border-radius:50%;background:#34d399;box-shadow:0 0 0 4px rgba(52,211,153,.14);flex:none}
 .fw-dot.dead{background:#64748b;box-shadow:none}
-.fw-title{font:800 12.5px var(--ui);color:#dbe7ff;white-space:nowrap}
+.fw-title{font:800 12.5px var(--ui);color:#dbe7ff;white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis;flex:1;text-align:center;min-width:0}
 .fw-size{font:600 10.5px var(--mono);color:var(--dim);background:#0a1428;border:1px solid var(--line);
   border-radius:999px;padding:2px 8px;direction:ltr}
-.fw-tools{margin-inline-start:auto;display:flex;align-items:center;gap:4px}
-.fw-tools button{
+.fw-tools{display:flex;align-items:center;justify-content:center;gap:4px;flex-wrap:wrap}
+.fw-tools button,.fw-win-actions button{
   width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;
   background:#0f1c36;border:1px solid var(--line2);border-radius:8px;color:#cfe0ff;
   font:700 13px var(--ui);cursor:pointer;line-height:0;padding:0;
 }
-.fw-tools button:hover{background:#17284a}
-.fw-tools button:active{transform:scale(.94)}
+.fw-tools button:hover,.fw-win-actions button:hover{background:#17284a}
+.fw-tools button:active,.fw-win-actions button:active{transform:scale(.94)}
 .fw-tools #fwZoomVal{font:600 10.5px var(--mono);color:var(--dim);min-width:38px;text-align:center;direction:ltr}
 .fw-tools #fwSizeSel{
   height:28px;background:#0f1c36;border:1px solid var(--line2);border-radius:8px;color:#cfe0ff;
   font:600 10.5px var(--ui);padding:0 4px;outline:none;
 }
-.fw-tools .fw-x{background:linear-gradient(135deg,#b91c1c,#ef4444);border-color:#f87171;color:#fff;font-size:12px}
-.fw-tools .fw-x:hover{background:linear-gradient(135deg,#dc2626,#f87171)}
+.fw-tools .fw-x,.fw-win-actions .fw-x{background:linear-gradient(135deg,#b91c1c,#ef4444);border-color:#f87171;color:#fff;font-size:12px}
+.fw-tools .fw-stop,.fw-win-actions .fw-stop{background:linear-gradient(135deg,#b91c1c,#ef4444);border-color:#f87171;color:#fff;font-size:10px}
+.fw-tools .fw-x:hover,.fw-win-actions .fw-x:hover{background:linear-gradient(135deg,#dc2626,#f87171)}
 .fw-body{flex:1;min-height:0;position:relative;overflow:hidden;background:#0a1122}
 .fw-body > .turtle-wrap,.fw-body > #tkWrap,.fw-body > #winWrap{height:100%}
 .fw-resize{
@@ -412,6 +464,17 @@ li.CodeMirror-hint-active{background:#1d2f5c;color:#fff}
 }
 .pip-row input:focus{border-color:var(--acc);box-shadow:0 0 0 3px rgba(45,212,167,.13)}
 .pip-row .btn{font-size:12.5px}
+.pypi-results{display:flex;flex-direction:column;gap:7px;max-height:38vh;overflow:auto;padding:4px 0}
+.pypi-card{display:flex;align-items:center;gap:10px;background:var(--bg2);border:1px solid var(--line);
+  border-radius:10px;padding:8px 10px}
+.pypi-card .pypi-info{flex:1;min-width:0}
+.pypi-name{display:flex;gap:6px;align-items:baseline;min-width:0}
+.pypi-name b{font-family:var(--mono);font-size:12.5px;color:var(--text);direction:ltr;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pypi-name small{font-size:10px;color:var(--dim);direction:ltr;flex:none}
+.pypi-card p{margin:2px 0 0;font-size:10.5px;color:var(--muted);line-height:1.5;
+  overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.pypi-install{font-size:11px;padding:6px 10px;flex:none}
 .pip-note{font-size:11px;color:var(--dim);margin:7px 2px 0}
 #pipLog{
   margin:10px 16px;padding:10px 12px;max-height:120px;overflow:auto;font-family:var(--mono);
@@ -432,7 +495,9 @@ li.CodeMirror-hint-active{background:#1d2f5c;color:#fff}
 }
 .pkg b{color:#bfe3ff;font-weight:600}
 .pkg i{color:var(--dim);font-style:normal;font-size:10px}
-.pkg .x{color:var(--danger);cursor:pointer;font-weight:900;opacity:.55;font-size:13px;line-height:0}
+.pkg .x{color:var(--danger);cursor:pointer;font-weight:900;opacity:.8;font-size:14px;
+  line-height:1;padding:2px 5px;border-radius:6px;display:inline-flex;align-items:center}
+.pkg .x:hover{background:rgba(217,45,69,.14);opacity:1}
 .pkg .x:hover{opacity:1}
 .pkg-more{color:var(--dim);font-size:11px;padding:6px 4px}
 
@@ -460,6 +525,12 @@ li.CodeMirror-hint-active{background:#1d2f5c;color:#fff}
   .fw-tools button{width:26px;height:26px;border-radius:7px}
   .fw-tools #fwSizeSel{max-width:64px}
   .fw-tools #fwZoomVal{min-width:32px}
+  /* رأس المحرر على الهاتف: أزرار التراجع/التحديد فقط بلا ازدحام */
+  .editor-head{gap:6px;padding:6px 8px;min-height:42px}
+  .editor-head .meta{gap:5px;white-space:nowrap}
+  #caretMeta{display:none}
+  .selbtn{padding:7px 8px;font-size:10.5px}
+  .editor-head .tab{padding:5px 10px;font-size:12px;max-width:128px;overflow:hidden;text-overflow:ellipsis}
 }
 @media (max-width:880px){
   .topbar{gap:5px;padding:6px 8px;flex-wrap:nowrap}
@@ -476,15 +547,76 @@ li.CodeMirror-hint-active{background:#1d2f5c;color:#fff}
   .btn{padding:7px 10px;font-size:12px;flex:none}
   .btn.icon{padding:7px 8px}
   .sidebar{
-    position:absolute;inset:0 auto 0 0;z-index:40;transform:translateX(-105%);
-    transition:.22s;background:#0b1325f2;backdrop-filter:blur(16px);border-left:none;border-right:1px solid var(--line);
-    box-shadow:20px 0 60px rgba(0,0,0,.5);
+    position:absolute;inset:0 0 0 auto;z-index:40;transform:translateX(105%);
+    transition:.22s;background:#0b1325f2;backdrop-filter:blur(16px);
+    border-right:none;border-left:1px solid var(--line);
+    box-shadow:-20px 0 60px rgba(0,0,0,.5);
   }
   .sidebar.open{transform:none}
+  .side-close{display:inline-flex}
+  .side-backdrop.show{display:block}
   .dock{height:38vh}
+  .statusline{display:none}
   .btn span.txt{display:none}
   .btn-run span.txt{display:inline}
 }
+
+/* ═══════════ تنبيه المكتبات غير المثبتة ═══════════ */
+.editor-zone{position:relative}
+.missing-libs{display:flex;flex-direction:column;gap:6px;margin:6px 10px 0;
+  flex:none;max-height:132px;overflow:auto}
+.missing-lib{pointer-events:auto;display:flex;align-items:center;gap:8px;
+  background:linear-gradient(180deg,#2a1f0b,#1d160a);border:1px solid rgba(251,191,36,.5);
+  border-radius:11px;padding:8px 10px;box-shadow:0 10px 28px rgba(0,0,0,.45);
+  font-size:11.5px;color:#fde68a;animation:slidein .2s ease}
+.missing-lib .ml-ic{font-size:15px;flex:none}
+.missing-lib .ml-info{flex:1;min-width:0}
+.missing-lib .ml-name{font-family:var(--mono);direction:ltr;text-align:left;
+  font-weight:800;color:#fff;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.missing-lib .ml-pkg{font-size:10px;color:#fbbf24;direction:ltr;text-align:left;margin-top:1px}
+.missing-lib .ml-actions{display:flex;gap:5px;flex:none;align-items:center}
+.missing-lib .ml-install{background:linear-gradient(135deg,#b45309,#f59e0b);border:none;
+  color:#1f1300;font-weight:800;border-radius:8px;padding:6px 11px;font-size:11px;cursor:pointer;
+  font-family:inherit}
+.missing-lib .ml-install:disabled{opacity:.65;cursor:wait}
+.missing-lib .ml-x{background:transparent;border:none;color:#fbbf24;font-size:14px;
+  cursor:pointer;padding:2px 5px;border-radius:6px}
+.missing-lib .ml-x:hover{background:rgba(251,191,36,.15)}
+html[data-theme="light"] .missing-lib{background:linear-gradient(180deg,#fff8e6,#fef3c7);
+  border-color:#f59e0b;color:#92400e}
+html[data-theme="light"] .missing-lib .ml-name{color:#7c2d12}
+html[data-theme="light"] .missing-lib .ml-pkg{color:#b45309}
+
+/* ═══════════ تلميح توقيع الدالة ═══════════ */
+.sig-help{position:fixed;z-index:10050;max-width:min(400px,calc(100vw - 16px));
+  background:var(--panel);border:1px solid var(--line2);border-radius:10px;
+  padding:8px 12px;box-shadow:0 14px 38px rgba(0,0,0,.5);
+  direction:ltr;text-align:left;font-family:var(--mono);font-size:12px;color:var(--text);
+  pointer-events:none}
+.sig-help[hidden]{display:none!important}
+.sig-text{line-height:1.55;white-space:pre-wrap;word-break:break-word;max-height:100px;overflow:hidden}
+.sig-text .sig-fn{color:var(--acc);font-weight:800}
+.sig-text .sig-active{background:rgba(45,212,167,.2);border-bottom:2px solid var(--acc);
+  border-radius:3px;padding:0 1px;color:var(--text)}
+.sig-doc{margin-top:4px;color:var(--muted);font-family:var(--ui);font-size:10.5px;
+  line-height:1.55;direction:rtl;text-align:right;max-height:46px;overflow:hidden;
+  white-space:normal}
+.sig-arrow{position:absolute;top:-6px;width:11px;height:11px;background:var(--panel);
+  border-left:1px solid var(--line2);border-top:1px solid var(--line2);
+  transform:rotate(45deg)}
+.sig-help.above .sig-arrow{top:auto;bottom:-6px;transform:rotate(225deg)}
+
+/* ═══════════ نافذة الحوار ═══════════ */
+.modal{position:fixed;inset:0;z-index:9700;display:flex;align-items:center;justify-content:center;
+  padding:18px;background:rgba(4,8,18,.55);backdrop-filter:blur(4px)}
+.modal[hidden]{display:none!important}
+.modal-card{width:100%;max-width:420px;background:var(--panel);border:1px solid var(--line2);
+  border-radius:16px;padding:18px;display:flex;flex-direction:column;gap:10px;box-shadow:var(--shadow)}
+.modal-card h3{margin:0;font-size:16px}
+.modal-msg{font-size:12px;color:var(--muted);line-height:1.6}
+.modal-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:4px}
+.modal-actions .btn{min-width:90px;justify-content:center}
+.modal-actions .btn.danger{background:linear-gradient(135deg,#b91c1c,#ef4444);border-color:transparent;color:#fff}
 
 /* ═══════════ شاشة الإعدادات ═══════════ */
 .settings-view{position:fixed;inset:0;z-index:9500;display:flex;flex-direction:column;
@@ -559,7 +691,7 @@ html[data-theme="light"] body{
   color:var(--text);
 }
 html[data-theme="light"] .topbar{background:linear-gradient(180deg,rgba(255,255,255,.94),rgba(243,247,252,.88))}
-html[data-theme="light"] .sidebar{background:linear-gradient(180deg,rgba(255,255,255,.8),rgba(238,244,251,.64))}
+html[data-theme="light"] .sidebar{background:linear-gradient(180deg,#ffffff,#f4f8fd)}
 html[data-theme="light"] .file-list li{color:#33445f}
 html[data-theme="light"] .file-list li:hover{background:rgba(37,99,235,.07)}
 html[data-theme="light"] .file-list li.active{color:#0b3b2e;
@@ -609,6 +741,12 @@ html[data-theme="light"] .cm-s-default .cm-number{color:#b45309!important}
 html[data-theme="light"] .cm-s-default .cm-comment{color:#7a8a99!important}
 html[data-theme="light"] .cm-s-default .cm-builtin{color:#0b6bcb!important}
 html[data-theme="light"] .cm-s-default .cm-atom{color:#0e7490!important}
+@media (max-width:340px){
+  /* شاشات صغيرة جدًا: أيقونة تشغيل فقط حتى لا يُقصّ زر الإيقاف */
+  .topbar{gap:4px;padding:6px}
+  .btn-run{padding:7px 9px;min-width:38px;justify-content:center}
+  .btn-run span.txt{display:none!important}
+}
 </style>
 </head>
 <body>
@@ -617,23 +755,18 @@ html[data-theme="light"] .cm-s-default .cm-atom{color:#0e7490!important}
   <!-- ═════ شريط علوي ═════ -->
   <header class="topbar">
     <button class="btn icon menu-btn" id="btnMenu" title="الملفات">☰</button>
+    <button class="btn icon" id="btnTerm" title="إظهار/إخفاء الطرفية"><span style="font:800 12px var(--mono);letter-spacing:-1px">&gt;_</span></button>
     <button class="btn icon" id="btnSettings" title="الإعدادات">⚙️</button>
     <div class="brand">
-      <svg class="logo" viewBox="0 0 64 64" fill="none">
-        <defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stop-color="#2dd4a7"/><stop offset="1" stop-color="#3b82f6"/>
-        </linearGradient></defs>
-        <path d="M32 5 L57 29 L46 57 L18 57 L7 29 Z" stroke="url(#lg)" stroke-width="4.5" stroke-linejoin="round"/>
-        <path d="M32 18 L41 32 L32 46 L23 32 Z" fill="url(#lg)"/>
-      </svg>
-      <div><h1>Pyra</h1><small>استوديو بايثون كامل في المتصفح</small></div>
+      <img class="logo" src="/static/icon_pymo_192.png" alt="PyMo" width="38" height="38">
+      <div><h1>PyMo</h1><small>استوديو بايثون كامل في المتصفح</small></div>
     </div>
     <div class="spacer"></div>
     <span class="chip hide-sm" id="envChip"><span class="dot"></span> <span id="envText">بايثون</span></span>
     <span class="chip hide-sm" id="stateChip"><span class="dot"></span> <span id="stateText">جاهز</span></span>
     <select class="mode hide-sm" id="runMode" title="طريقة تشغيل واجهات turtle/tkinter">
       <option value="auto">تلقائي</option>
-      <option value="light">Pyra Light (داخل الصفحة)</option>
+      <option value="light">PyMo Light (داخل الصفحة)</option>
       <option value="window">نافذة حقيقية (Xvfb)</option>
     </select>
     <button class="btn" id="btnSave" title="حفظ (Ctrl+S)">
@@ -651,11 +784,15 @@ html[data-theme="light"] .cm-s-default .cm-atom{color:#0e7490!important}
   </header>
 
   <div class="main">
+    <div class="side-backdrop" id="sideBackdrop"></div>
     <!-- ═════ الملفات ═════ -->
     <aside class="sidebar" id="sidebar">
       <div class="side-head">
         <span>📁 ملفاتي</span>
-        <button class="mini" id="btnNewFile" title="ملف جديد">+</button>
+        <div style="display:flex;gap:6px;align-items:center">
+          <button class="mini" id="btnNewFile" title="ملف جديد" style="font-size:18px">+</button>
+          <button class="mini side-close" id="btnSideClose" title="إغلاق">✕</button>
+        </div>
       </div>
       <ul class="file-list" id="fileList"></ul>
       <div class="side-foot">
@@ -678,25 +815,34 @@ html[data-theme="light"] .cm-s-default .cm-atom{color:#0e7490!important}
         <div class="tab"><span class="py">py</span><span id="tabName">main.py</span><span class="mod" id="modDot" style="display:none">●</span></div>
         <div class="spacer"></div>
         <div class="meta">
+          <button class="selbtn" id="btnUndo" title="تراجع">↶</button>
+          <button class="selbtn" id="btnRedo" title="إعادة">↷</button>
+          <button class="selbtn" id="btnSelectSheet" title="تحديد ونسخ النص">✂️ تحديد</button>
           <span id="caretMeta">سطر 1، عمود 1</span>
         </div>
       </div>
+      <div class="missing-libs" id="missingLibs"></div>
       <div class="editor-wrap"><textarea id="code" spellcheck="false"></textarea></div>
 
       <div class="dock" id="dock">
         <div class="dock-resize" id="dockResize"></div>
         <div class="dock-tabs">
-          <button class="dtab active" data-pane="terminal">▶ الطرفية</button>
-          <button class="dtab" data-pane="preview">🖼️ المعاينة <span class="badge" id="previewBadge" style="display:none">!</span></button>
-          <button class="dtab" data-pane="packages">📦 الحزم (pip)</button>
-          <div class="spacer"></div>
-          <div class="statusline" id="runStatus"></div>
-          <button class="btn icon" id="btnClearTerm" title="مسح الطرفية" style="padding:5px 8px;font-size:12px">🧹</button>
-          <button class="btn icon" id="btnDockHide" title="إخفاء الطرفية (راحة العين)" style="padding:5px 8px;font-size:12px">▼</button>
+          <div class="dock-tabscroll">
+            <button class="dtab active" data-pane="terminal">▶ الطرفية</button>
+            <button class="dtab" data-pane="preview">🖼️ المعاينة <span class="badge" id="previewBadge" style="display:none">!</span></button>
+            <button class="dtab" data-pane="packages">📦 الحزم</button>
+          </div>
+          <div class="dock-actions">
+            <div class="statusline" id="runStatus"></div>
+            <button class="btn icon" id="btnCopyTerm" title="نسخ المحدد أو كل الطرفية" style="padding:5px 8px;font-size:12px">📋</button>
+            <button class="btn icon" id="btnClearTerm" title="مسح الطرفية" style="padding:5px 8px;font-size:12px">🧹</button>
+            <button class="btn icon" id="btnDockMax" title="تكبير/تصغير الطرفية" style="padding:5px 8px;font-size:12px">⤢</button>
+            <button class="btn icon" id="btnDockHide" title="إخفاء الطرفية" style="padding:5px 8px;font-size:12px">▼</button>
+          </div>
         </div>
         <div class="dock-body">
           <div class="pane active" id="pane-terminal">
-            <pre id="term"><span class="sys">‏⚡ مرحبًا في Pyra — اكتب كودك واضغط «تشغيل» أو Ctrl+Enter.
+            <pre id="term"><span class="sys">‏⚡ مرحبًا في PyMo — اكتب كودك واضغط «تشغيل» أو Ctrl+Enter.
 ‏💡 جرّب: turtle للرسم، tkinter للواجهات، input() للإدخال التفاعلي، وpip لتثبيت أي حزمة.</span></pre>
             <div class="input-row" id="inputRow">
               <span class="pr" id="inputPrompt">input() ›</span>
@@ -714,13 +860,9 @@ html[data-theme="light"] .cm-s-default .cm-atom{color:#0e7490!important}
             </div>
             <div class="turtle-wrap" id="turtleWrap">
               <canvas id="turtleCanvas" width="640" height="480" tabindex="0" title="انقر أو اضغط مفتاحًا للتفاعل مع السلحفاة"></canvas>
-              <button id="floatStop" title="إيقاف التشغيل" style="display:none">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
-                إيقاف
-              </button>
               <div class="turtle-bar">
                 <button class="btn" id="btnTurtleDl">⬇️ تنزيل PNG</button>
-                <span class="chip" style="font-size:10.5px">وضع Pyra Light</span>
+                <span class="chip" style="font-size:10.5px">وضع PyMo Light</span>
               </div>
             </div>
             <div id="tkWrap"></div>
@@ -741,22 +883,48 @@ html[data-theme="light"] .cm-s-default .cm-atom{color:#0e7490!important}
           <div class="pane" id="pane-packages">
             <div class="pip-hero">
               <div class="pip-row">
-                <input id="pipName" placeholder="requests  |  numpy==1.26  |  pillow rich …" spellcheck="false">
+                <input id="pypiQuery" placeholder="ابحث في PyPI: pandas، requests، pygame…" spellcheck="false" autocomplete="off">
+                <button class="btn" id="btnPypiSearch">🔎 بحث</button>
+              </div>
+              <div class="pypi-results" id="pypiResults"></div>
+              <div class="pip-row" style="margin-top:8px">
+                <input id="pipName" placeholder="تثبيت مباشر: requests أو numpy==1.26" spellcheck="false" autocomplete="off">
                 <button class="btn btn-run" id="btnPipInstall">📦 تثبيت</button>
               </div>
-              <div class="pip-note">تثبيت حقيقي عبر pip في بيئة الخادم — الحزم تظهر فورًا لباقي الأكواد.</div>
+              <div class="pip-note">ابحث في فهرس PyPI كامل أو اكتب اسم الحزمة مباشرة. بعد التثبيت تُضاف أوامرها إلى الإكمال تلقائيًا.</div>
             </div>
             <pre id="pipLog"></pre>
             <div class="pkg-head">
               <span>المثبتة (<span id="pkgCount">0</span>)</span>
-              <input id="pkgSearch" placeholder="بحث…" spellcheck="false">
+              <input id="pkgSearch" placeholder="تصفية المثبتة…" spellcheck="false">
             </div>
             <div class="pkg-list" id="pkgList"></div>
           </div>
         </div>
       </div>
-      <button id="btnDockShow" title="إظهار الطرفية" style="display:none">▲ الطرفية</button>
     </section>
+  </div>
+</div>
+
+<!-- تلميح توقيع الدالة (Signature Help) -->
+<div id="sigHelp" class="sig-help" hidden>
+  <span class="sig-arrow"></span>
+  <div class="sig-body">
+    <div class="sig-text" id="sigText"></div>
+    <div class="sig-doc" id="sigDoc"></div>
+  </div>
+</div>
+
+<!-- نافذة حوار موحّدة (ملف جديد / تأكيد الحذف) -->
+<div class="modal" id="modal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true">
+    <h3 id="modalTitle">—</h3>
+    <div class="modal-msg" id="modalMsg"></div>
+    <input id="modalInput" class="set-input" autocomplete="off" spellcheck="false">
+    <div class="modal-actions">
+      <button class="btn" id="modalCancel">إلغاء</button>
+      <button class="btn btn-run" id="modalOk">حفظ</button>
+    </div>
   </div>
 </div>
 
@@ -768,7 +936,7 @@ html[data-theme="light"] .cm-s-default .cm-atom{color:#0e7490!important}
     <button class="btn icon" id="setBack" title="رجوع">←</button>
     <div class="set-title">
       <h2>⚙️ الإعدادات</h2>
-      <small>تخصيص Pyra كما يناسبك</small>
+      <small>تخصيص PyMo كما يناسبك</small>
     </div>
     <div class="spacer"></div>
     <button class="btn icon" id="setDone" title="إغلاق">✕</button>
@@ -865,9 +1033,15 @@ html[data-theme="light"] .cm-s-default .cm-atom{color:#0e7490!important}
 <!-- ═══ نافذة المعاينة العائمة: turtle / tkinter / نافذة حقيقية ═══ -->
 <div class="floatwin" id="floatWin" hidden>
   <div class="fw-head" id="fwHead">
-    <span class="fw-dot" id="fwDot"></span>
-    <span class="fw-title" id="fwTitle">نافذة المعاينة</span>
-    <span class="fw-size" id="fwSize">—</span>
+    <div class="fw-titlerow">
+      <span class="fw-dot" id="fwDot"></span>
+      <span class="fw-title" id="fwTitle">نافذة المعاينة</span>
+      <span class="fw-size" id="fwSize">—</span>
+      <div class="fw-win-actions">
+        <button id="fwStop" class="fw-stop" title="إيقاف التشغيل" style="display:none">■</button>
+        <button id="fwClose" class="fw-x" title="إغلاق النافذة وإيقاف التشغيل">✕</button>
+      </div>
+    </div>
     <div class="fw-tools">
       <button id="fwZoomOut" title="تصغير العرض">−</button>
       <span id="fwZoomVal">100%</span>
@@ -882,7 +1056,6 @@ html[data-theme="light"] .cm-s-default .cm-atom{color:#0e7490!important}
       </select>
       <button id="fwMin" title="تصغير النافذة">–</button>
       <button id="fwMax" title="تكبير النافذة">▢</button>
-      <button id="fwClose" class="fw-x" title="إغلاق النافذة وإيقاف التشغيل">✕</button>
     </div>
   </div>
   <div class="fw-body" id="fwBody"></div>
@@ -897,7 +1070,7 @@ html[data-theme="light"] .cm-s-default .cm-atom{color:#0e7490!important}
 <script src="/static/vendor/comment.min.js"></script>
 <script src="/static/vendor/show-hint.min.js"></script>
 <script>
-/* ═════════════════════════ Pyra IDE ═════════════════════════ */
+/* ═════════════════════════ PyMo IDE ═════════════════════════ */
 const $  = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 
@@ -951,6 +1124,8 @@ function applySettings(){
     editor.setOption("indentUnit", Number(S.indent) || 4);
     editor.setOption("tabSize", Number(S.indent) || 4);
     editor.refresh();
+    clearTimeout(window._fontRefreshTimer);
+    window._fontRefreshTimer = setTimeout(() => { try{ editor.refresh(); }catch(e){} }, 90);
   }catch(e){}
   if(!S.hints){ try{ editor.closeHint(); }catch(e){} }
 }
@@ -987,7 +1162,11 @@ function showPane(name){
   $$(".dtab").forEach(b => b.classList.toggle("active", b.dataset.pane === name));
   $$(".pane").forEach(p => p.classList.toggle("active", p.id === "pane-" + name));
   if(name === "preview") $("#previewBadge").style.display = "none";
-  if(name === "packages" && !pkgLoaded) loadPackages();
+  if(name === "packages"){
+    // مساحة أوسع للبحث والتثبيت
+    try{ $("#dock").classList.add("tall"); }catch(e){}
+    if(!pkgLoaded) loadPackages();
+  }
   if(name === "preview" && lastPreview.turtle && !lastPreview.tk) {} // لا شيء
 }
 $$(".dtab").forEach(b => b.addEventListener("click", () => showPane(b.dataset.pane)));
@@ -996,6 +1175,7 @@ $$(".dtab").forEach(b => b.addEventListener("click", () => showPane(b.dataset.pa
    turtle / tkinter / النافذة الحقيقية تُعرض في نافذة مستقلة فوق الصفحة،
    قابلة للسحب والتحجيم والتكبير والتصغير، وتُغلق بـ✕ (يوقف التشغيل). */
 let fwOpen = false, fwZoom = 1, fwForce = null, fwDismissed = false;
+let fwUserSized = false, fwLastSize = null;
 const FW_WRAPS = ["#turtleWrap", "#tkWrap", "#winWrap"];
 
 function openFloatWin(kind){
@@ -1004,6 +1184,7 @@ function openFloatWin(kind){
   if(!fwOpen){
     FW_WRAPS.forEach(s => { const el = $(s); if(el) $("#fwBody").appendChild(el); });
     fwOpen = true;
+    fwUserSized = false; fwLastSize = null;
     const w = Math.min(760, innerWidth - 16);
     const h = Math.min(580, Math.round(innerHeight * 0.72));
     fw.style.left = Math.max(8, Math.round((innerWidth - w) / 2)) + "px";
@@ -1030,16 +1211,45 @@ function closeFloatWin(dismissed){
   FW_WRAPS.forEach(s => { const el = $(s); if(el) el.classList.remove("show"); });
   const pe = $("#previewEmpty"); if(pe) pe.style.display = "";
   hideFloatingStop();
-  fwZoom = 1; fwForce = null;
+  fwZoom = 1; fwForce = null; fwUserSized = false; fwLastSize = null;
   const z = $("#fwZoomVal"); if(z) z.textContent = "100%";
   const ss = $("#fwSizeSel"); if(ss) ss.value = "fit";
   if(dismissed) fwDismissed = true;
 }
 
+function _applyContentZoom(){
+  try{ $("#tkWrap").style.zoom = fwZoom; }catch(e){}
+  try{ $("#winImg").style.zoom = fwZoom; }catch(e){}
+}
 function fwApplyZoom(z){
   fwZoom = Math.max(0.2, Math.min(4, Math.round(z * 100) / 100));
   $("#fwZoomVal").textContent = Math.round(fwZoom * 100) + "%";
-  renderTurtle(lastPreview.turtle);
+  if(lastPreview.turtle && $("#turtleWrap").classList.contains("show")){
+    renderTurtle(lastPreview.turtle);
+  }
+  _applyContentZoom();
+}
+
+/* ملاءمة حجم النافذة العائمة لمحتوى الرسم (وضع واجهة 600×1000 مثلًا) */
+function _fitFloatToContent(W, H){
+  const fw = $("#floatWin");
+  if(!fw || !fwOpen || fwUserSized) return;
+  if(fwLastSize && fwLastSize.w === W && fwLastSize.h === H) return;
+  fwLastSize = { w: W, h: H };
+  const chromeH = 132;
+  const maxW = Math.min(window.innerWidth - 16, 900);
+  const maxH = Math.min(window.innerHeight * 0.74, 900);
+  const availW = Math.max(240, maxW - 28);
+  const availH = Math.max(220, maxH - chromeH);
+  const k = Math.min(availW / W, availH / H, 2);
+  let w = Math.max(300, Math.min(maxW, Math.round(W * k) + 28));
+  let h = Math.max(280, Math.min(maxH, Math.round(H * k) + chromeH));
+  fw.style.width = w + "px";
+  fw.style.height = h + "px";
+  if(!fw.classList.contains("max")){
+    fw.style.left = Math.max(8, Math.round((window.innerWidth - w) / 2)) + "px";
+    fw.style.top = Math.max(8, Math.round((window.innerHeight - h) / 2)) + "px";
+  }
 }
 
 $("#fwZoomIn").addEventListener("click", () => fwApplyZoom(fwZoom + 0.15));
@@ -1073,6 +1283,7 @@ $("#fwClose").addEventListener("click", () => {
   head.addEventListener("pointerdown", e => {
     if(e.target.closest("button,select")) return;
     if(fw.classList.contains("max")) return;
+    fwUserSized = true;
     drag = { x: e.clientX, y: e.clientY, left: fw.offsetLeft, top: fw.offsetTop };
     head.setPointerCapture && head.setPointerCapture(e.pointerId);
     e.preventDefault();
@@ -1093,6 +1304,7 @@ $("#fwClose").addEventListener("click", () => {
   if(!fw || !h) return;
   let rs = null;
   h.addEventListener("pointerdown", e => {
+    fwUserSized = true;
     rs = { x: e.clientX, y: e.clientY, w: fw.offsetWidth, hh: fw.offsetHeight,
            left: fw.offsetLeft };
     h.setPointerCapture && h.setPointerCapture(e.pointerId);
@@ -1272,6 +1484,436 @@ const editor = CodeMirror.fromTextArea($("#code"), {
     "Ctrl-Space": cm => cm.showHint({hint: pyHints, completeSingle: false, container: document.body}),
   },
 });
+/* ═══════ تحديد النص على الهاتف: نسخ/قص/لصق/تحديد الكل ═══════ */
+const _selMenu = document.createElement("div");
+_selMenu.className = "sel-menu";
+_selMenu.hidden = true;
+_selMenu.innerHTML = `<button data-act="copy">نسخ</button>
+  <button data-act="cut">قص</button>
+  <button data-act="paste">لصق</button>
+  <button data-act="all">تحديد الكل</button>
+  <button data-act="close" class="sel-x" title="إغلاق">✕</button>`;
+document.body.appendChild(_selMenu);
+
+const _selIsTouch = () => (matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0);
+function _selMsg(ok, msg){
+  try{ toast(ok ? "ok" : "warn", ok ? "تم" : "ملاحظة", msg || "", 2000); }catch(e){}
+}
+/* نسخ مضمون: Clipboard API أولًا، ثم textarea/execCommand (أندرويد WebView) */
+function _legacyCopy(txt){
+  try{
+    const ta = document.createElement("textarea");
+    ta.value = txt; ta.setAttribute("readonly", "");
+    ta.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0";
+    document.body.appendChild(ta);
+    ta.select(); ta.setSelectionRange(0, ta.value.length);
+    const ok = document.execCommand("copy");
+    ta.remove(); return ok;
+  }catch(e){ return false; }
+}
+function _copyToClipboard(txt){
+  if(!txt) return Promise.resolve(false);
+  try{
+    if(navigator.clipboard && window.isSecureContext){
+      return navigator.clipboard.writeText(txt).then(() => true).catch(() => _legacyCopy(txt));
+    }
+  }catch(e){}
+  return Promise.resolve(_legacyCopy(txt));
+}
+let _selMenuMode = "editor", _selReadEl = null;
+function _selMenuPrepare(mode, el){
+  _selMenuMode = mode || "editor";
+  _selReadEl = el || null;
+  const readOnly = _selMenuMode !== "editor";
+  const cut = _selMenu.querySelector('[data-act="cut"]');
+  const paste = _selMenu.querySelector('[data-act="paste"]');
+  if(cut) cut.hidden = readOnly;
+  if(paste) paste.hidden = readOnly;
+}
+function _selMenuShow(x, y, mode, el){
+  _selMenuPrepare(mode || "editor", el);
+  _selMenu.hidden = false;
+  _selMenu.style.left = "0px"; _selMenu.style.top = "0px";
+  const r = _selMenu.getBoundingClientRect();
+  let left = Math.min(Math.max(6, x - r.width / 2), Math.max(6, innerWidth - r.width - 6));
+  let top = y - r.height - 14;
+  // لا تغطِّ رأس المحرر/شريط الأدوات: انتقل تحت التحديد بدل الأعلى
+  let headBottom = 0;
+  try{ headBottom = (document.querySelector(".editor-head").getBoundingClientRect().bottom || 0) + 6; }catch(e){}
+  if(top < 6 || top < headBottom) top = Math.min(innerHeight - r.height - 6, Math.max(headBottom, y + 24));
+  _selMenu.style.left = Math.round(left) + "px";
+  _selMenu.style.top = Math.round(top) + "px";
+}
+function _selHideMenu(){ _selMenu.hidden = true; }
+
+/* لوحة نص كاملة بتحديد أندرويد الأصلي (لمن يريد سحب المقابض بدقة) */
+function openTextSheet(opts){
+  const o = opts || {};
+  const box = document.createElement("div");
+  box.className = "sel-sheet";
+  box.innerHTML = `<div class="sel-sheet-card">
+    <h3></h3>
+    <div class="hint"></div>
+    <textarea spellcheck="false" dir="ltr" autocapitalize="off" autocomplete="off"></textarea>
+    <div class="sel-sheet-actions">
+      <button class="btn" data-a="copy">📋 نسخ المحدد</button>
+      <button class="btn" data-a="close">إغلاق</button>
+      ${o.apply ? '<button class="btn btn-run" data-a="apply">تطبيق</button>' : ''}
+    </div>
+  </div>`;
+  box.querySelector("h3").textContent = o.title || "تحديد النص";
+  box.querySelector(".hint").textContent = o.hint ||
+    "اضغط مطولًا على النص لتحديد جزء أو الكل، ثم استخدم «نسخ» أو قائمة أندرويد. يمكنك السحب من المقابض.";
+  const ta = box.querySelector("textarea");
+  ta.value = o.value || "";
+  document.body.appendChild(box);
+  try{
+    ta.focus();
+    if(o.selectAll){ ta.select(); }
+    else {
+      const p = Math.max(0, Math.min(ta.value.length, o.caret || 0));
+      ta.setSelectionRange(p, p);
+    }
+  }catch(e){}
+  const close = () => box.remove();
+  box.addEventListener("pointerdown", e => { if(e.target === box) close(); });
+  box.querySelectorAll("[data-a]").forEach(b => {
+    b.addEventListener("click", async () => {
+      const a = b.dataset.a;
+      if(a === "close"){ close(); return; }
+      if(a === "copy"){
+        const sel = ta.value.slice(ta.selectionStart, ta.selectionEnd) || ta.value;
+        const ok = await _copyToClipboard(sel);
+        _selMsg(ok, ok ? ("تم نسخ " + sel.length + " حرفًا") : "حدد النص ثم استخدم قائمة أندرويد للنسخ");
+      }
+      if(a === "apply" && o.apply){ o.apply(ta.value); close(); }
+    });
+  });
+  return box;
+}
+
+/* لصق احتياطي: لوحة نص يمكن اللصق فيها بأندرويد ثم إدراجها في المحرر */
+function openPasteSheet(){
+  return openTextSheet({
+    title: "لصق نص في المحرر",
+    hint: "اضغط مطولًا داخل المربع ثم «لصق»، وبعد ظهور النص اضغط «إدراج في المحرر».",
+    value: "",
+    apply: v => { if(v){ editor.replaceSelection(v); editor.focus(); _selMsg(true, "تم اللصق"); } }
+  });
+}
+
+async function _selAction(act){
+  const readMode = _selMenuMode !== "editor";
+  let txt = readMode
+    ? (window.getSelection ? String(window.getSelection()) : "")
+    : (editor.getSelection() || "");
+  if(act === "close"){ _selHideMenu(); return; }
+  if(act === "all"){
+    if(readMode && _selReadEl){
+      try{
+        const r = document.createRange();
+        r.selectNodeContents(_selReadEl);
+        const s = window.getSelection();
+        s.removeAllRanges(); s.addRange(r);
+      }catch(e){}
+      _selHideMenu();
+      return;
+    }
+    editor.execCommand("selectAll");
+    try{ editor.focus(); }catch(e){}
+    const head = editor.getCursor("head");
+    try{ const c = editor.charCoords(head, "window"); _selMenuShow(c.left, c.top); }catch(e){ _selHideMenu(); }
+    return;
+  }
+  if(act === "copy"){
+    if(readMode && !txt && _selReadEl) txt = _selReadEl.innerText || "";
+    const ok = await _copyToClipboard(txt);
+    _selHideMenu();
+    if(ok){ _selMsg(true, "تم نسخ " + txt.length + " حرفًا"); }
+    else if(txt){ openTextSheet({ title: "نسخ النص المحدد", value: txt, selectAll: true }); }
+    else { _selMsg(false, "لا يوجد نص محدد"); }
+    return;
+  }
+  if(act === "cut"){
+    if(readMode){ _selHideMenu(); _selMsg(false, "النص هنا للقراءة فقط — استخدم نسخ"); return; }
+    const ok = await _copyToClipboard(txt);
+    _selHideMenu();
+    if(ok && txt){
+      editor.replaceSelection("");
+      try{ editor.focus(); }catch(e){}
+      _selMsg(true, "تم قص " + txt.length + " حرفًا");
+    } else if(txt){
+      openTextSheet({ title: "قص النص", value: txt, selectAll: true });
+    } else { _selMsg(false, "لا يوجد نص محدد"); }
+    return;
+  }
+  if(act === "paste"){
+    if(readMode){ _selHideMenu(); return; }
+    let t = "";
+    try{
+      if(navigator.clipboard && window.isSecureContext) t = await navigator.clipboard.readText();
+    }catch(e){}
+    if(t){
+      editor.replaceSelection(t);
+      try{ editor.focus(); }catch(e){}
+      _selMsg(true, "تم اللصق");
+    } else {
+      openPasteSheet();
+    }
+    _selHideMenu();
+    return;
+  }
+}
+_selMenu.addEventListener("pointerdown", e => {
+  const b = e.target.closest("button[data-act]");
+  if(!b) return;
+  e.preventDefault(); e.stopPropagation();
+  _selAction(b.dataset.act);
+});
+/* لمس أي مكان خارج القائمة يغلقها (حتى لا تغطي أزرار المحرر) */
+document.addEventListener("pointerdown", e => {
+  if(_selMenu.hidden) return;
+  if(e.target.closest(".sel-menu")) return;
+  _selHideMenu();
+}, true);
+
+/* الضغط المطوّل داخل المحرر: يحدد الكلمة ويفتح قائمة النسخ؛ السحب يوسّع التحديد */
+(function initEditorTextSelection(){
+  const wrap = editor.getWrapperElement();
+  let timer = null, active = false, moved = false, start = null, anchor = null, dragging = false;
+  let suppressClickUntil = 0, lastWord = null;
+  const cancel = () => { if(timer){ clearTimeout(timer); timer = null; } };
+  function posAt(t){
+    const r = wrap.getBoundingClientRect();
+    const x = Math.min(Math.max(t.clientX, r.left + 2), r.right - 2);
+    const y = Math.min(Math.max(t.clientY, r.top + 2), r.bottom - 2);
+    return editor.coordsChar({ left:x, top:y }, "window");
+  }
+  function fire(t){
+    if(moved || !start) return;
+    active = true; dragging = true;
+    try{ if(editor.state && editor.state.completionActive) editor.closeHint(); }catch(e){}
+    const pos = posAt(t);
+    try{
+      const w = editor.findWordAt(pos);
+      anchor = w.anchor;
+      lastWord = { anchor:w.anchor, head:w.head };
+      // امنع نقرة اللمس المتولّدة من إلغاء التحديد فور رفعه
+      suppressClickUntil = Date.now() + 600;
+      editor.setSelection(anchor, w.head);
+      editor.focus();
+    }catch(e){}
+    _selMenuShow(t.clientX, t.clientY);
+  }
+  wrap.addEventListener("touchstart", e => {
+    if(e.touches.length !== 1) return;
+    const t = e.touches[0];
+    start = { x:t.clientX, y:t.clientY };
+    moved = false; active = false; dragging = false; anchor = null; lastWord = null;
+    cancel();
+    timer = setTimeout(() => fire(t), 450);
+    _selHideMenu();
+  }, { passive:true });
+  wrap.addEventListener("touchmove", e => {
+    if(!e.touches.length) return;
+    const t = e.touches[0];
+    if(!active){
+      if(start){
+        const dx = t.clientX - start.x, dy = t.clientY - start.y;
+        if(Math.hypot(dx, dy) > 10){ moved = true; cancel(); }
+      }
+      return;
+    }
+    if(e.cancelable) e.preventDefault();
+    dragging = true;
+    try{ editor.setSelection(anchor, posAt(t)); }catch(err){}
+    _selHideMenu();
+  }, { passive:false });
+  wrap.addEventListener("touchend", e => {
+    cancel();
+    if(active){
+      if(e.cancelable) e.preventDefault();
+      active = false; dragging = false;
+      try{
+        const c = editor.charCoords(editor.getCursor("head"), "window");
+        _selMenuShow(c.left, c.top);
+      }catch(err){}
+      // بعض إصدارات أندرويد ترسل click بعد touchend فيُفقد التحديد — أعده
+      setTimeout(() => {
+        if(Date.now() < suppressClickUntil && lastWord && !editor.getSelection()){
+          try{ editor.setSelection(lastWord.anchor, lastWord.head); }catch(err){}
+        }
+      }, 70);
+    }
+    start = null;
+  }, { passive:false });
+  wrap.addEventListener("touchcancel", () => { cancel(); active = false; dragging = false; start = null; }, { passive:true });
+  wrap.addEventListener("contextmenu", e => {
+    if(_selIsTouch()){
+      e.preventDefault();
+      const pos = editor.coordsChar({ left:e.clientX, top:e.clientY }, "window");
+      const w = editor.findWordAt(pos);
+      lastWord = { anchor:w.anchor, head:w.head };
+      suppressClickUntil = Date.now() + 600;
+      editor.setSelection(w.anchor, w.head);
+      editor.focus();
+      _selMenuShow(e.clientX, e.clientY);
+    }
+  });
+  // منع mousedown/click المتولّدة من الضغط المطوّل من مسح التحديد
+  ["mousedown","mouseup","click"].forEach(ev => {
+    wrap.addEventListener(ev, e => {
+      if(Date.now() < suppressClickUntil){
+        e.preventDefault(); e.stopPropagation();
+      }
+    }, true);
+  });
+  editor.on("scroll", () => { if(!dragging) _selHideMenu(); });
+  editor.on("change", () => { _selHideMenu(); });
+})();
+
+/* الضغط المطوّل على نص للقراءة فقط (الطرفية/معاينة tkinter): يحدد كلمة/جزءًا */
+function bindReadSelection(el){
+  if(!el) return;
+  let timer = null, active = false, moved = false, start = null, anchorRange = null, last = null;
+  const cancel = () => { if(timer){ clearTimeout(timer); timer = null; } };
+  function caretAt(x, y){
+    if(document.caretRangeFromPoint) return document.caretRangeFromPoint(x, y);
+    if(document.caretPositionFromPoint){
+      const p = document.caretPositionFromPoint(x, y);
+      if(p){ const r = document.createRange(); r.setStart(p.offsetNode, p.offset); r.collapse(true); return r; }
+    }
+    return null;
+  }
+  function wordAt(x, y){
+    const c = caretAt(x, y);
+    if(!c) return null;
+    const node = c.startContainer, off = c.startOffset;
+    if(node && node.nodeType === 3){
+      const data = node.data;
+      const isW = ch => !!ch && /[\p{L}\p{N}_]/u.test(ch);
+      let s = off, e = off;
+      while(s > 0 && isW(data[s - 1])) s--;
+      while(e < data.length && isW(data[e])) e++;
+      if(s === e){ if(e < data.length) e++; else if(s > 0) s--; }
+      const r = document.createRange();
+      r.setStart(node, s); r.setEnd(node, e);
+      return r;
+    }
+    return c;
+  }
+  function applyRange(r){
+    try{
+      const s = window.getSelection();
+      s.removeAllRanges(); s.addRange(r);
+    }catch(e){}
+  }
+  function showAt(x, y){ _selMenuShow(x, y, "read", el); }
+  el.addEventListener("touchstart", e => {
+    if(e.touches.length !== 1) return;
+    if(e.target.closest && e.target.closest("input,textarea,select")) return;
+    const t = e.touches[0];
+    start = { x:t.clientX, y:t.clientY }; last = start;
+    moved = false; active = false; anchorRange = null;
+    cancel();
+    timer = setTimeout(() => {
+      if(moved) return;
+      const r = wordAt(t.clientX, t.clientY);
+      if(!r) return;
+      active = true; anchorRange = r;
+      applyRange(r);
+      showAt(t.clientX, t.clientY);
+    }, 450);
+  }, { passive:true });
+  el.addEventListener("touchmove", e => {
+    if(!e.touches.length) return;
+    const t = e.touches[0];
+    if(!active){
+      if(start){
+        if(Math.hypot(t.clientX - start.x, t.clientY - start.y) > 10){ moved = true; cancel(); }
+      }
+      return;
+    }
+    if(e.cancelable) e.preventDefault();
+    const c = caretAt(t.clientX, t.clientY);
+    if(c && anchorRange){
+      applyRange(anchorRange);
+      try{ window.getSelection().extend(c.startContainer, c.startOffset); }catch(err){}
+    }
+    _selHideMenu();
+    last = { x:t.clientX, y:t.clientY };
+  }, { passive:false });
+  el.addEventListener("touchend", e => {
+    cancel();
+    if(active){
+      if(e.cancelable) e.preventDefault();
+      active = false;
+      const t = last || start;
+      if(t) showAt(t.x, t.y);
+    }
+    start = null;
+  }, { passive:false });
+  el.addEventListener("touchcancel", () => { cancel(); active = false; start = null; }, { passive:true });
+  el.addEventListener("contextmenu", e => {
+    if(!_selIsTouch()) return;
+    if(e.target.closest && e.target.closest("input,textarea,select")) return;
+    e.preventDefault();
+    const r = wordAt(e.clientX, e.clientY);
+    if(r){ applyRange(r); showAt(e.clientX, e.clientY); }
+  });
+}
+bindReadSelection(document.getElementById("term"));
+bindReadSelection(document.getElementById("tkWrap"));
+
+/* تراجع/إعادة للهاتف (لا يوجد Ctrl+Z على لوحة المفاتيح) */
+$("#btnUndo").addEventListener("click", () => { try{ editor.undo(); editor.focus(); }catch(e){} });
+$("#btnRedo").addEventListener("click", () => { try{ editor.redo(); editor.focus(); }catch(e){} });
+
+/* زر «تحديد» في رأس المحرر: لوحة نص أندرويد أصلية مع تطبيق التعديلات */
+$("#btnSelectSheet").addEventListener("click", () => {
+  let caret = 0;
+  try{ caret = editor.indexFromPos(editor.getCursor()); }catch(e){}
+  openTextSheet({
+    title: "تحديد ونسخ الكود",
+    hint: "هذه لوحة نص أصلية: اضغط مطولًا لتحديد أي جزء، واسحب المقابض، ثم نسخ/قص من قائمة أندرويد. «نسخ المحدد» ينسخ ما تحددته. عند الانتهاء اضغط «تطبيق» لتحديث المحرر.",
+    value: editor.getValue(),
+    caret,
+    apply: v => {
+      if(v !== editor.getValue()){
+        editor.setValue(v);
+        dirty = true;
+        $("#modDot").style.display = "";
+        runLint && runLint();
+      }
+      editor.focus();
+    }
+  });
+});
+
+/* نسخ الطرفية أو المحدد منها */
+$("#btnCopyTerm").addEventListener("click", async () => {
+  const sel = (window.getSelection ? String(window.getSelection()) : "").trim();
+  const txt = sel || (($("#term") && $("#term").innerText) || "");
+  const ok = await _copyToClipboard(txt);
+  _selMsg(ok, ok ? "تم نسخ " + txt.length + " حرفًا" : "حدد النص يدويًا ثم اضغط نسخ");
+});
+
+/* لوحة المفاتيح على الهاتف: أبقِ المؤشر ظاهرًا ولا تفقد التمرير */
+if(window.visualViewport){
+  window.visualViewport.addEventListener("resize", () => {
+    setTimeout(() => {
+      try{
+        if(editor.hasFocus && editor.hasFocus()) editor.scrollIntoView(editor.getCursor(), 40);
+        editor.refresh();
+      }catch(e){}
+    }, 90);
+  });
+}
+editor.on("focus", () => {
+  if(!_selIsTouch()) return;
+  setTimeout(() => { try{ editor.scrollIntoView(editor.getCursor(), 40); }catch(e){} }, 280);
+});
+
 /* ═════ تلوين الأخطاء النحوية أثناء الكتابة ═════ */
 let _lintMarks = [], _lintTimer = null, _lastLintKey = "";
 function clearLint(){
@@ -1372,25 +2014,6 @@ const PY_WORDS = [
   "re","collections","itertools","functools","threading","subprocess","shutil","pathlib",
   "statistics","string","textwrap","unicodedata","webbrowser","socket","urllib","hashlib",
   "base64","csv","sqlite3","logging","copy","pickle","typing","dataclasses","abc","io",
-  // turtle — القائمة الكاملة
-  "Turtle","Screen","forward","fd","backward","bk","back","left","lt","right","rt","goto","setpos",
-  "setposition","setx","sety","setheading","seth","home","circle","dot","write","speed","shape",
-  "stamp","clearstamp","clearstamps","undo","shapesize","turtlesize","hideturtle","showturtle","ht","st",
-  "isvisible","penup","pu","up","pendown","pd","down","isdown","pencolor","color","fillcolor",
-  "pensize","width","begin_fill","end_fill","begin_poly","end_poly","getshape","register_shape",
-  "addshape","position","pos","towards","xcor","ycor","heading","distance","degrees","radians",
-  "textinput","numinput","onscreenclick","onscreenkey","onkey","onkeypress","onrelease","ondrag",
-  "listen","mainloop","done","exitonclick","bye","setup","title","bgcolor","colormode","screensize",
-  "tracer","update","delay","window_width","window_height","mode","reset","clear","clearscreen","resetscreen",
-  // tkinter — كامل
-  "Tk","Toplevel","Label","Button","Entry","Text","Canvas","Frame","LabelFrame","Checkbutton",
-  "Radiobutton","Scale","Listbox","Scrollbar","Menu","PhotoImage","Message","Spinbox","PanedWindow",
-  "pack","grid","place","geometry","title","mainloop","destroy","config","configure","insert",
-  "delete","get","bind","after","update","quit","protocol","resizable","minsize","iconify",
-  "deiconify","withdraw","StringVar","IntVar","DoubleVar","BooleanVar","messagebox","filedialog",
-  "ttk","showerror","showinfo","showwarning","askyesno","askokcancel","askstring","END",
-  // pip
-  "install","uninstall","freeze","upgrade",
 ];
 // خصائص شائعة بعد النقطة
 const PY_ATTRS = {
@@ -1419,9 +2042,46 @@ const MOD_CACHE = {};       // "module" أو "module:Attr" -> [أعضاء]
 const MOD_PENDING = {};
 const MOD_ERRORS = {};
 const MOD_ALIASES = {};     // alias (pd) -> {module:"pandas", attr:null}
+const SELF_MEMBERS = new Set();   // خصائص/دوال self.* المعرّفة في الكود
+const USER_CLASSES = {};          // اسم الصنف → أعضاؤه المعرّفة في الملف
+let USER_INSTANCES = {};          // متغير = صنف(...) → اسم الصنف
+let USER_CLASS_RANGES = [];       // نطاقات أسطر كل صنف لمعرفة self داخل أي صنف
+function _enclosingClass(lineNo){
+  let best = null;
+  for(const r of USER_CLASS_RANGES){
+    if(lineNo >= r.start && lineNo < r.end){
+      if(!best || r.start >= best.start) best = r;
+    }
+  }
+  return best;
+}
+const IMPORT_MODULES = new Set(); // الوحدات المستوردة في كود المستخدم
+const MISSING_BANNERS = {};       // module -> عنصر التنبيه
+const DISMISSED_MISSING = new Set();
+let WORKSPACE_FILES = [];
+let _importCheckTimer = null;
+const IMPORT_TO_PYPI = {
+  PIL: "pillow", cv2: "opencv-python", sklearn: "scikit-learn", bs4: "beautifulsoup4",
+  yaml: "pyyaml", dateutil: "python-dateutil", fitz: "pymupdf", telegram: "python-telegram-bot",
+  discord: "discord.py", googleapiclient: "google-api-python-client", zmq: "pyzmq",
+  skimage: "scikit-image", docx: "python-docx", pptx: "python-pptx", multipart: "python-multipart",
+  kafka: "kafka-python", psycopg2: "psycopg2-binary", socketio: "python-socketio",
+  yt_dlp: "yt-dlp", imageio_ffmpeg: "imageio-ffmpeg", pandas_datareader: "pandas-datareader",
+  Crypto: "pycryptodome", jwt: "pyjwt", OpenSSL: "pyopenssl", serial: "pyserial",
+  usb: "pyusb", gi: "pygobject", wx: "wxPython", win32api: "pywin32"
+};
 let STAR_MODULES = [];      // من from X import *
+const STAR_WORDS = {};      // module -> أعضاء star
 let MODULE_NAMES = [];      // أسماء الوحدات لإكمال import
-const PY_WORD_SET = new Set(PY_WORDS);
+const DUNDERS = ["__init__","__str__","__repr__","__len__","__getitem__","__setitem__","__delitem__",
+  "__iter__","__next__","__enter__","__exit__","__call__","__eq__","__ne__","__lt__","__le__","__gt__",
+  "__ge__","__hash__","__bool__","__add__","__sub__","__mul__","__truediv__","__floordiv__","__mod__",
+  "__pow__","__neg__","__pos__","__abs__","__invert__","__and__","__or__","__xor__","__lshift__",
+  "__rshift__","__contains__","__getattr__","__setattr__","__delattr__","__get__","__set__","__delete__",
+  "__new__","__del__","__dir__","__format__","__sizeof__","__reduce__","__copy__","__deepcopy__",
+  "__getstate__","__setstate__","__slots__","__dict__","__class__","__module__","__doc__","self","cls"];
+const BASE_WORD_SET = new Set(PY_WORDS.concat(DUNDERS));
+let PY_WORD_SET = new Set(BASE_WORD_SET);
 
 const COMPLETE_BASE = ["builtins","turtle","tkinter","math","random","time","datetime","os",
   "sys","json","re","collections","itertools","functools","string","typing","statistics",
@@ -1443,10 +2103,6 @@ function fetchMembers(module, attr, onReady){
       return;
     }
     MOD_CACHE[key] = d.members || [];
-    if(d.missing && !MOD_ERRORS[module]){
-      MOD_ERRORS[module] = true;
-      toast("warn", "مكتبة غير مثبتة", module + " — ثبّتها من تبويب 📦 الحزم ثم ستظهر أوامرها تلقائيًا", 4600);
-    }
   }).catch(() => { MOD_CACHE[key] = []; })
     .finally(() => {
       delete MOD_PENDING[key];
@@ -1465,7 +2121,7 @@ function preloadCompletions(){
     if(!d.ok || !d.modules) return;
     for(const m in d.modules){
       MOD_CACHE[m] = d.modules[m] || [];
-      if(m === "builtins" || m === "turtle" || m === "tkinter"){
+      if(m === "builtins"){
         (d.modules[m] || []).forEach(x => PY_WORD_SET.add(x));
       }
     }
@@ -1480,14 +2136,79 @@ function preloadCompletions(){
   }).catch(() => {});
 }
 
+/* نوع كائن الملف ووضعه من وسائط open(): النوع + mode لتصفية الأوامر */
+function _splitTopArgs(s){
+  const parts = []; let cur = "", depth = 0, q = null, esc = false;
+  for(const ch of String(s)){
+    if(q){ cur += ch; if(esc) esc = false; else if(ch === "\\") esc = true; else if(ch === q) q = null; continue; }
+    if(ch === '"' || ch === "'"){ q = ch; cur += ch; continue; }
+    if("([{".includes(ch)) depth++;
+    if(")]}".includes(ch)) depth--;
+    if(ch === "," && depth === 0){ parts.push(cur); cur = ""; continue; }
+    cur += ch;
+  }
+  if(cur.trim() !== "" || parts.length) parts.push(cur);
+  return parts;
+}
+function _fileInfoFromArgs(args, dfltMode){
+  const dflt = dfltMode || "r";
+  const parts = _splitTopArgs(args);
+  let mode = null, unknown = false;
+  // mode=... مسمّى
+  for(const p of parts){
+    const km = p.match(/^\s*mode\s*=\s*([\s\S]*)$/);
+    if(km){
+      const lit = km[1].trim().match(/^(["'])([^"'\\]*(?:\\.[^"'\\]*)*)\1$/);
+      if(lit) mode = lit[2]; else unknown = true;
+      break;
+    }
+  }
+  // الوسيط الثاني الموضعي (الأول بعد المسار)
+  if(mode == null && !unknown){
+    let pos = 0;
+    for(const p of parts){
+      if(/^\s*[A-Za-z_]\w*\s*=/.test(p)) continue;  // وسيط مسمّى آخر
+      pos++;
+      if(pos === 1) continue;                            // اسم الملف
+      const lit = p.trim().match(/^(["'])([^"'\\]*(?:\\.[^"'\\]*)*)\1$/);
+      if(lit) mode = lit[2]; else unknown = true;
+      break;
+    }
+  }
+  if(unknown) return { attr:"TextIOWrapper", mode:"" };   // وضع غير معروف → أظهر الكل
+  if(mode == null) mode = dflt;
+  if(!/^[rwaxbt+]+$/i.test(mode)) mode = dflt;
+  return { attr: /b/.test(mode) ? "BufferedIOBase" : "TextIOWrapper", mode: mode };
+}
+function _fileTypeFromArgs(args){ return _fileInfoFromArgs(args).attr; }
+
+/* أوامر الملف المسموحة حسب وضع الفتح — لا write في وضع 'r' ولا read في 'w' */
+const FILE_READ_METHODS = new Set(["read","readline","readlines","read1","readinto","readinto1","peek"]);
+const FILE_WRITE_METHODS = new Set(["write","writelines","truncate"]);
+function _fileModeAllows(name, mode){
+  if(!mode) return true;
+  const m = String(mode).toLowerCase();
+  const plus = m.indexOf("+") >= 0;
+  const readable = plus || m.charAt(0) === "r";
+  const writable = plus || /^[wax]/.test(m);
+  if(!readable && FILE_READ_METHODS.has(name)) return false;
+  if(!writable && FILE_WRITE_METHODS.has(name)) return false;
+  return true;
+}
+
 /* استخراج الاستيرادات لمتابعة الاسم المستعار: import pandas as pd */
 function parseImports(src, skipLine){
-  // نتجاهل السطر الذي يكتب فيه المؤشر الآن: "import pan" ليست حزمة اسمها pan
+  // نتجاهل سطر import الجزئي الذي يكتب فيه المؤشر ("import pan" ليست حزمة)
+  // لكن لا نُلغي سطر كود عادي: f = open("x","w"); f. يجب أن يستنتج الملف
   if(skipLine != null && skipLine >= 0){
     const arr = src.split("\n");
-    if(skipLine < arr.length) arr[skipLine] = "";
+    const curLine = arr[skipLine] || "";
+    if(/^[ \t]*(?:import|from)\b/.test(curLine)) arr[skipLine] = "";
     src = arr.join("\n");
   }
+  IMPORT_MODULES.clear();
+  for(const k in MOD_ALIASES) delete MOD_ALIASES[k];
+  STAR_MODULES = [];
   const impRe = /^[ \t]*import[ \t]+([^\n#]+)/gm;
   let m;
   while((m = impRe.exec(src))){
@@ -1497,18 +2218,28 @@ function parseImports(src, skipLine){
       const bits = part.split(/\s+as\s+/);
       const mod = bits[0].trim();
       if(!/^[A-Za-z_][\w.]*$/.test(mod)) continue;
-      const alias = (bits[1] || mod.split(".")[0]).trim();
-      MOD_ALIASES[alias] = { module: mod, attr: null };
-      fetchMembers(mod);
+      const root = mod.split(".")[0];
+      const alias = (bits[1] || root).trim();
+      // import os.path يربط الاسم os (لا os.path)؛ والتعبير os.path يُحلّ نقطيًا
+      const bound = bits[1] ? mod : root;
+      MOD_ALIASES[alias] = { module: bound, attr: null };
+      IMPORT_MODULES.add(root);
+      fetchMembers(bound);
     }
   }
   const fromRe = /^[ \t]*from[ \t]+([A-Za-z_][\w.]*)[ \t]+import[ \t]+([^\n#]+)/gm;
   while((m = fromRe.exec(src))){
     const mod = m[1], rest = m[2].replace(/[()\\]/g, " ").trim();
     if(rest.startsWith("*")){
-      if(STAR_MODULES.indexOf(mod) < 0){
-        STAR_MODULES.push(mod);
-        fetchMembers(mod, "", members => members.forEach(x => PY_WORD_SET.add(x)));
+      IMPORT_MODULES.add(mod.split(".")[0]);
+      if(STAR_MODULES.indexOf(mod) < 0) STAR_MODULES.push(mod);
+      if(STAR_WORDS[mod]){
+        STAR_WORDS[mod].forEach(x => PY_WORD_SET.add(x));
+      } else {
+        fetchMembers(mod, "", members => {
+          STAR_WORDS[mod] = members;
+          if(STAR_MODULES.indexOf(mod) >= 0) members.forEach(x => PY_WORD_SET.add(x));
+        });
       }
       continue;
     }
@@ -1520,16 +2251,22 @@ function parseImports(src, skipLine){
       if(!/^[A-Za-z_]\w*$/.test(name)) continue;
       const alias = (bits[1] || name).trim();
       MOD_ALIASES[alias] = { module: mod, attr: name };
+      IMPORT_MODULES.add(mod.split(".")[0]);
       fetchMembers(mod, name);
     }
   }
 
   // استنتاج نوع المتغير من القيم المباشرة: name = "..." → أوامر str
-  const litRe = /([A-Za-z_]\w*)\s*=\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\d+(?:\.\d+)?|\[\s*\]|\{\s*\})/g;
+  // يشمل القوائم والقواميس/المجموعات غير الفارغة أيضًا: a = [1,2] → list
+  const litRe = /([A-Za-z_]\w*)\s*=\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\d+(?:\.\d+)?|\[[^\]\n]*\]|\{[^}\n]*\}|True|False)/g;
   while((m = litRe.exec(src))){
     const v = m[1], lit = m[2];
-    const typ = /^["']/.test(lit) ? "str" : /^\[/.test(lit) ? "list" :
-                /^\{/.test(lit) ? "dict" : (lit.indexOf(".") >= 0 ? "float" : "int");
+    let typ;
+    if(/^["']/.test(lit)) typ = "str";
+    else if(/^\[/.test(lit)) typ = "list";
+    else if(/^\{/.test(lit)) typ = lit.indexOf(":") >= 0 ? "dict" : "set";
+    else if(lit === "True" || lit === "False") typ = "bool";
+    else typ = lit.indexOf(".") >= 0 ? "float" : "int";
     MOD_ALIASES[v] = { module: "builtins", attr: typ };
     fetchMembers("builtins", typ);
   }
@@ -1545,24 +2282,160 @@ function parseImports(src, skipLine){
     MOD_ALIASES[v] = { module: module, attr: cls };
     fetchMembers(module, cls);
   }
+
+  // استنتاج كائنات الملفات: open / io.open / codecs.open / Path(...).open / gzip...
+  let fm;
+  const ID = "[\\p{L}_][\\p{L}\\p{N}_]*";
+  const openPatterns = [
+    [new RegExp("(" + ID + ")\\s*=\\s*open\\s*\\(([^)]*)\\)", "gu"), "r"],
+    [new RegExp("(" + ID + ")\\s*=\\s*(?:io|codecs)\\s*\\.\\s*open\\s*\\(([^)]*)\\)", "gu"), "r"],
+    [new RegExp("(" + ID + ")\\s*=\\s*(?:gzip|bz2|lzma)\\s*\\.\\s*open\\s*\\(([^)]*)\\)", "gu"), "rb"],
+    [new RegExp("(" + ID + ")\\s*=\\s*(?:pathlib\\s*\\.\\s*)?Path\\s*\\([^)]*\\)\\s*\\.\\s*open\\s*\\(([^)]*)\\)", "gu"), "r"],
+    [new RegExp("(" + ID + ")\\s*=\\s*tempfile\\s*\\.\\s*NamedTemporaryFile\\s*\\(([^)]*)\\)", "gu"), "w+b"]
+  ];
+  for(const [re, dfltMode] of openPatterns){
+    while((fm = re.exec(src))){
+      const fi = _fileInfoFromArgs(fm[2], dfltMode);
+      MOD_ALIASES[fm[1]] = { module: "io", attr: fi.attr, mode: fi.mode };
+      fetchMembers("io", fi.attr);
+    }
+  }
+  // with <تعبير فيه open> as <var>:
+  const withRe2 = /with\s+([\s\S]*?)\s+as\s+([\p{L}_][\p{L}\p{N}_]*)\s*:/gu;
+  while((fm = withRe2.exec(src))){
+    const expr = fm[1];
+    if(!/\bopen\s*\(/.test(expr)) continue;
+    const om = expr.match(/open\s*\(([^)]*)\)/);
+    if(!om) continue;
+    let dfltMode = "r";
+    if(/\b(?:gzip|bz2|lzma)\s*\.\s*open/.test(expr)) dfltMode = "rb";
+    else if(/NamedTemporaryFile/.test(expr)) dfltMode = "w+b";
+    const fi = _fileInfoFromArgs(om[1], dfltMode);
+    MOD_ALIASES[fm[2]] = { module: "io", attr: fi.attr, mode: fi.mode };
+    fetchMembers("io", fi.attr);
+  }
+  // with متعدد على سطر واحد: with open("a") as f, open("b","w") as g:
+  let wm;
+  const withLineRe = /^[ \t]*with[ \t]+([^\n:]+):/gm;
+  while((wm = withLineRe.exec(src))){
+    for(const part of _splitTopArgs(wm[1])){
+      if(!/\bopen\s*\(/.test(part) && !/NamedTemporaryFile/.test(part)) continue;
+      const am = part.match(/\bas\s+([\p{L}_][\p{L}\p{N}_]*)\s*$/u);
+      if(!am) continue;
+      const om = part.match(/open\s*\(([^)]*)\)/);
+      if(!om) continue;
+      let dflt = "r";
+      if(/\b(?:gzip|bz2|lzma)\s*\.\s*open/.test(part)) dflt = "rb";
+      else if(/NamedTemporaryFile/.test(part)) dflt = "w+b";
+      const fi = _fileInfoFromArgs(om[1], dflt);
+      MOD_ALIASES[am[1]] = { module:"io", attr:fi.attr, mode:fi.mode };
+      fetchMembers("io", fi.attr);
+    }
+  }
+
+  // أعضاء self.* المعرّفة داخل الكلاسات (خصائص + دوال)
+  SELF_MEMBERS.clear();
+  USER_INSTANCES = {};
+  for(const k in USER_CLASSES) delete USER_CLASSES[k];
+  let sm;
+  const selfAttrRe = /\bself\.([A-Za-z_]\w*)\s*=/g;
+  while((sm = selfAttrRe.exec(src))) SELF_MEMBERS.add(sm[1]);
+  const selfMethRe = /^[ \t]*def[ \t]+([A-Za-z_]\w*)[ \t]*\([ \t]*self\b/gm;
+  while((sm = selfMethRe.exec(src))) SELF_MEMBERS.add(sm[1]);
+
+  // أصناف المستخدم: اجمع أعضاء كل صنف ثم اربط المتغيرات بمثيلاتها
+  // حتى يعمل a. بعد a = MyClass() ويعرض دوال/خصائص الصنف الحقيقي.
+  {
+    const lines = src.split("\n");
+    let curClass = null, classIndent = -1;
+    for(const line of lines){
+      const cdef = line.match(/^([ \t]*)class[ \t]+([A-Za-z_]\w*)/);
+      if(cdef){
+        curClass = cdef[2];
+        classIndent = cdef[1].length;
+        if(!USER_CLASSES[curClass]) USER_CLASSES[curClass] = new Set();
+        continue;
+      }
+      if(curClass == null) continue;
+      if(/^[ \t]*$/.test(line)) continue;
+      const ind = (line.match(/^[ \t]*/) || [""])[0].length;
+      if(ind <= classIndent){ curClass = null; continue; }
+      const dm = line.match(/^[ \t]*(?:async[ \t]+)?def[ \t]+([A-Za-z_]\w*)[ \t]*\(/);
+      if(dm) USER_CLASSES[curClass].add(dm[1]);
+      const am = line.match(/\bself\.([A-Za-z_]\w*)[ \t]*=/);
+      if(am) USER_CLASSES[curClass].add(am[1]);
+    }
+    // نطاق أسطر كل صنف: من class حتى أول سطر بنفس إزاحته
+    USER_CLASS_RANGES = [];
+    {
+      let cr = null;
+      for(let i = 0; i < lines.length; i++){
+        const cd = lines[i].match(/^([ \t]*)class[ \t]+([A-Za-z_]\w*)/);
+        if(cd){
+          if(cr) cr.end = i;
+          cr = { name:cd[2], start:i, end:lines.length, indent:cd[1].length };
+          USER_CLASS_RANGES.push(cr);
+          continue;
+        }
+        if(cr && /^[ \t]*\S/.test(lines[i])){
+          const ind2 = (lines[i].match(/^[ \t]*/) || [""])[0].length;
+          if(ind2 <= cr.indent){ cr.end = i; cr = null; }
+        }
+      }
+    }
+    for(const cls in USER_CLASSES){
+      const re = new RegExp("([A-Za-z_]\\w*)[ \\t]*=[ \\t]*" + cls + "[ \\t]*\\(", "g");
+      let im;
+      while((im = re.exec(src))) USER_INSTANCES[im[1]] = cls;
+    }
+  }
+
+  // أعد بناء كلمات الإكمال: الأساس + star imports الحالية فقط
+  PY_WORD_SET = new Set(BASE_WORD_SET);
+  STAR_MODULES.forEach(m => (STAR_WORDS[m] || []).forEach(x => PY_WORD_SET.add(x)));
+
+  scheduleImportCheck();
 }
 
 /* أي كائن/اسم مستعار وراءه وحدة أو صنف معروف؟ */
+function _moduleImported(mod){
+  const top = String(mod || "").split(".")[0];
+  if(!top) return false;
+  if(top === "builtins") return true;
+  return IMPORT_MODULES.has(top);
+}
+
 function resolveAttr(obj){
   if(MOD_ALIASES[obj]) return MOD_ALIASES[obj];
-  const mods = { turtle:"turtle", tkinter:"tkinter", tk:"tkinter", math:"math",
+  // مسار نقطي: os.path أو pd.DataFrame → وحدة + attr مركّب
+  if(obj.indexOf(".") > 0){
+    const dot = obj.indexOf(".");
+    const base = obj.slice(0, dot), rest = obj.slice(dot + 1);
+    const head = MOD_ALIASES[base] || resolveAttr(base);
+    if(!head || !rest) return null;
+    return { module:head.module, attr:(head.attr ? head.attr + "." : "") + rest, mode:head.mode };
+  }
+  if(obj === "self") return { module:"builtins", attr:"object" };
+  if(obj === "cls") return { module:"builtins", attr:"type" };
+  const types = { str:"str", list:"list", dict:"dict", set:"set", tuple:"tuple",
+    int:"int", float:"float", bool:"bool", bytes:"bytes" };
+  if(types[obj]) return { module:"builtins", attr:types[obj] };
+  const mods = { turtle:"turtle", tkinter:"tkinter", math:"math",
     random:"random", os:"os", sys:"sys", json:"json", re:"re", time:"time",
     datetime:"datetime", collections:"collections", itertools:"itertools",
     functools:"functools", string:"string", typing:"typing", pandas:"pandas",
-    pd:"pandas", numpy:"numpy", np:"numpy", requests:"requests",
-    "matplotlib.pyplot":"matplotlib.pyplot", plt:"matplotlib.pyplot", seaborn:"seaborn", sns:"seaborn" };
-  if(mods[obj]) return { module: mods[obj], attr: null };
+    numpy:"numpy", requests:"requests", seaborn:"seaborn" };
+  if(mods[obj]){
+    // أوامر المكتبة لا تظهر إلا بعد استيرادها
+    return _moduleImported(mods[obj]) ? { module: mods[obj], attr: null } : null;
+  }
   const inst = { t:{module:"turtle",attr:"Turtle"}, pen:{module:"turtle",attr:"Turtle"},
     tur:{module:"turtle",attr:"Turtle"}, tom:{module:"turtle",attr:"Turtle"},
     s:{module:"turtle",attr:"TurtleScreen"}, screen:{module:"turtle",attr:"TurtleScreen"},
     scr:{module:"turtle",attr:"TurtleScreen"}, root:{module:"tkinter",attr:"Tk"},
     win:{module:"tkinter",attr:"Tk"} };
-  return inst[obj] || null;
+  const t = inst[obj];
+  return (t && _moduleImported(t.module)) ? t : null;
 }
 
 function refreshCompletions(){
@@ -1571,6 +2444,487 @@ function refreshCompletions(){
   STAR_MODULES = [];
   if(editor) parseImports(editor.getValue());
   preloadCompletions();
+}
+
+/* ═══════════ تلميح توقيع الدالة (Signature Help) ═══════════ */
+function _escSig(t){
+  return String(t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+}
+function _sigParams(text){
+  const i = text.indexOf("("), j = text.lastIndexOf(")");
+  if(i < 0) return [];
+  const inner = text.slice(i + 1, j < 0 ? text.length : j);
+  const parts = []; let depth = 0, cur = "", q = null, esc = false;
+  for(const ch of inner){
+    if(q){ cur += ch; if(esc) esc = false; else if(ch === "\\") esc = true; else if(ch === q) q = null; continue; }
+    if(ch === '"' || ch === "'"){ q = ch; cur += ch; continue; }
+    if("([{".includes(ch)) depth++;
+    if(")]}".includes(ch)) depth--;
+    if(ch === "," && depth === 0){ parts.push(cur); cur = ""; continue; }
+    cur += ch;
+  }
+  if(cur.trim()) parts.push(cur);
+  const names = [];
+  for(const p of parts){
+    const m = p.trim().match(/^\*{0,2}\s*([A-Za-z_]\w*)/);
+    if(m && m[1] !== "self" && m[1] !== "cls" && m[1] !== "/" && m[1] !== "*") names.push(m[1]);
+  }
+  return names;
+}
+
+const BUILTIN_SIGS = {
+  range: [
+    {text:"range(stop)", params:["stop"], doc:"أرقام من 0 إلى stop-1."},
+    {text:"range(start, stop[, step])", params:["start","stop","step"], doc:"من start إلى stop-1 بخطوة step."}
+  ],
+  print: [{text:"print(*values, sep=' ', end='\\n', file=None, flush=False)", params:["values","sep","end","file","flush"], doc:"يطبع القيم إلى الطرفية."}],
+  len: [{text:"len(obj)", params:["obj"], doc:"عدد عناصر الكائن."}],
+  input: [{text:"input(prompt='')", params:["prompt"], doc:"يقرأ نصًا من المستخدم."}],
+  int: [{text:"int(x=0)", params:["x"], doc:"يحوّل إلى عدد صحيح."},{text:"int(x, base=10)", params:["x","base"], doc:"يحوّل نصًا بأساس محدد."}],
+  float: [{text:"float(x=0.0)", params:["x"], doc:"يحوّل إلى عدد عشري."}],
+  str: [{text:"str(object='')", params:["object"], doc:"يحوّل إلى نص."}],
+  bool: [{text:"bool(x=False)", params:["x"], doc:"القيمة المنطقية."}],
+  list: [{text:"list(iterable=())", params:["iterable"], doc:"ينشئ قائمة."}],
+  dict: [{text:"dict(**kwargs)", params:["kwargs"], doc:"ينشئ قاموسًا."}],
+  set: [{text:"set(iterable=())", params:["iterable"], doc:"ينشئ مجموعة بلا تكرار."}],
+  tuple: [{text:"tuple(iterable=())", params:["iterable"], doc:"ينشئ Tuple."}],
+  open: [{text:"open(file, mode='r', buffering=-1, encoding=None, errors=None, newline=None, closefd=True, opener=None)", params:["file","mode","buffering","encoding","errors","newline","closefd","opener"], doc:"يفتح ملفًا ويعيد كائن الملف."}],
+  abs: [{text:"abs(x)", params:["x"], doc:"القيمة المطلقة."}],
+  round: [{text:"round(number, ndigits=None)", params:["number","ndigits"], doc:"تقريب العدد."}],
+  min: [{text:"min(iterable, *, default=..., key=None)", params:["iterable","default","key"], doc:"أصغر عنصر."}],
+  max: [{text:"max(iterable, *, default=..., key=None)", params:["iterable","default","key"], doc:"أكبر عنصر."}],
+  sum: [{text:"sum(iterable, /, start=0)", params:["iterable","start"], doc:"مجموع العناصر."}],
+  sorted: [{text:"sorted(iterable, /, *, key=None, reverse=False)", params:["iterable","key","reverse"], doc:"يعيد قائمة مرتبة."}],
+  reversed: [{text:"reversed(sequence, /)", params:["sequence"], doc:"يعيد ترتيبًا معكوسًا."}],
+  enumerate: [{text:"enumerate(iterable, start=0)", params:["iterable","start"], doc:"يعيد (الفهرس، القيمة)."}],
+  zip: [{text:"zip(*iterables, strict=False)", params:["iterables","strict"], doc:"يجمع العناصر المتوازية."}],
+  map: [{text:"map(func, *iterables)", params:["func","iterables"], doc:"يطبق دالة على العناصر."}],
+  filter: [{text:"filter(function, iterable)", params:["function","iterable"], doc:"يصفّي العناصر."}],
+  isinstance: [{text:"isinstance(obj, class_or_tuple)", params:["obj","class_or_tuple"], doc:"هل الكائن من النوع؟"}],
+  issubclass: [{text:"issubclass(cls, class_or_tuple)", params:["cls","class_or_tuple"], doc:"هل الصنف وارث؟"}],
+  super: [{text:"super()", params:[], doc:"يعيد كائن الصنف الأب."}],
+  type: [{text:"type(object)", params:["object"], doc:"يعيد نوع الكائن."},{text:"type(name, bases, dict)", params:["name","bases","dict"], doc:"ينشئ صنفًا جديدًا."}],
+  help: [{text:"help([object])", params:["object"], doc:"مساعدة عن كائن."}],
+  id: [{text:"id(obj)", params:["obj"], doc:"معرّف الكائن."}],
+  hash: [{text:"hash(obj)", params:["obj"], doc:"قيمة التجزئة."}],
+  repr: [{text:"repr(obj)", params:["obj"], doc:"تمثيل نصي للكائن."}],
+  ord: [{text:"ord(c)", params:["c"], doc:"رمز Unicode للحرف."}],
+  chr: [{text:"chr(i)", params:["i"], doc:"الحرف من رمز Unicode."}],
+  bin: [{text:"bin(x)", params:["x"], doc:"تمثيل ثنائي."}],
+  hex: [{text:"hex(x)", params:["x"], doc:"تمثيل سادس عشري."}],
+  oct: [{text:"oct(x)", params:["x"], doc:"تمثيل ثماني."}],
+  pow: [{text:"pow(base, exp, mod=None)", params:["base","exp","mod"], doc:"الأس."}],
+  divmod: [{text:"divmod(a, b)", params:["a","b"], doc:"القسمة والباقي معًا."}],
+  callable: [{text:"callable(obj)", params:["obj"], doc:"هل يمكن استدعاؤه؟"}],
+  iter: [{text:"iter(object[, sentinel])", params:["object","sentinel"], doc:"يعيد مكرّرًا."}],
+  next: [{text:"next(iterator[, default])", params:["iterator","default"], doc:"العنصر التالي."}],
+  getattr: [{text:"getattr(object, name[, default])", params:["object","name","default"], doc:"قراءة خاصية."}],
+  setattr: [{text:"setattr(object, name, value)", params:["object","name","value"], doc:"تعيين خاصية."}],
+  hasattr: [{text:"hasattr(object, name)", params:["object","name"], doc:"هل توجد خاصية؟"}],
+  delattr: [{text:"delattr(object, name)", params:["object","name"], doc:"حذف خاصية."}],
+  format: [{text:"format(value, format_spec='')", params:["value","format_spec"], doc:"تنسيق قيمة."}],
+  slice: [{text:"slice(stop)", params:["stop"], doc:"شريحة."},{text:"slice(start, stop[, step])", params:["start","stop","step"], doc:"شريحة بخطوة."}]
+};
+
+const TURTLE_SIGS = {
+  forward:["forward(distance)","يتقدم مسافة."], backward:["backward(distance)","يتقهقر."],
+  right:["right(angle)","يلتف يمينًا."], left:["left(angle)","يلتف يسارًا."],
+  goto:["goto(x, y=None)","الانتقال إلى إحداثيات."], setx:["setx(x)","تعيين x."], sety:["sety(y)","تعيين y."],
+  setheading:["setheading(angle)","تعيين الاتجاه."], home:["home()","العودة للمركز."],
+  circle:["circle(radius, extent=None, steps=None)","رسم دائرة/قوس."],
+  dot:["dot(size=None, *color)","نقطة ممتلئة."],
+  write:["write(arg, move=False, align='left', font=('Arial', 8, 'normal'))","كتابة نص."],
+  speed:["speed(speed=None)","سرعة الرسم."], shape:["shape(name=None)","شكل السلحفاة."],
+  shapesize:["shapesize(stretch_wid=None, stretch_len=None, outline=None)","حجم الشكل."],
+  color:["color(*args)","لون القلم والتعبئة."], pencolor:["pencolor(*args)","لون القلم."],
+  fillcolor:["fillcolor(*args)","لون التعبئة."], pensize:["pensize(width=None)","سمك القلم."],
+  begin_fill:["begin_fill()","بدء التعبئة."], end_fill:["end_fill()","إنهاء التعبئة."],
+  penup:["penup()","رفع القلم."], pendown:["pendown()","إنزال القلم."],
+  clear:["clear()","مسح الرسم."], reset:["reset()","إعادة ضبط."],
+  setup:["setup(width=0.5, height=0.75, startx=None, starty=None)","أبعاد النافذة."],
+  bgcolor:["bgcolor(*args)","لون الخلفية."], title:["title(title)","عنوان النافذة."],
+  screensize:["screensize(canvwidth=None, canvheight=None, bg=None)","أبعاد اللوحة."],
+  update:["update()","تحديث العرض."], tracer:["tracer(n=None, delay=None)","الرسم الدفعي."],
+  delay:["delay(delay=None)","زمن الإطار بالمللي ثانية."],
+  onkey:["onkey(fun, key)","ربط مفتاح."], onclick:["onclick(fun, btn=1, add=None)","ربط نقرة."],
+  mainloop:["mainloop()","حلقة الأحداث."], done:["done()","انتظار الإغلاق."],
+  exitonclick:["exitonclick()","الإغلاق بنقرة."], bye:["bye()","إغلاق النافذة."]
+};
+
+const USER_SIGS = {};
+function _parseParamList(s){
+  const parts = []; let depth = 0, cur = "", q = null, esc = false;
+  for(const ch of s){
+    if(q){ cur += ch; if(esc) esc = false; else if(ch === "\\") esc = true; else if(ch === q) q = null; continue; }
+    if(ch === '"' || ch === "'"){ q = ch; cur += ch; continue; }
+    if("([{".includes(ch)) depth++;
+    if(")]}".includes(ch)) depth--;
+    if(ch === "," && depth === 0){ parts.push(cur); cur = ""; continue; }
+    cur += ch;
+  }
+  if(cur.trim()) parts.push(cur);
+  const out = [];
+  for(const p of parts){
+    const m = p.trim().match(/^\*{0,2}\s*([A-Za-z_]\w*)/);
+    if(!m) continue;
+    const nm = m[1];
+    if(nm === "self" || nm === "cls") continue;
+    const eq = p.indexOf("=");
+    out.push({name:nm, def: eq >= 0 ? p.slice(eq + 1).trim() : ""});
+  }
+  return out;
+}
+function scanUserSigs(src){
+  for(const k in USER_SIGS) delete USER_SIGS[k];
+  const classRe = /^([ \t]*)class\s+([A-Za-z_]\w*)/gm;
+  const defRe = /^([ \t]*)def\s+([A-Za-z_]\w*)\s*\(/gm;
+  const classes = [];
+  let m;
+  while((m = classRe.exec(src))) classes.push({name:m[2], indent:m[1].length, pos:m.index});
+  while((m = defRe.exec(src))){
+    const indent = m[1].length, name = m[2];
+    const open = defRe.lastIndex - 1;
+    let depth = 0, q = null, esc = false, i = open;
+    for(; i < src.length; i++){
+      const ch = src[i];
+      if(q){ if(esc) esc = false; else if(ch === "\\") esc = true; else if(ch === q) q = null; continue; }
+      if(ch === '"' || ch === "'"){ q = ch; continue; }
+      if(ch === "(") depth++;
+      else if(ch === ")"){ depth--; if(depth === 0) break; }
+    }
+    const params = _parseParamList(src.slice(open + 1, i));
+    const text = name + "(" + params.map(p => p.name + (p.def ? "=" + p.def : "")).join(", ") + ")";
+    // أول سطر من docstring إن وُجد
+    let doc = "";
+    const tail = src.slice(i, Math.min(src.length, i + 900));
+    const dm = tail.match(/\)\s*:\s*(?:#[^\n]*\n\s*)?(\"\"\"|\'\'\')([\s\S]*?)\1/);
+    if(dm){
+      const first = dm[2].trim().split("\n").map(x => x.trim()).find(Boolean);
+      if(first) doc = first.slice(0, 180);
+    }
+    USER_SIGS[name] = {name, params, text, doc};
+    if(name === "__init__"){
+      const owner = classes.filter(c => c.pos < m.index && c.indent < indent).pop();
+      if(owner){
+        const ctext = owner.name + "(" + params.map(p => p.name + (p.def ? "=" + p.def : "")).join(", ") + ")";
+        USER_SIGS[owner.name] = {name:owner.name, params, text:ctext, doc};
+      }
+    }
+  }
+}
+
+/* ───────── تنبيه المكتبات غير المثبتة ───────── */
+function scheduleImportCheck(){
+  clearTimeout(_importCheckTimer);
+  _importCheckTimer = setTimeout(() => { try{ checkMissingImports(); }catch(e){} }, 600);
+}
+
+async function checkMissingImports(){
+  const local = new Set(WORKSPACE_FILES.map(f => String(f.name || "").replace(/\.py$/, "")));
+  const mods = [...IMPORT_MODULES].filter(m => m && !m.startsWith(".") && !local.has(m));
+  // إزالة تنبيهات المكتبات التي حُذف استيرادها
+  for(const m in MISSING_BANNERS){
+    if(mods.indexOf(m) < 0){
+      try{ MISSING_BANNERS[m].remove(); }catch(e){}
+      delete MISSING_BANNERS[m];
+    }
+  }
+  if(!mods.length) return;
+  try{
+    const r = await fetch(`/api/imports?modules=${encodeURIComponent(mods.join(","))}`);
+    const d = await r.json();
+    if(!d.ok) return;
+    for(const m in d.modules){
+      const st = d.modules[m] || {};
+      if(st.installed || st.stdlib || DISMISSED_MISSING.has(m)){
+        if(MISSING_BANNERS[m]){
+          try{ MISSING_BANNERS[m].remove(); }catch(e){}
+          delete MISSING_BANNERS[m];
+        }
+        continue;
+      }
+      showMissingBanner(m);
+    }
+  }catch(e){ /* بلا إنترنت: لا نزعج المستخدم */ }
+}
+
+function showMissingBanner(mod){
+  const box = $("#missingLibs");
+  if(!box || MISSING_BANNERS[mod]) return;
+  const pypi = IMPORT_TO_PYPI[mod] || mod;
+  const el = document.createElement("div");
+  el.className = "missing-lib";
+  el.innerHTML = `<span class="ml-ic">⚠️</span>
+    <div class="ml-info"><div class="ml-name"></div><div class="ml-pkg"></div></div>
+    <div class="ml-actions"><button class="ml-install">تثبيت</button>
+      <button class="ml-x" title="إخفاء">✕</button></div>`;
+  el.querySelector(".ml-name").textContent = mod;
+  el.querySelector(".ml-pkg").textContent = pypi !== mod ? ("الحزمة: " + pypi) : "مكتبة غير مثبتة";
+  const inst = el.querySelector(".ml-install");
+  inst.addEventListener("click", async () => {
+    inst.disabled = true;
+    inst.textContent = "جارٍ التثبيت…";
+    toast("ok", "جارٍ التثبيت", pypi, 2200);
+    await installPipPackages([pypi], (ok) => {
+      if(ok){
+        try{ el.remove(); }catch(e){}
+        delete MISSING_BANNERS[mod];
+        checkMissingImports();
+      } else {
+        inst.disabled = false;
+        inst.textContent = "تثبيت";
+      }
+    });
+  });
+  el.querySelector(".ml-x").addEventListener("click", () => {
+    DISMISSED_MISSING.add(mod);
+    try{ el.remove(); }catch(e){}
+    delete MISSING_BANNERS[mod];
+  });
+  MISSING_BANNERS[mod] = el;
+  box.appendChild(el);
+}
+
+const SIG_CACHE = {}, SIG_PENDING = {};
+let _sigTimer = null, _sigCurrentKey = null;
+
+function fetchSignature(module, name, cb){
+  const key = module + "::" + name;
+  if(SIG_CACHE[key] !== undefined){ cb(SIG_CACHE[key]); return; }
+  if(SIG_PENDING[key]) return;
+  SIG_PENDING[key] = true;
+  fetch(`/api/signature?module=${encodeURIComponent(module)}&name=${encodeURIComponent(name)}`)
+    .then(r => r.json())
+    .then(d => { SIG_CACHE[key] = d.signatures || []; })
+    .catch(() => { SIG_CACHE[key] = []; })
+    .finally(() => { delete SIG_PENDING[key]; cb(SIG_CACHE[key] || []); });
+}
+
+function _callContext(cm){
+  const cur = cm.getCursor();
+  const startLine = Math.max(0, cur.line - 8);
+  let text = "", cursorOffset = 0;
+  for(let ln = startLine; ln <= cur.line; ln++){
+    const line = cm.getLine(ln) || "";
+    if(ln === cur.line) cursorOffset = text.length + cur.ch;
+    text += line + (ln < cur.line ? "\n" : "");
+  }
+  const stack = []; let q = null, esc = false, comment = false;
+  for(let i = 0; i < cursorOffset; i++){
+    const ch = text[i];
+    if(comment){ if(ch === "\n") comment = false; continue; }
+    if(q){ if(esc) esc = false; else if(ch === "\\") esc = true; else if(ch === q) q = null; continue; }
+    if(ch === "#"){ comment = true; continue; }
+    if(ch === '"' || ch === "'"){ q = ch; continue; }
+    if(ch === "(" || ch === "[" || ch === "{") stack.push({ch, i});
+    else if(ch === ")" || ch === "]" || ch === "}") { if(stack.length) stack.pop(); }
+  }
+  if(q || comment || !stack.length) return null;
+  const top = stack[stack.length - 1];
+  if(top.ch !== "(") return null;
+  const before = text.slice(0, top.i);
+  if(/\b(?:def|class)\s+$/.test(before)) return null;
+  const m = before.match(/([\p{L}_][\p{L}\p{N}_.]*)\s*$/u);
+  if(!m) return null;
+  const name = m[1];
+  if(["if","elif","while","for","with","return","assert","except","raise","del","lambda","and","or","not","in","is","print"].indexOf(name) >= 0 && name !== "print") return null;
+  let depth = 0, q2 = null, e2 = false, commas = 0, lastTop = top.i;
+  for(let i = top.i + 1; i < cursorOffset; i++){
+    const ch = text[i];
+    if(q2){ if(e2) e2 = false; else if(ch === "\\") e2 = true; else if(ch === q2) q2 = null; continue; }
+    if(ch === '"' || ch === "'"){ q2 = ch; continue; }
+    if(ch === "(" || ch === "[" || ch === "{") depth++;
+    else if(ch === ")" || ch === "]" || ch === "}"){ if(depth > 0) depth--; }
+    else if(ch === "," && depth === 0){ commas++; lastTop = i; }
+  }
+  // إذا كان الوسيط الحالي بصيغة keyword=... اتبع اسمه بدل الترتيب
+  const seg = text.slice(lastTop + 1, cursorOffset);
+  const km = seg.match(/^\s*([A-Za-z_]\w*)\s*=/);
+  return {name, activeIndex:commas, kw: km ? km[1] : null};
+}
+
+function _sigTarget(name){
+  const parts = name.split(".");
+  const last = parts.pop();
+  if(USER_SIGS[name]) return {local:[USER_SIGS[name]], key:"user:" + name};
+  if(!parts.length){
+    if(USER_SIGS[last]) return {local:[USER_SIGS[last]], key:"user:" + last};
+    if(MOD_ALIASES[last]){
+      const al = MOD_ALIASES[last];
+      const nm = al.attr || last;
+      return {module:al.module, name:nm, key:"sig:" + al.module + "::" + nm, mode:al.mode};
+    }
+    if(BUILTIN_SIGS[last]) return {local:BUILTIN_SIGS[last], key:"builtin:" + last};
+    return {module:"builtins", name:last, key:"builtins:" + last};
+  }
+  const base = parts[0];
+  if((base === "self" || base === "cls") && USER_SIGS[last])
+    return {local:[USER_SIGS[last]], key:"user:" + last};
+  const target = MOD_ALIASES[base] || resolveAttr(base);
+  // تواقيع turtle فقط إن كان المتغير فعلًا كائن turtle/شاشة (لا ملف اسمه s)
+  const turtleCtx = target ? target.module === "turtle" : _moduleImported("turtle");
+  if(TURTLE_SIGS[last] && turtleCtx &&
+     ["turtle","s","screen","scr","t","pen","tur","tom"].indexOf(base) >= 0){
+    const t = TURTLE_SIGS[last];
+    return {local:[{text:t[0], params:_sigParams(t[0]), doc:t[1]}], key:"turtle:" + last};
+  }
+  if(target){
+    const rest = parts.slice(1).join(".");
+    const path = (target.attr ? target.attr + "." : "") + (rest ? rest + "." : "") + last;
+    return {module:target.module, name:path, key:"sig:" + target.module + "::" + path, mode:target.mode};
+  }
+  if(USER_SIGS[last]) return {local:[USER_SIGS[last]], key:"user:" + last};
+  return null;
+}
+
+function _sigParamName(p){
+  if(typeof p === "string") return p.replace(/^[*/\s]+|[*/\s]+$/g, "");
+  if(p && typeof p === "object") return String(p.name == null ? "" : p.name).replace(/^[*/\s]+|[*/\s]+$/g, "");
+  return "";
+}
+
+function _sigActiveIndex(sig, ctx){
+  if(ctx.kw && sig && sig.params){
+    const i = sig.params.findIndex(p => _sigParamName(p) === ctx.kw);
+    if(i >= 0) return i;
+  }
+  return ctx.activeIndex;
+}
+
+function _pickSig(sigs, activeIndex){
+  if(!sigs || !sigs.length) return null;
+  // اعرض التوقيع الأكثر اكتمالًا (كل الوسائط) من البداية، وميّز الوسيط النشط
+  let best = sigs[0];
+  for(const s of sigs){
+    if((s.params || []).length > (best.params || []).length) best = s;
+  }
+  return best;
+}
+
+function hideSig(){
+  const el = $("#sigHelp");
+  if(el) el.hidden = true;
+  _sigCurrentKey = null;
+}
+
+function _sigNameIndex(text, name){
+  if(!name) return -1;
+  const isWord = ch => !!ch && /[\p{L}\p{N}_]/u.test(ch);
+  let from = 0;
+  while(from <= text.length){
+    const i = text.indexOf(name, from);
+    if(i < 0) return -1;
+    if(!isWord(i > 0 ? text[i - 1] : "") && !isWord(text[i + name.length] || "")) return i;
+    from = i + 1;
+  }
+  return -1;
+}
+
+function _showSig(sig, ctx){
+  const el = $("#sigHelp"), txt = $("#sigText"), doc = $("#sigDoc");
+  if(!el || !txt) return;
+  let t = sig.text || "";
+  const pRaw = sig.params || [];
+  const pList = pRaw.map(_sigParamName);
+  // التواقيع الطويلة جدًا (pandas read_csv…) تُختصر مع إبقاء الوسيط النشط
+  if(t.length > 240 && pList.length > 6){
+    const ai = Math.min(ctx.activeIndex, pList.length - 1);
+    let shown;
+    if(ai < 6) shown = pList.slice(0, 6).concat(["…"]);
+    else shown = pList.slice(0, 3).concat(["…"], [pList[ai]], ["…"]);
+    const headOnly = t.indexOf("(") >= 0 ? t.slice(0, t.indexOf("(")) : t;
+    t = headOnly + "(" + shown.join(", ") + ")";
+  }
+  const i = t.indexOf("(");
+  const head = i >= 0 ? t.slice(0, i) : t;
+  const rest = i >= 0 ? t.slice(i) : "";
+  const active = pList.length ? pList[Math.min(ctx.activeIndex, pList.length - 1)] : null;
+  let restHtml = _escSig(rest);
+  if(active){
+    const idx = _sigNameIndex(rest, active);
+    if(idx >= 0){
+      restHtml = _escSig(rest.slice(0, idx)) + `<span class="sig-active">${_escSig(active)}</span>` + _escSig(rest.slice(idx + active.length));
+    }
+  }
+  txt.innerHTML = `<span class="sig-fn">${_escSig(head)}</span>${restHtml}`;
+  const actEl = txt.querySelector(".sig-active");
+  if(actEl) txt.scrollTop = Math.max(0, actEl.offsetTop - 24);
+  if(sig.doc){
+    doc.textContent = sig.doc.split("\n")[0].slice(0, 180);
+    doc.style.display = "";
+  } else {
+    doc.textContent = "";
+    doc.style.display = "none";
+  }
+  el.hidden = false;
+  el.classList.remove("above");
+  el.style.left = "0px"; el.style.top = "0px";
+  const box = el.getBoundingClientRect();
+  const cur = editor.cursorCoords(null, "window");
+  let left = Math.min(Math.max(8, cur.left - 14), window.innerWidth - box.width - 8);
+  let top = cur.bottom + 10;
+  let above = false;
+  if(top + box.height > window.innerHeight - 8){
+    top = cur.top - box.height - 10;
+    above = true;
+  }
+  el.style.left = Math.round(left) + "px";
+  el.style.top = Math.round(top) + "px";
+  el.classList.toggle("above", above);
+  const arrow = el.querySelector(".sig-arrow");
+  if(arrow) arrow.style.left = Math.max(10, Math.min(box.width - 20, Math.round(cur.left - left + 2))) + "px";
+}
+
+function _doSig(cm){
+  const el = $("#sigHelp");
+  if(!el) return;
+  if(!cm.hasFocus() || _hintOpen(cm)){ hideSig(); return; }
+  const ctx = _callContext(cm);
+  if(!ctx){ hideSig(); return; }
+  const target = _sigTarget(ctx.name);
+  if(!target){ hideSig(); return; }
+  // لا تلميح توقيع لدالة غير مسموحة في وضع الملف (write في 'r' مثلًا)
+  if(target.module === "io" && target.mode){
+    const leaf = String(target.name || ctx.name).split(".").pop();
+    if(!_fileModeAllows(leaf, target.mode)){ hideSig(); return; }
+  }
+  if(target.local){
+    const sig = _pickSig(target.local, ctx.activeIndex);
+    if(sig){
+      _sigCurrentKey = target.key;
+      _showSig(sig, Object.assign({}, ctx, {activeIndex:_sigActiveIndex(sig, ctx)}));
+    }
+    else hideSig();
+    return;
+  }
+  const key = target.key;
+  const cached = SIG_CACHE[target.module + "::" + target.name];
+  if(cached && cached.length){
+    const sig = _pickSig(cached, ctx.activeIndex);
+    if(sig){
+      _sigCurrentKey = key;
+      _showSig(sig, Object.assign({}, ctx, {activeIndex:_sigActiveIndex(sig, ctx)}));
+    }
+    else hideSig();
+    return;
+  }
+  fetchSignature(target.module, target.name, sigs => {
+    const ctx2 = _callContext(cm);
+    if(!ctx2 || ctx2.name !== ctx.name) return;
+    const target2 = _sigTarget(ctx2.name);
+    if(!target2 || target2.key !== key) return;
+    const sig = _pickSig(sigs, ctx2.activeIndex);
+    if(sig){
+      _sigCurrentKey = key;
+      _showSig(sig, Object.assign({}, ctx2, {activeIndex:_sigActiveIndex(sig, ctx2)}));
+    }
+    else hideSig();
+  });
+}
+
+function scheduleSig(cm, delay){
+  clearTimeout(_sigTimer);
+  _sigTimer = setTimeout(() => { try{ _doSig(cm); }catch(e){} }, delay == null ? 60 : delay);
 }
 
 function pyHints(cm){
@@ -1582,6 +2936,29 @@ function pyHints(cm){
   if(/^string/.test(ttype) || /comment/.test(ttype)) return null;
 
   const lineText = cm.getRange({line:cur.line, ch:0}, cur);
+
+  // إكمال الأسماء بعد from X import ... (من نفس المكتبة)
+  const fromM = lineText.match(/^\s*from\s+([A-Za-z_][A-Za-z0-9_.]*)\s+import\s+(.*)$/);
+  if(fromM){
+    const mod = fromM[1], rest = fromM[2];
+    if(rest.indexOf("*") >= 0) return null;
+    const lastRaw = rest.split(",").pop();
+    const last = lastRaw.trim();
+    if(lastRaw !== last && last !== "") return null;   // مسافة بعد اسم مكتمل
+    if(last && !/^[A-Za-z_]\w*$/.test(last)) return null;
+    const key = _ckey(mod, null);
+    let dyn = MOD_CACHE[key];
+    if(dyn === undefined){ fetchMembers(mod); dyn = []; }
+    const prefix = last;
+    const filtered = (dyn || []).filter(x =>
+      !x.startsWith("_") && _prefixMatch(x, prefix) && x !== prefix);
+    const list = IMPORT_PRIORITY[mod]
+      ? _sortPriority(filtered, mod, prefix).slice(0, 60)
+      : _sortCandidates(filtered, prefix).slice(0, 60);
+    if(!list.length) return null;
+    const start = cur.ch - prefix.length;
+    return {list, from: CodeMirror.Pos(cur.line, start), to: CodeMirror.Pos(cur.line, cur.ch)};
+  }
 
   // إكمال اسم الوحدة في سطر import/from: import pan → pandas
   const impM = lineText.match(/^\s*(?:import|from)\s+([A-Za-z_][A-Za-z0-9_.]*)$/);
@@ -1596,7 +2973,22 @@ function pyHints(cm){
   }
 
   // إكمال بعد النقطة: <obj>.<prefix>
-  const attrM = lineText.match(/([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)?$/);
+  const attrM = lineText.match(/((?:[\p{L}_][\p{L}\p{N}_]*\.)*[\p{L}_][\p{L}\p{N}_]*)\.([\p{L}_][\p{L}\p{N}_]*)?$/u);
+  const _staticAttrs = (objName, tgt) => {
+    if(!tgt) return (objName === "self" || objName === "cls") ? (PY_ATTRS[objName] || []) : [];
+    const at = tgt.attr, mod = tgt.module;
+    if(at){
+      if(at === "Turtle" || at === "RawTurtle") return PY_ATTRS["t"] || [];
+      if(at === "TurtleScreen" || at === "Screen") return PY_ATTRS["screen"] || [];
+      if(at === "Tk" || at === "Toplevel") return PY_ATTRS["root"] || [];
+      // فقط الأنواع المدمجة لها قائمة ثابتة؛ لا تستخدم قائمة الوحدة لصنف
+      // اسمه نفس اسم وحدته (datetime.datetime كانت تخلط دوال الوحدة بالصنف)
+      if(["str","list","dict","set","int","float","bool","bytes","object","type"].indexOf(at) >= 0)
+        return PY_ATTRS[at] || [];
+      return [];
+    }
+    return PY_ATTRS[mod] || PY_ATTRS[objName] || [];
+  };
   if(attrM){
     const obj = attrM[1], typed = attrM[2] || "", prefix = typed.toLowerCase();
     let list = [];
@@ -1605,20 +2997,51 @@ function pyHints(cm){
       const key = _ckey(target.module, target.attr);
       const dyn = MOD_CACHE[key];
       if(dyn && dyn.length){
-        list = dyn.filter(x => x.toLowerCase().startsWith(prefix) && x !== typed);
+        list = dyn.filter(x => _prefixMatch(x, typed) && x !== typed);
       } else if(dyn === undefined){
         fetchMembers(target.module, target.attr);   // يُحدّث القائمة عند وصولها
       }
     }
-    // ضمّ القائمة الثابتة فورًا (قبل وصول الشبكة) ومنع التكرار
-    const stat = PY_ATTRS[obj] || [];
+    // أعضاء self.* داخل الصنف الحالي فقط (لا تُخلط أعضاء الأصناف الأخرى)
+    if(obj === "self" || obj === "cls"){
+      const encl = _enclosingClass(cur.line);
+      const members = (encl && USER_CLASSES[encl.name] && USER_CLASSES[encl.name].size)
+        ? USER_CLASSES[encl.name] : SELF_MEMBERS;
+      if(members && members.size){
+        const seen = new Set(list);
+        members.forEach(x => {
+          if(!seen.has(x) && _prefixMatch(x, typed) && x !== typed) list.push(x);
+        });
+      }
+    }
+    // أعضاء مثيلات أصناف المستخدم: a = MyClass() ثم a.
+    if(USER_INSTANCES[obj] && USER_CLASSES[USER_INSTANCES[obj]]){
+      const seen = new Set(list);
+      USER_CLASSES[USER_INSTANCES[obj]].forEach(x => {
+        if(!seen.has(x) && _prefixMatch(x, typed) && x !== typed) list.push(x);
+      });
+    }
+    // ضمّ القائمة الثابتة فورًا (قبل وصول الشبكة) ومنع التكرار.
+    // مهم: لا نستخدم PY_ATTRS[obj] إلا إن كان النوع الحقيقي للمتغير مطابقًا؛
+    // وإلا فإن s = "نص" كانت تخلط أوامر turtle مع أوامر str.
+    const stat = _staticAttrs(obj, target);
     if(stat.length){
       const seen = new Set(list);
       stat.forEach(x => {
-        if(!seen.has(x) && x.toLowerCase().startsWith(prefix) && x !== typed) list.push(x);
+        if(!seen.has(x) && _prefixMatch(x, typed) && x !== typed) list.push(x);
       });
     }
-    list = _sortCandidates(list, typed).slice(0, 60);
+    // لا تقترح write/writelines لملف مفتوح للقراءة فقط، ولا read لوضع كتابة
+    if(target && target.module === "io" && target.mode){
+      list = list.filter(x => _fileModeAllows(x, target.mode));
+    }
+    const sortMod = target
+      ? ((target.attr && IMPORT_PRIORITY[target.module + "." + target.attr])
+          ? target.module + "." + target.attr : target.module)
+      : "";
+    list = (target && IMPORT_PRIORITY[sortMod])
+      ? _sortPriority(list, sortMod, typed).slice(0, 60)
+      : _sortCandidates(list, typed).slice(0, 60);
     if(!list.length) return null;
     const start = cur.ch - typed.length;
     return {list, from: CodeMirror.Pos(cur.line, start), to: CodeMirror.Pos(cur.line, cur.ch)};
@@ -1633,7 +3056,7 @@ function pyHints(cm){
   const src = cm.getValue();
   (src.match(/\b[A-Za-z_][A-Za-z0-9_]{2,}\b/g) || []).forEach(w => { if(w !== word) words.add(w); });
   const list = _sortCandidates(
-    [...words].filter(w => w.toLowerCase().startsWith(lower) && w !== word), word
+    [...words].filter(w => _prefixMatch(w, word) && w !== word), word
   ).slice(0, 60);
   if(!list.length) return null;
   const start = cur.ch - word.length;
@@ -1648,11 +3071,68 @@ let INDENT = "    ";                // حجم الإزاحة من الإعداد
 /* إظهار القائمة إن كان المؤشر داخل كلمة/بعد نقطة.
    نستخدم container: document.body حتى لا يقصّها overflow المحرر،
    ونتعامل مع لوحات مفاتيح أندرويد التي ترسل النص كـ composition. */
+/* أولوية أسماء المكتبات: الأهم أولًا (أصناف/دوال شائعة) ثم الباقي */
+const IMPORT_PRIORITY = {
+  turtle: ["Turtle","Screen","TurtleScreen","RawTurtle","forward","backward","left","right","goto",
+    "penup","pendown","color","pencolor","fillcolor","begin_fill","end_fill","circle","dot","write",
+    "speed","shape","shapesize","hideturtle","showturtle","position","heading","setheading","home",
+    "clear","reset","mainloop","done","exitonclick","setup","bgcolor","title","screensize","tracer","update"],
+  tkinter: ["Tk","Toplevel","Label","Button","Entry","Text","Canvas","Frame","LabelFrame","Checkbutton",
+    "Radiobutton","Scale","Listbox","Scrollbar","Menu","StringVar","IntVar","DoubleVar","BooleanVar",
+    "messagebox","filedialog","ttk","mainloop","pack","grid","place","config","destroy","bind","after"],
+  pandas: ["DataFrame","Series","Index","read_csv","read_excel","read_json","read_sql","read_html",
+    "read_table","concat","merge","join","to_datetime","to_numeric","date_range","Timestamp","Timedelta",
+    "Categorical","NA","isna","notna","pivot_table","melt","groupby","get_dummies"],
+  numpy: ["array","arange","linspace","zeros","ones","empty","eye","identity","reshape","concatenate",
+    "stack","vstack","hstack","mean","median","sum","max","min","std","var","dot","matmul","where",
+    "random","linalg","sqrt","exp","log","pi","inf","nan"],
+  math: ["sqrt","pi","e","sin","cos","tan","asin","acos","atan","atan2","log","log10","log2","exp",
+    "floor","ceil","pow","fabs","factorial","degrees","radians","hypot","inf","nan","tau"],
+  random: ["random","randint","choice","choices","shuffle","sample","uniform","randrange","seed","gauss","normalvariate"],
+  os: ["path","getcwd","listdir","mkdir","makedirs","remove","rmdir","rename","replace","getenv","environ",
+    "system","walk","chdir","stat","sep","name"],
+  "os.path": ["join","exists","dirname","basename","abspath","isfile","isdir","splitext","split",
+    "getsize","getmtime","realpath","normpath","relpath","expanduser","isabs","commonpath",
+    "commonprefix","samefile","lexists","islink","ismount"],
+  sys: ["argv","path","version","version_info","platform","exit","stdin","stdout","stderr","modules","executable","maxsize"],
+  json: ["loads","dumps","load","dump","JSONDecodeError"],
+  re: ["match","search","findall","finditer","sub","split","compile","escape","fullmatch","IGNORECASE","MULTILINE","DOTALL"],
+  time: ["time","sleep","strftime","strptime","localtime","gmtime","mktime","perf_counter","monotonic","ctime"],
+  datetime: ["datetime","date","time","timedelta","timezone","now","today","strptime","fromtimestamp"],
+  io: ["TextIOWrapper","BufferedIOBase","BytesIO","StringIO","open","write","writelines","read",
+    "readline","readlines","close","flush","seek","tell","truncate","fileno"]
+};
+
+function _prefixMatch(x, prefix){
+  if(/[A-Z]/.test(prefix)) return x.startsWith(prefix);
+  return x.toLowerCase().startsWith(String(prefix).toLowerCase());
+}
+
+function _sortPriority(list, module, typed){
+  const p = IMPORT_PRIORITY[module] || [];
+  const t = typed || "";
+  const rank = w => {
+    const i = p.indexOf(w);
+    if(i >= 0) return i;
+    if(/^[A-Z]/.test(w)) return p.length + 10;
+    if(/^[a-z]/.test(w)) return p.length + 20;
+    return p.length + 30;
+  };
+  return list.sort((a, b) =>
+    rank(a) - rank(b) ||
+    (a.startsWith(t) ? 0 : 1) - (b.startsWith(t) ? 0 : 1) ||
+    a.length - b.length ||
+    a.localeCompare(b));
+}
+
 /* ترتيب ثابت: المطابق بحالة الأحرف أولًا، ثم الأقصر، ثم أبجديًا.
    ثبات الترتيب مهم حتى لا يتغيّر العنصر المحدد بين تحديثين. */
 function _sortCandidates(list, typed){
   const t = typed || "";
+  const rank = w => w.startsWith("__") ? 3 :
+    (w.startsWith("_") ? 2 : (/^[A-Z]/.test(w) ? 0 : 1));
   return list.sort((a, b) =>
+    rank(a) - rank(b) ||
     (a.startsWith(t) ? 0 : 1) - (b.startsWith(t) ? 0 : 1) ||
     a.length - b.length ||
     a.localeCompare(b));
@@ -1676,8 +3156,10 @@ function _maybeShowHints(cm, delay){
       const b2 = cm.getRange({line:c2.line, ch:0}, c2);
       // داخل تعليق؟ لا قائمة
       if(/^[ \t]*#/.test(b2)) return;
-      // يجب أن ينتهي النص بحرف/رقم/_ أو نقطة
-      if(!/[A-Za-z_][A-Za-z0-9_.]*$/.test(b2)) return;
+      // مسافة مسموحة فقط مباشرة بعد import أو بعد فاصلة (لا بعد اسم مكتمل)
+      const fromStart = /^\s*from\s+[A-Za-z_][\w.]*\s+import\s*$/.test(b2);
+      const afterComma = /^\s*from\s+[A-Za-z_][\w.]*\s+import\s+.*,\s*$/.test(b2);
+      if(!/[\p{L}_][\p{L}\p{N}_.]*$/u.test(b2) && !fromStart && !afterComma) return;
       if(_hintOpen(cm)){
         // القائمة مفتوحة. لا تُحدّثها إن لم يتغيّر النص، حتى لا يقفز
         // التحديد من العنصر الذي اختاره المستخدم إلى عنصر آخر قبل Enter.
@@ -1746,13 +3228,25 @@ function _autoPair(cm, change){
   cm.setCursor(cur);   // المؤشر بين القوسين
 }
 
+editor.on("cursorActivity", () => scheduleSig(editor, 40));
+editor.on("blur", hideSig);
+editor.on("scroll", hideSig);
+document.addEventListener("keydown", e => { if(e.key === "Escape") hideSig(); });
+
 editor.on("inputRead", (cm, change) => {
   _autoPair(cm, change);
+  const _t0 = (change.text && change.text[0]) || "";
+  if(_t0 === "(") scanUserSigs(cm.getValue());
+  scheduleSig(cm, 0);
   if(!_hintOn) return;
   const org = change.origin || "";
   if(!(org === "+input" || org === "*compose")) return;
   const t = (change.text && change.text[0]) || "";
-  if(!/[A-Za-z_.]/.test(t)) return;
+  const curI = cm.getCursor();
+  const beforeI = cm.getRange({line:curI.line, ch:0}, curI);
+  const fromStart = /^\s*from\s+[A-Za-z_][\w.]*\s+import\s*$/.test(beforeI);
+  const afterComma = /^\s*from\s+[A-Za-z_][\w.]*\s+import\s+.*,\s*$/.test(beforeI);
+  if(!/[A-Za-z_.]/.test(t) && !(t === " " && (fromStart || afterComma))) return;
   _maybeShowHints(cm, 50);
 });
 // احتياط للوحات المفاتيح التي ترسل النص عبر change بدون inputRead
@@ -1762,14 +3256,28 @@ editor.on("change", (cm, change) => {
   if(org === "*compose" || org === "+input") {
     _autoPair(cm, change);
     const t = (change.text && change.text[0]) || "";
-    if(/[A-Za-z_.]/.test(t)) _maybeShowHints(cm, 80);
+    const cI = cm.getCursor();
+    const bI = cm.getRange({line:cI.line, ch:0}, cI);
+    const fStart = /^\s*from\s+[A-Za-z_][\w.]*\s+import\s*$/.test(bI);
+    const fComma = /^\s*from\s+[A-Za-z_][\w.]*\s+import\s+.*,\s*$/.test(bI);
+    if(/[A-Za-z_.]/.test(t) || (t === " " && (fStart || fComma))) _maybeShowHints(cm, 80);
   }
   // تابع الاستيرادات دوريًا حتى تصبح أوامر الحزم المثبتة متاحة
   clearTimeout(_importsTimer);
   _importsTimer = setTimeout(() => {
     parseImports(cm.getValue(), cm.getCursor().line);
-    // قد يكون الاسم المستعار (pd) عُرف للتو — أعد عرض القائمة إن كان المؤشر بعد نقطة
-    if(cm.hasFocus() && !_hintOpen(cm)) _maybeShowHints(cm, 0);
+    scanUserSigs(cm.getValue());
+    scheduleSig(cm, 0);
+    // قد يكون الاسم المستعار (pd) أو أعضاء self عُرفت للتو
+    if(cm.hasFocus()){
+      const cur2 = cm.getCursor();
+      const b2 = cm.getRange({line:cur2.line, ch:0}, cur2);
+      if(_hintOpen(cm) && /(?:^|[^\w.])self\.[A-Za-z_]*$/.test(b2)){
+        try{ cm.state.completionActive.update(); window._hintSig = b2; }catch(e){}
+      } else if(!_hintOpen(cm)){
+        _maybeShowHints(cm, 0);
+      }
+    }
   }, 450);
 });
 
@@ -1779,6 +3287,7 @@ async function refreshFiles(){
     const r = await fetch(`/api/files?ws=${encodeURIComponent(WS)}`);
     const d = await r.json();
     if(!d.ok) return;
+    WORKSPACE_FILES = d.files || [];
     const ul = $("#fileList");
     ul.innerHTML = "";
     d.files.forEach(f => {
@@ -1792,13 +3301,14 @@ async function refreshFiles(){
         if(e.target.classList.contains("del")){ delFile(f.name); return; }
         if(e.target.classList.contains("dl")){ downloadFile(f.name); return; }
         openFile(f.name);
-        $("#sidebar").classList.remove("open");
+        setSidebar(false);
       });
       ul.appendChild(li);
     });
   }catch(e){ console.warn(e); }
 }
 async function openFile(name){
+  setSidebar(false);
   if(dirty) await saveFile(true);
   try{
     const r = await fetch(`/api/file?ws=${encodeURIComponent(WS)}&name=${encodeURIComponent(name)}`);
@@ -1846,19 +3356,68 @@ async function downloadFile(name){
   }catch(e){ toast("err","خطأ في التنزيل", String(e)); }
 }
 async function delFile(name){
-  if(!confirm(`حذف الملف ${name}؟`)) return;
+  const ok = await pyraDialog({
+    title: "🗑️ حذف الملف",
+    message: `سيتم حذف «${name}» نهائيًا من مجلد المشروع.`,
+    input: false, okText: "حذف", danger: true
+  });
+  if(!ok) return;
   await fetch(`/api/file?ws=${encodeURIComponent(WS)}&name=${encodeURIComponent(name)}`, {method:"DELETE"});
   if(name === currentFile){ currentFile = "main.py"; await openFile("main.py").catch(()=>{}); }
   refreshFiles();
 }
+/* نافذة حوار موحّدة بدل prompt/confirm */
+function pyraDialog(opts){
+  opts = opts || {};
+  return new Promise(resolve => {
+    const m = $("#modal"), title = $("#modalTitle"), msg = $("#modalMsg"),
+          input = $("#modalInput"), ok = $("#modalOk"), cancel = $("#modalCancel");
+    if(!m) return resolve(null);
+    title.textContent = opts.title || "";
+    msg.textContent = opts.message || "";
+    msg.style.display = opts.message ? "" : "none";
+    const hasInput = opts.input !== false;
+    input.style.display = hasInput ? "" : "none";
+    input.value = opts.value || "";
+    input.placeholder = opts.placeholder || "";
+    ok.textContent = opts.okText || "موافق";
+    ok.classList.toggle("danger", !!opts.danger);
+    m.hidden = false;
+    const settle = (val) => {
+      m.hidden = true;
+      document.removeEventListener("keydown", onKey);
+      ok.onclick = cancel.onclick = m.onclick = null;
+      resolve(val);
+    };
+    const onKey = (e) => {
+      if(e.key === "Escape"){ e.preventDefault(); settle(null); }
+      else if(e.key === "Enter" && hasInput && document.activeElement === input){
+        e.preventDefault(); settle(input.value);
+      }
+    };
+    ok.onclick = () => settle(hasInput ? input.value : true);
+    cancel.onclick = () => settle(null);
+    m.onclick = (e) => { if(e.target === m) settle(null); };
+    document.addEventListener("keydown", onKey);
+    setTimeout(() => { if(hasInput){ input.focus(); input.select(); } }, 30);
+  });
+}
+
 $("#btnNewFile").addEventListener("click", async () => {
-  let n = prompt("اسم الملف الجديد (ينتهي بـ .py):", "script.py");
+  setSidebar(false);
+  let n = await pyraDialog({
+    title: "📄 ملف جديد",
+    message: "اكتب اسم الملف — سيُضاف «.py» تلقائيًا إن لم يكن موجودًا.",
+    value: "script.py", placeholder: "script.py", okText: "إنشاء"
+  });
+  if(n === null) return;
+  n = String(n).trim();
   if(!n) return;
-  n = n.trim();
   if(!n.endsWith(".py")) n += ".py";
   if(!/^[\w\u0600-\u06FF.\- ]+$/.test(n)){ toast("err","اسم غير صالح","حروف وأرقام وشرطة فقط"); return; }
   await fetch("/api/file", {method:"POST", headers:{"Content-Type":"application/json"},
     body: JSON.stringify({ws:WS, name:n, content:`# ${n}\nprint("مرحبًا من ${n}")\n`})});
+  setSidebar(false);
   await openFile(n);
 });
 $("#btnSave").addEventListener("click", () => saveFile());
@@ -1872,7 +3431,7 @@ import random
 
 screen = turtle.Screen()
 screen.bgcolor("#0b1120")
-screen.title("Pyra Turtle")
+screen.title("PyMo Turtle")
 
 colors = ["#2dd4a7", "#38bdf8", "#fbbf24", "#fb7185", "#a78bfa", "#67e8f9"]
 t = turtle.Turtle()
@@ -1899,15 +3458,15 @@ for i in range(12):
 t.penup()
 t.goto(0, -190)
 t.color("#ffffff")
-t.write("مرحبًا من Pyra ⚡", align="center", font=("Arial", 16, "bold"))
+t.write("مرحبًا من PyMo ⚡", align="center", font=("Arial", 16, "bold"))
 
 turtle.done()
 `,
-  tk: `# 🪟 واجهة tkinter — تُعرض داخل صفحة Pyra
+  tk: `# 🪟 واجهة tkinter — تُعرض داخل صفحة PyMo
 import tkinter as tk
 
 root = tk.Tk()
-root.title("عداد النقرات — Pyra")
+root.title("عداد النقرات — PyMo")
 
 count = 0
 
@@ -2000,7 +3559,17 @@ $("#upload").addEventListener("change", async e => {
 });
 
 /* ───────── الشريط الجانبي للموبايل ───────── */
-$("#btnMenu").addEventListener("click", () => $("#sidebar").classList.toggle("open"));
+function setSidebar(open){
+  const sb = $("#sidebar"), bd = $("#sideBackdrop");
+  const mobile = window.innerWidth <= 880;
+  if(!sb) return;
+  sb.classList.toggle("open", !!open && mobile);
+  if(bd) bd.classList.toggle("show", !!open && mobile);
+}
+$("#btnMenu").addEventListener("click", () => setSidebar(!$("#sidebar").classList.contains("open")));
+$("#btnSideClose").addEventListener("click", () => setSidebar(false));
+$("#sideBackdrop").addEventListener("click", () => setSidebar(false));
+window.addEventListener("resize", () => { if(window.innerWidth > 880) setSidebar(false); });
 
 /* ───────── سحب ارتفاع اللوحة ───────── */
 (() => {
@@ -2070,7 +3639,7 @@ async function runCode(){
 }
 
 function modeName(m){
-  return m === "light" ? "Pyra Light" :
+  return m === "light" ? "PyMo Light" :
          m === "window" ? "نافذة حقيقية" :
          m === "embedded" ? "مدمج (أندرويد)" : "طرفية";
 }
@@ -2095,8 +3664,11 @@ function openStream(rid){
       renderTK(p);
     }
     if(p.type === "turtle" && currentRun && currentRun.mode !== "window"){
-      lastPreview.turtle = p;
-      renderTurtle(p);
+      // لا نرسم شاشة سلحفاة فارغة فوق نافذة tkinter
+      if(_turtleHasContent(p) || !lastPreview.tk){
+        lastPreview.turtle = p;
+        renderTurtle(p);
+      }
     }
   });
   es.addEventListener("input", () => showInputRow());
@@ -2111,9 +3683,11 @@ function openStream(rid){
 
 function handleUI(p){
   if(p.type === "turtle"){
-    lastPreview.turtle = p;
-    if(currentRun && currentRun.mode !== "window"){
-      $("#previewBadge").style.display = p.turtles && p.turtles.length ? "inline" : "none";
+    if(_turtleHasContent(p) || !lastPreview.tk){
+      lastPreview.turtle = p;
+      if(currentRun && currentRun.mode !== "window"){
+        $("#previewBadge").style.display = p.turtles && p.turtles.length ? "inline" : "none";
+      }
     }
   } else if(p.type === "tk"){
     lastPreview.tk = p;
@@ -2187,17 +3761,25 @@ async function stopRun(){
 
 /* ───────── إظهار/إخفاء الطرفية (راحة العين) ───────── */
 (function(){
-  const dock = $("#dock"), hide = $("#btnDockHide"), show = $("#btnDockShow");
+  const dock = $("#dock"), hide = $("#btnDockHide"),
+        term = $("#btnTerm"), max = $("#btnDockMax");
   if(!dock) return;
   function setHidden(h){
     dock.classList.toggle("hidden", h);
-    if(show) show.style.display = h ? "inline-flex" : "none";
+    if(term) term.classList.toggle("active", !h);
     try{ localStorage.setItem("pyra_dock_hidden", h ? "1" : "0"); }catch(e){}
     setTimeout(() => { try{ editor.refresh(); }catch(e){} }, 60);
   }
   if(hide) hide.addEventListener("click", () => setHidden(true));
-  if(show) show.addEventListener("click", () => setHidden(false));
-  try{ if(localStorage.getItem("pyra_dock_hidden") === "1") setHidden(true); }catch(e){}
+  if(term) term.addEventListener("click", () => setHidden(!dock.classList.contains("hidden")));
+  if(max) max.addEventListener("click", () => {
+    dock.classList.toggle("tall");
+    setTimeout(() => { try{ editor.refresh(); }catch(e){} }, 60);
+  });
+  try{
+    if(localStorage.getItem("pyra_dock_hidden") === "1") setHidden(true);
+    else if(term) term.classList.add("active");
+  }catch(e){}
 })();
 
 /* ───────── الإدخال التفاعلي ───────── */
@@ -2226,15 +3808,15 @@ $("#stdin").addEventListener("keydown", async e => {
 
 /* ───────── زر الإيقاف العائم ───────── */
 function showFloatingStop(){
-  const b = $("#floatStop");
+  const b = $("#fwStop");
   if(b) b.style.display = "inline-flex";
 }
 function hideFloatingStop(){
-  const b = $("#floatStop");
+  const b = $("#fwStop");
   if(b) b.style.display = "none";
 }
 (function(){
-  const b = $("#floatStop");
+  const b = $("#fwStop");
   if(b) b.addEventListener("click", stopRun);
 })();
 
@@ -2270,9 +3852,81 @@ function _fontStack(name){
   return '"Arimo", "Cairo"';
 }
 
+/* ارسم شكل السلحفاة حسب t.shape — arrow/classic/turtle/circle/square/triangle/eye */
+function _shapeIsLight(hex){
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ""));
+  if(!m) return false;
+  const n = parseInt(m[1], 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  return (0.299 * r + 0.587 * g + 0.114 * b) > 165;
+}
+function _drawTurtleShape(ctx, t, px, py){
+  const shape = String(t.shape || "classic").toLowerCase();
+  const s = Math.max(0.35, Math.min(5, Number(t.scale) || 1));
+  const fill = t.color || "#111";
+  const light = _shapeIsLight(fill);
+  const stroke = light ? "rgba(0,0,0,.55)" : "rgba(255,255,255,.92)";
+  ctx.save();
+  ctx.translate(px, py);
+  ctx.rotate(-((Number(t.h) || 0) * Math.PI / 180));
+  ctx.scale(s, s);
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  const outline = (w) => { ctx.strokeStyle = stroke; ctx.lineWidth = (w || 1.1) / s; ctx.stroke(); };
+  if(shape === "circle"){
+    ctx.beginPath(); ctx.arc(0, 0, 7, 0, Math.PI * 2);
+    ctx.fillStyle = fill; ctx.fill(); outline();
+  } else if(shape === "square"){
+    ctx.beginPath(); ctx.rect(-6, -6, 12, 12);
+    ctx.fillStyle = fill; ctx.fill(); outline();
+  } else if(shape === "triangle"){
+    ctx.beginPath(); ctx.moveTo(9, 0); ctx.lineTo(-6, 7); ctx.lineTo(-6, -7); ctx.closePath();
+    ctx.fillStyle = fill; ctx.fill(); outline();
+  } else if(shape === "turtle"){
+    // الجسم
+    ctx.beginPath(); ctx.ellipse(0, 0, 8, 5.5, 0, 0, Math.PI * 2);
+    ctx.fillStyle = fill; ctx.fill(); outline(1.2);
+    // خطوط الدرع
+    ctx.beginPath(); ctx.ellipse(0, 0, 4.5, 3, 0, 0, Math.PI * 2); outline(0.9);
+    // الرأس
+    ctx.beginPath(); ctx.arc(9, 0, 2.8, 0, Math.PI * 2); ctx.fill(); outline(1);
+    // الأرجل
+    [[-4, -4.6], [-4, 4.6], [3, -4.6], [3, 4.6]].forEach(function(p){
+      ctx.beginPath(); ctx.ellipse(p[0], p[1], 2.3, 1.5, 0, 0, Math.PI * 2);
+      ctx.fill(); ctx.strokeStyle = stroke; ctx.lineWidth = 0.8 / s; ctx.stroke();
+    });
+    // الذيل
+    ctx.beginPath(); ctx.moveTo(-8, 0); ctx.lineTo(-11, 1.6); ctx.lineTo(-11, -1.6); ctx.closePath();
+    ctx.fill(); outline(0.8);
+  } else if(shape === "eye"){
+    // شكل عين 👁
+    ctx.beginPath();
+    ctx.moveTo(-9, 0);
+    ctx.quadraticCurveTo(0, 7.5, 9, 0);
+    ctx.quadraticCurveTo(0, -7.5, -9, 0);
+    ctx.closePath();
+    ctx.fillStyle = "#ffffff"; ctx.fill();
+    ctx.strokeStyle = fill; ctx.lineWidth = 1.5 / s; ctx.stroke();
+    // القزحية
+    ctx.beginPath(); ctx.arc(1.2, 0, 3.1, 0, Math.PI * 2);
+    ctx.fillStyle = fill; ctx.fill();
+    // لمعة
+    ctx.beginPath(); ctx.arc(2.3, -0.9, 0.9, 0, Math.PI * 2);
+    ctx.fillStyle = "#ffffff"; ctx.fill();
+  } else {
+    // classic / arrow
+    ctx.beginPath();
+    ctx.moveTo(10, 0); ctx.lineTo(-6, 5.5); ctx.lineTo(-3, 0); ctx.lineTo(-6, -5.5);
+    ctx.closePath();
+    ctx.fillStyle = fill; ctx.fill(); outline(1);
+  }
+  ctx.restore();
+}
+
 function renderTurtle(p){
   if(!p || fwDismissed) return;
   openFloatWin("turtle");
+  const ttl = $("#fwTitle");
+  if(ttl) ttl.textContent = p.title || "🐢 turtle";
   const wrap = $("#turtleWrap"), cv = $("#turtleCanvas");
   wrap.classList.add("show");
   if(state.running) showFloatingStop();
@@ -2284,6 +3938,7 @@ function renderTurtle(p){
   const srcW = Math.min(p.w || 640, 1600), srcH = Math.min(p.h || 480, 1200);
   const W = fwForce ? fwForce.w : srcW;
   const H = fwForce ? fwForce.h : srcH;
+  _fitFloatToContent(W, H);
   const badge = $("#fwSize");
   if(badge) badge.textContent = W + "×" + H;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -2346,38 +4001,27 @@ function renderTurtle(p){
       ctx.textAlign = tx.align === "center" ? "center" : tx.align === "right" ? "right" : "left";
       ctx.textBaseline = "alphabetic";
       const px = cx + tx.x, py = cy - tx.y;
-      if(wantItalic && !hasItalicFace){
-        // ميل صناعي مضمون (بعض محركات الرسم لا تولّد italic للعربية)
-        ctx.save();
-        ctx.translate(px, py);
-        ctx.transform(1, 0, -0.2, 1, 0, 0);
-        ctx.fillText(tx.text, 0, 0);
-        ctx.restore();
-      } else {
-        ctx.fillText(tx.text, px, py);
-      }
+      // دعم الأسطر المتعددة في turtle.write ("سطر\nسطر")
+      const lines = String(tx.text == null ? "" : tx.text).replace(/\t/g, "    ").split("\n");
+      const lineH = size * 1.22;
+      lines.forEach((line, idx) => {
+        const yy = py + idx * lineH;
+        if(wantItalic && !hasItalicFace){
+          // ميل صناعي مضمون (بعض محركات الرسم لا تولّد italic للعربية)
+          ctx.save();
+          ctx.translate(px, yy);
+          ctx.transform(1, 0, -0.2, 1, 0, 0);
+          ctx.fillText(line, 0, 0);
+          ctx.restore();
+        } else {
+          ctx.fillText(line, px, yy);
+        }
+      });
     });
     try{ ctx.letterSpacing = "0px"; }catch(e){}
     ctx.textAlign = "left";
-    // السلحفاة
-    if(t.shown !== false){
-      ctx.save();
-      ctx.translate(cx + t.x, cy - t.y);
-      ctx.rotate(-(t.h || 0) * Math.PI / 180);
-      const s = Math.max(1, (t.w || 1) / 1.4);
-      ctx.beginPath();
-      ctx.moveTo(9 * s, 0);
-      ctx.lineTo(-6 * s, 5.5 * s);
-      ctx.lineTo(-3 * s, 0);
-      ctx.lineTo(-6 * s, -5.5 * s);
-      ctx.closePath();
-      ctx.fillStyle = t.color || "#111";
-      ctx.fill();
-      ctx.strokeStyle = "rgba(255,255,255,.85)";
-      ctx.lineWidth = 1;
-      ctx.stroke();
-      ctx.restore();
-    }
+    // السلحفاة — أشكال turtle الحقيقية + eye
+    if(t.shown !== false) _drawTurtleShape(ctx, t, cx + t.x, cy - t.y);
   });
 }
 $("#btnTurtleDl").addEventListener("click", () => {
@@ -2446,27 +4090,63 @@ async function _turtleCall(ref, args){
 }
 $("#turtleCanvas").addEventListener("click", e => {
   const p = lastPreview.turtle, cv = e.currentTarget, g = cv._geom;
-  if(!p || !p.clicks || !p.clicks.length || !g) return;
+  if(!p || !g) return;
+  // ركّز اللوحة دائمًا حتى تعمل onkey ولو لم يوجد onclick
+  cv.focus();
+  if(!p.clicks || !p.clicks.length) return;
   const rect = cv.getBoundingClientRect();
   const ux = Math.round(((e.clientX - rect.left) / g.scale - g.W / 2) * 100) / 100;
   const uy = Math.round((g.H / 2 - (e.clientY - rect.top) / g.scale) * 100) / 100;
-  cv.focus();
   // كل معالجات onclick المسجّلة (turtle يستدعيها كلها)
   p.clicks.forEach(ref => _turtleCall(ref, [ux, uy]));
 });
+function _turtleKeyName(e){
+  const k = e.key || "";
+  const map = {ArrowUp:"Up", ArrowDown:"Down", ArrowLeft:"Left", ArrowRight:"Right",
+    Enter:"Return", Escape:"Escape", Backspace:"BackSpace", Tab:"Tab",
+    Delete:"Delete", Home:"Home", End:"End", PageUp:"Prior", PageDown:"Next", Insert:"Insert"};
+  if(map[k]) return map[k];
+  if(k === " " || k === "Spacebar") return "space";
+  return k;
+}
 $("#turtleCanvas").addEventListener("keydown", e => {
   const p = lastPreview.turtle;
   if(!p || !p.keys || !p.keys.length) return;
-  if(e.key.length === 1 || ["Enter","Space","Left","Right","Up","Down"].includes(e.key)){
-    e.preventDefault();
-    _turtleCall(p.keys[0], []);
-  }
+  const pressed = _turtleKeyName(e);
+  const hits = [];
+  p.keys.forEach(b => {
+    const ref = typeof b === "string" ? b : (b && b.ref);
+    const want = typeof b === "string" ? "" : ((b && b.key) || "");
+    if(!ref) return;
+    if(!want){ hits.push(ref); return; }
+    if(want === pressed){ hits.push(ref); return; }
+    // المفاتيح المسمّاة (Up, Return…) غير حساسة لحالة الأحرف
+    if(want.length > 1 && want.toLowerCase() === pressed.toLowerCase()) hits.push(ref);
+  });
+  if(!hits.length) return;
+  e.preventDefault();
+  hits.forEach(ref => _turtleCall(ref, []));
 });
 
 /* ───────── رسم tkinter Light ───────── */
+function _turtleHasContent(p){
+  return !!(p && ((p.turtles && p.turtles.length) || (p.clicks && p.clicks.length) ||
+                  (p.keys && p.keys.length)));
+}
+
+function _tkSetRef(w, value){
+  if(!currentRun || !w || !w._set) return;
+  fetch(`/api/run/${currentRun.id}/event`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ type: "call", ref: w._set, args: [String(value)] })
+  }).catch(() => {});
+}
+
 function renderTK(p){
   if(!p || fwDismissed) return;
   openFloatWin("tk");
+  const ttl = $("#fwTitle");
+  if(ttl) ttl.textContent = (p.windows && p.windows[0] && p.windows[0].title) || "🪟 tkinter";
   $("#previewEmpty").style.display = "none";
   if(state.running) showFloatingStop();
   $("#turtleWrap").classList.remove("show");
@@ -2478,6 +4158,14 @@ function renderTK(p){
   (p.windows || []).forEach(win => {
     const div = document.createElement("div");
     div.className = "tkwindow";
+    // احترام root.geometry("600x400") في وضع PyMo Light
+    if(win.geo){
+      const gm = String(win.geo).match(/^(\d+)x(\d+)/);
+      if(gm){
+        div.style.width = Math.max(160, parseInt(gm[1], 10)) + "px";
+        div.style.minHeight = Math.max(60, parseInt(gm[2], 10) - 28) + "px";
+      }
+    }
     div.innerHTML = `<div class="tk-title"><span class="tdots"><i></i><i></i><i></i></span><span class="tkname"></span></div><div class="tk-body"></div>`;
     div.querySelector(".tkname").textContent = win.title || "Tk";
     const body = div.querySelector(".tk-body");
@@ -2504,13 +4192,25 @@ function renderTK(p){
         el.className = "tkw";
         el.textContent = w.text || "";
       } else if(["entry","ttk_entry","combobox"].includes(kind)){
-        el = document.createElement("div");
+        el = document.createElement("input");
         el.className = "tkw entryw";
-        el.textContent = w.text || "";
+        el.value = w.text || "";
+        el.setAttribute("dir", "ltr");
+        const send = (() => { let tm = null; return v => {
+          clearTimeout(tm);
+          tm = setTimeout(() => _tkSetRef(w, v), 200);
+        }; })();
+        el.addEventListener("input", () => send(el.value));
       } else if(["text","listbox"].includes(kind)){
-        el = document.createElement("div");
+        el = document.createElement("textarea");
         el.className = "tkw textw";
-        el.textContent = w.text || "";
+        el.value = w.text || "";
+        el.setAttribute("dir", "ltr");
+        const send = (() => { let tm = null; return v => {
+          clearTimeout(tm);
+          tm = setTimeout(() => _tkSetRef(w, v), 200);
+        }; })();
+        el.addEventListener("input", () => send(el.value));
       } else if(["canvas"].includes(kind)){
         el = renderTKCanvas(w);
       } else if(["frame","labelframe","ttk_frame"].includes(kind)){
@@ -2593,7 +4293,10 @@ async function startWindowPreview(rid){
   try{
     const r = await fetch(`/api/run/${rid}/token`);
     const d = await r.json();
-    if(d.ok){ winToken = d.token; }
+    if(d.ok){
+      winToken = d.token;
+      if(d.title) $("#fwTitle").textContent = "🖥️ " + d.title;
+    }
   }catch(e){}
   if(!winToken){ $("#winWaiting").innerHTML = `<div>تعذّر تجهيز النافذة — تأكد من تثبيت Xvfb على الخادم.</div>`; return; }
   let first = true;
@@ -2664,6 +4367,8 @@ $("#winFrame").addEventListener("keydown", async e => {
 let pkgLoaded = false;
 let pkgData = [];
 let pipPollTimer = null;
+let pypiTimer = null;
+let _pypiPendingTimer = null;
 
 async function loadPackages(){
   pkgLoaded = true;
@@ -2675,7 +4380,12 @@ async function loadPackages(){
     $("#pkgCount").textContent = d.count || pkgData.length;
     renderPkgList($("#pkgSearch").value || "");
   }catch(e){ $("#pkgList").innerHTML = `<span class="pkg-more">تعذّر تحميل الحزم</span>`; }
+  // اقتراحات PyPI عند فتح التبويب أول مرة
+  try{
+    if($("#pypiResults") && !$("#pypiResults").children.length) pypiSearch("");
+  }catch(e){}
 }
+
 function renderPkgList(q){
   q = (q||"").toLowerCase();
   const list = $("#pkgList");
@@ -2692,23 +4402,74 @@ function renderPkgList(q){
     el.title = p.summary || "";
     el.querySelector(".x").addEventListener("click", async ev => {
       ev.stopPropagation();
-      if(!confirm(`إزالة الحزمة ${p.name}؟`)) return;
+      const ok = await pyraDialog({
+        title: "🗑️ إزالة الحزمة",
+        message: `إزالة ${p.name} من البيئة؟`,
+        input: false, okText: "إزالة", danger: true
+      });
+      if(!ok) return;
       const r = await fetch("/api/pip/uninstall", {method:"POST", headers:{"Content-Type":"application/json"},
         body: JSON.stringify({name: p.name})});
       const d = await r.json();
-      if(d.ok){ toast("ok","أُزيلت", p.name, 2000); loadPackages(); }
+      if(d.ok){ toast("ok","أُزيلت", p.name, 2000); loadPackages(); refreshCompletions(); }
       else toast("err","تعذّرت الإزالة", d.error || d.output || "");
     });
     list.appendChild(el);
   }
   if(!list.children.length) list.innerHTML = `<span class="pkg-more">لا نتائج</span>`;
 }
-$("#pkgSearch").addEventListener("input", e => renderPkgList(e.target.value));
 
-$("#btnPipInstall").addEventListener("click", async () => {
-  const raw = $("#pipName").value.trim();
-  if(!raw){ toast("warn","اكتب اسم حزمة","مثل: requests أو numpy==1.26"); return; }
-  const pkgs = raw.split(/[,\s]+/).filter(Boolean);
+/* ───────── بحث PyPI ───────── */
+async function pypiSearch(q){
+  const box = $("#pypiResults");
+  if(!box) return;
+  box.innerHTML = `<span class="pkg-more">${q ? "جارٍ البحث في PyPI…" : "جارٍ تحميل الحزم الشائعة…"}</span>`;
+  try{
+    const r = await fetch(`/api/pypi/search?q=${encodeURIComponent(q)}`);
+    const d = await r.json();
+    if(d.pending){
+      if((d.results||[]).length) renderPypiResults(d.results, true);
+      else box.innerHTML = `<span class="pkg-more">أجهّز فهرس PyPI الكامل (مرة واحدة)…</span>`;
+      clearTimeout(_pypiPendingTimer);
+      _pypiPendingTimer = setTimeout(() => pypiSearch(q), 1500);
+      return;
+    }
+    renderPypiResults(d.results || []);
+  }catch(e){
+    box.innerHTML = `<span class="pkg-more">تعذّر البحث — تحقق من الاتصال بالإنترنت</span>`;
+  }
+}
+
+function renderPypiResults(items, loadingMore){
+  const box = $("#pypiResults");
+  box.innerHTML = "";
+  if(!items.length){
+    box.innerHTML = `<span class="pkg-more">لا نتائج — جرّب اسمًا آخر أو اكتب الاسم في خانة التثبيت المباشر</span>`;
+    return;
+  }
+  items.forEach(it => {
+    const el = document.createElement("div");
+    el.className = "pypi-card";
+    el.innerHTML = `<div class="pypi-info"><div class="pypi-name"><b></b><small></small></div><p></p></div>
+                    <button class="btn pypi-install">تثبيت</button>`;
+    el.querySelector("b").textContent = it.name;
+    el.querySelector("small").textContent = it.version || "";
+    el.querySelector("p").textContent = it.summary || (it.popular ? "" : "من PyPI");
+    el.querySelector(".pypi-install").addEventListener("click", () => {
+      $("#pipName").value = it.name;
+      installPipPackages([it.name]);
+    });
+    box.appendChild(el);
+  });
+  if(loadingMore){
+    box.insertAdjacentHTML("beforeend",
+      `<span class="pkg-more">… فهرس PyPI قيد التحميل، ستظهر نتائج أكثر تلقائيًا</span>`);
+  }
+}
+
+/* ───────── التثبيت ───────── */
+async function installPipPackages(pkgs, onDone){
+  if(!pkgs || !pkgs.length) return;
   const log = $("#pipLog");
   log.classList.add("show");
   log.textContent = `$ pip install ${pkgs.join(" ")}\n`;
@@ -2717,7 +4478,12 @@ $("#btnPipInstall").addEventListener("click", async () => {
     const r = await fetch("/api/pip/install", {method:"POST", headers:{"Content-Type":"application/json"},
       body: JSON.stringify({packages: pkgs})});
     const d = await r.json();
-    if(!d.ok){ log.textContent += "✗ " + (d.error||"فشل") + "\n"; $("#btnPipInstall").disabled = false; return; }
+    if(!d.ok){
+      log.textContent += "✗ " + (d.error||"فشل") + "\n";
+      $("#btnPipInstall").disabled = false;
+      if(onDone) onDone(false, []);
+      return;
+    }
     let start = 0;
     if(pipPollTimer) clearInterval(pipPollTimer);
     pipPollTimer = setInterval(async () => {
@@ -2734,19 +4500,49 @@ $("#btnPipInstall").addEventListener("click", async () => {
           clearInterval(pipPollTimer); pipPollTimer = null;
           $("#btnPipInstall").disabled = false;
           if(dd.code === 0){
-            toast("ok","تم التثبيت ✓", pkgs.join("، "), 3000);
+            const imp = (dd.lines||[]).slice().reverse().find(l => l.indexOf("استيراد") >= 0);
+            toast("ok", "تم التثبيت ✓", imp ? imp.replace("✓ ", "") : pkgs.join("، "), 4600);
             $("#pipName").value = "";
             loadPackages();
-            refreshCompletions();   // أوامر الحزمة الجديدة تظهر في الإكمال فورًا
+            refreshCompletions();       // أوامر الحزمة الجديدة تظهر فورًا
+            checkMissingImports();
+            pypiSearch($("#pypiQuery").value.trim());
+            if(onDone) onDone(true, dd.lines || []);
+          } else {
+            toast("err", "فشل التثبيت", "راجع سجل pip أدناه");
+            if(onDone) onDone(false, dd.lines || []);
           }
-          else toast("err","فشل التثبيت","راجع سجل pip أدناه");
         }
       }catch(err){}
     }, 650);
   }catch(e){
     toast("err","خطأ اتصال", String(e));
     $("#btnPipInstall").disabled = false;
+    if(onDone) onDone(false, []);
   }
+}
+
+$("#pkgSearch").addEventListener("input", e => renderPkgList(e.target.value));
+$("#pypiQuery").addEventListener("input", e => {
+  clearTimeout(pypiTimer);
+  const q = e.target.value.trim();
+  pypiTimer = setTimeout(() => pypiSearch(q), 450);
+});
+$("#pypiQuery").addEventListener("keydown", e => {
+  if(e.key === "Enter"){ e.preventDefault(); pypiSearch(e.target.value.trim()); }
+});
+$("#btnPypiSearch").addEventListener("click", () => pypiSearch($("#pypiQuery").value.trim()));
+$("#pipName").addEventListener("keydown", e => {
+  if(e.key === "Enter"){ e.preventDefault(); $("#btnPipInstall").click(); }
+});
+$("#btnPipInstall").addEventListener("click", () => {
+  const raw = $("#pipName").value.trim();
+  if(!raw){
+    toast("warn","ابحث أو اكتب اسم حزمة","مثل: requests أو numpy==1.26");
+    $("#pypiQuery").focus();
+    return;
+  }
+  installPipPackages(raw.split(/[,\s]+/).filter(Boolean));
 });
 
 /* ═══════════ شاشة الإعدادات: المنطق ═══════════ */
@@ -2948,7 +4744,7 @@ async function init(){
       await openFile(pick);
     }else{
       // لا ملفات؟ أنشئ main.py افتراضيًا بدل إعادة تحميل لا نهائية
-      const starter = "# ⚡ مرحبًا في Pyra\n# اكتب كودك هنا ثم اضغط ▶ تشغيل\nprint('مرحبا بالعالم!')\n";
+      const starter = "# ⚡ مرحبًا في PyMo\n# اكتب كودك هنا ثم اضغط ▶ تشغيل\nprint('مرحبا بالعالم!')\n";
       await fetch("/api/file", {
         method:"POST", headers:{"Content-Type":"application/json"},
         body: JSON.stringify({ws:WS, name:"main.py", content: starter})
@@ -2969,6 +4765,7 @@ async function init(){
   // قاعدة الإكمال: أوامر Python/turtle/tkinter كاملة + أي مكتبة مثبتة
   preloadCompletions();
   parseImports(editor.getValue());
+  scanUserSigs(editor.getValue());
   // حمّل وجوه الخطوط العربية مسبقًا حتى يرسمها canvas بالنمط الصحيح
   if(document.fonts){
     ["400 48px Cairo","700 48px Cairo","italic 400 48px Amiri","700 48px Amiri",
@@ -2977,7 +4774,7 @@ async function init(){
      "400 48px Arimo","700 48px Arimo","italic 400 48px Arimo",
      "400 48px Tinos","700 48px Tinos","italic 400 48px Tinos",
      "400 48px Cousine","700 48px Cousine","italic 400 48px Cousine"].forEach(f => {
-      try{ document.fonts.load(f, "مرحبا Pyra"); }catch(e){}
+      try{ document.fonts.load(f, "مرحبا PyMo"); }catch(e){}
     });
     document.fonts.ready.then(() => { if(lastPreview.turtle) renderTurtle(lastPreview.turtle); });
   }

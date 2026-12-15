@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-pyra_server.py — خادم Pyra المدمج داخل تطبيق أندرويد.
+pyra_server.py — خادم PyMo المدمج داخل تطبيق أندرويد.
 
 يعمل بـPython خالص (stdlib فقط) ويقدّم:
-  • واجهة Pyra كاملة (مضمّنة في مجلد web/)
+  • واجهة PyMo كاملة (مضمّنة في مجلد web/)
   • تشغيل أكواد المستخدم في نفس المفسّر المدمج (بلا subprocess)
   • إدخال تفاعلي عبر آلية إشارات/ملفات بسيطة تعمل داخل التطبيق
   • إدارة ملفات داخل مجلد التطبيق
@@ -37,6 +37,11 @@ for _p in (BASE, LIB, os.path.join(LIB, "lib-dynload"), os.path.join(BASE, "site
         sys.path.insert(0, _p)
 PORT = int(os.environ.get("PYRA_PORT", "8000"))
 TOKEN = secrets.token_hex(12)
+try:
+    from pyra_pypi_top import POPULAR as PYPI_POPULAR
+except Exception:
+    PYPI_POPULAR = []
+
 RUNS = {}
 RUNS_LK = threading.Lock()
 COMPLETE_CACHE = {}      # (module, attr) -> قائمة الأعضاء من dir()
@@ -61,7 +66,8 @@ def _complete_members(mod, attr=""):
     o = importlib.import_module(mod)
     for part in [x for x in (attr or "").split(".") if x]:
         o = getattr(o, part)
-    return sorted([n for n in dir(o) if not n.startswith("_")],
+    return sorted([n for n in dir(o)
+                   if not n.startswith("_") or (n.startswith("__") and n.endswith("__"))],
                   key=str.lower)
 MAX_BODY = 8 * 1024 * 1024
 
@@ -100,7 +106,7 @@ def _seed_ws(p):
     try:
         if not os.listdir(p):
             with open(os.path.join(p, "main.py"), "w", encoding="utf-8") as f:
-                f.write("# مرحبًا في Pyra\nprint('مرحبا بالعالم!')\n")
+                f.write("# مرحبًا في PyMo\nprint('مرحبا بالعالم!')\n")
     except Exception:
         pass
 
@@ -109,6 +115,70 @@ def _ws_rel(p):
     if p == WS_ROOT:
         return "my_workspace"
     return os.path.relpath(p, WS_ROOT).replace(os.sep, "/")
+
+
+SIG_CACHE = {}
+
+
+def _sig_names(text):
+    i, j = text.find("("), text.rfind(")")
+    if i < 0 or j < 0:
+        return []
+    inner = text[i + 1:j]
+    parts = re.split(r",(?![^\[\]]*\])", inner)
+    names = []
+    for p in parts:
+        p = p.strip()
+        if not p or p in ("/", "*"):
+            continue
+        m = re.match(r"\*{0,2}\s*([A-Za-z_]\w*)", p)
+        if not m:
+            continue
+        nm = m.group(1)
+        if nm not in names:
+            names.append(nm)
+        # وسائط اختيارية مثل stop[, step]
+        if ":" not in p:
+            for grp in re.findall(r"\[([^\]]*)\]", p):
+                for mm in re.finditer(r"[A-Za-z_]\w*", grp):
+                    x = mm.group(0)
+                    if x not in names:
+                        names.append(x)
+    return names
+
+
+def _signature_info(name, obj):
+    import inspect
+    doc = inspect.getdoc(obj) or ""
+    sigs = []
+    try:
+        sg = inspect.signature(obj)
+        plist = list(sg.parameters.values())
+        if plist and plist[0].name in ("self", "cls"):
+            sg = sg.replace(parameters=plist[1:])
+        params = [p.name for p in sg.parameters.values()
+                  if p.name not in ("self", "cls")]
+        sigs.append({"text": name + str(sg), "params": params})
+    except Exception:
+        pass
+    if not sigs:
+        ts = getattr(obj, "__text_signature__", None)
+        if ts:
+            t = ts.strip()
+            t = re.sub(r"\(\s*\$module\s*,?\s*", "(", t)
+            t = t.replace("$module, ", "").replace("$module", "")
+            if not t.startswith(name):
+                t = name + t
+            sigs.append({"text": t, "params": _sig_names(t)})
+    if not sigs:
+        for ln in doc.splitlines()[:8]:
+            ln = ln.strip()
+            if re.match(rf"^{re.escape(name)}\s*\(", ln):
+                ln2 = ln.split("->")[0].split("-->")[0].strip()
+                sigs.append({"text": ln2, "params": _sig_names(ln2)})
+                if len(sigs) >= 3:
+                    break
+    return {"signatures": sigs, "doc": doc.strip()[:700]}
 
 
 def safe_ws(rel=""):
@@ -268,7 +338,7 @@ def run_python(st, path):
             raise EOFError("انتهت مهلة الإدخال")
         st.pending_input = None
         val = box.get("v", "")
-        st.push("echo", val + "\n")
+        # الواجهة تعرض القيمة المُدخلة بنفسها؛ لا نكررها هنا
         return val
 
     def work():
@@ -311,7 +381,7 @@ def run_python(st, path):
             shim_tk.reset()
             shim_tk.install()
         except Exception as e:
-            sys.stderr.write("[Pyra] تعذر تحميل شيم tkinter: %s\n" % e)
+            sys.stderr.write("[PyMo] تعذر تحميل شيم tkinter: %s\n" % e)
         g = {"__name__": "__main__", "__file__": path, "__builtins__": builtins}
         try:
             with open(path, "r", encoding="utf-8", errors="replace") as f:
@@ -373,6 +443,18 @@ def run_python(st, path):
 # تحتاج ترجمة C لن تنجح (لا compiler على الهاتف) — رسالة واضحة تظهر في السجل.
 PIP_RUN = {"active": False, "lines": [], "done": True, "code": None}
 
+_EMB_IMPORT_MAP = {
+    "pillow": "PIL", "opencv-python": "cv2", "scikit-learn": "sklearn",
+    "beautifulsoup4": "bs4", "python-dateutil": "dateutil", "pyyaml": "yaml",
+    "python-docx": "docx", "python-pptx": "pptx", "pymupdf": "fitz",
+    "psycopg2-binary": "psycopg2", "kafka-python": "kafka",
+    "python-telegram-bot": "telegram", "discord.py": "discord", "yt-dlp": "yt_dlp",
+    "pyzmq": "zmq", "python-socketio": "socketio",
+    "google-api-python-client": "googleapiclient",
+    "pandas-datareader": "pandas_datareader", "python-multipart": "multipart",
+    "scikit-image": "skimage", "imageio-ffmpeg": "imageio_ffmpeg",
+}
+
 
 class _PipWriter:
     def __init__(self):
@@ -427,6 +509,19 @@ def pip_install(pkgs, uninstall=False):
             if sitepkg not in sys.path:
                 sys.path.insert(0, sitepkg)
             importlib.invalidate_caches()
+            if rc == 0 and not uninstall and pkgs:
+                try:
+                    base = re.split(r"[<>=!~ ]", str(pkgs[0]), 1)[0].strip()
+                    mod = _EMB_IMPORT_MAP.get(base.lower(), base.replace("-", "_"))
+                    m = importlib.import_module(mod)
+                    cnt = len([x for x in dir(m)
+                               if not x.startswith("_") or
+                               (x.startswith("__") and x.endswith("__"))])
+                    PIP_RUN["lines"].append(
+                        "✓ استيراد ناجح: %s — %d أمرًا متاحًا للإكمال\n" % (mod, cnt))
+                except Exception as e:
+                    PIP_RUN["lines"].append(
+                        "⚠ تم التثبيت لكن الاستيراد فشل: %s — قد لا تعمل هذه الحزمة على أندرويد\n" % e)
         finally:
             OUT_ROUTER.set_writer(None)
             ERR_ROUTER.set_writer(None)
@@ -582,6 +677,110 @@ class Handler(BaseHTTPRequestHandler):
                         names.add(extra)
                     MODULES_CACHE["names"] = sorted(names, key=str.lower)
                 return self.send_json({"ok": True, "modules": MODULES_CACHE["names"]})
+            if p == "/api/imports":
+                names = (q.get("modules") or [""])[0]
+                out = {}
+                for raw in [x.strip() for x in names.split(",") if x.strip()][:40]:
+                    if not re.fullmatch(r"[A-Za-z_][\w.]*", raw):
+                        continue
+                    top = raw.split(".")[0]
+                    if top in ("turtle", "tkinter", "Tkinter", "builtins", "__future__"):
+                        out[raw] = {"installed": True, "stdlib": True, "error": None}
+                        continue
+                    stdlib = top in getattr(sys, "stdlib_module_names", ())
+                    try:
+                        import importlib.util
+                        spec = importlib.util.find_spec(top)
+                        installed = spec is not None
+                        err = None
+                    except Exception as e:
+                        installed = False
+                        err = str(e) or e.__class__.__name__
+                    out[raw] = {"installed": installed, "stdlib": stdlib, "error": err}
+                return self.send_json({"ok": True, "modules": out})
+            if p == "/api/signature":
+                mod = (q.get("module") or ["builtins"])[0].strip() or "builtins"
+                nm = (q.get("name") or [""])[0].strip()
+                if not re.fullmatch(r"[A-Za-z_][\w.]*", mod) or \
+                        not re.fullmatch(r"[A-Za-z_][\w.]*", nm):
+                    return self.send_json({"ok": False, "error": "اسم غير صالح"}, 400)
+                key = (mod, nm)
+                if key in SIG_CACHE:
+                    return self.send_json({"ok": True, **SIG_CACHE[key]})
+                try:
+                    if mod == "builtins":
+                        import builtins as o
+                    elif mod in ("turtle", "tkinter", "Tkinter"):
+                        import shim_tk as o
+                    else:
+                        import importlib
+                        o = importlib.import_module(mod)
+                    for part in nm.split("."):
+                        o = getattr(o, part)
+                    payload = {"module": mod, "name": nm,
+                               **_signature_info(nm.split(".")[-1], o)}
+                except Exception as e:
+                    payload = {"module": mod, "name": nm, "signatures": [],
+                               "doc": "", "error": str(e)}
+                SIG_CACHE[key] = payload
+                return self.send_json({"ok": True, **payload})
+            if p == "/api/pypi/search":
+                qq = (q.get("q") or [""])[0].strip().lower()
+                try:
+                    lim = min(60, max(1, int((q.get("limit") or ["30"])[0])))
+                except Exception:
+                    lim = 30
+                rows = []
+                if not qq:
+                    rows = [{"name": n, "summary": sm, "version": v, "popular": True}
+                            for n, sm, v in PYPI_POPULAR[:40]]
+                else:
+                    starts, contains = [], []
+                    for n, sm, v in PYPI_POPULAR:
+                        nl = n.lower()
+                        item = {"name": n, "summary": sm, "version": v, "popular": True}
+                        if nl.startswith(qq):
+                            starts.append(item)
+                        elif qq in nl or qq in (sm or "").lower():
+                            contains.append(item)
+                    # أضف الحزم المثبتة المطابقة (حتى لو غير موجودة في القائمة)
+                    try:
+                        from importlib import metadata
+                        seen = {x["name"] for x in starts + contains}
+                        for dist in metadata.distributions():
+                            nm = (dist.metadata.get("Name") or "").strip()
+                            if nm and qq in nm.lower() and nm not in seen:
+                                contains.append({"name": nm, "summary": "مثبتة",
+                                                 "version": dist.version, "popular": False})
+                    except Exception:
+                        pass
+                    rows = (starts + contains)[:lim]
+                    # اسم مباشر: أتح أي اسم حزمة صالح للتثبيت حتى لو لم يكن في القائمة
+                    if re.fullmatch(r"[a-z0-9][a-z0-9._\-]{0,99}", qq) and \
+                            not any((x.get("name") or "").lower() == qq for x in rows):
+                        rows.insert(0, {"name": qq,
+                                        "summary": "تثبيت مباشر بالاسم من PyPI",
+                                        "version": "", "popular": False})
+                        rows = rows[:lim]
+                return self.send_json({"ok": True, "pending": False,
+                                       "results": rows, "source": "curated"})
+            if p == "/api/pypi/info":
+                nm = (q.get("name") or [""])[0].strip()
+                if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._\-]{0,99}", nm or ""):
+                    return self.send_json({"ok": False, "error": "اسم غير صالح"}, 400)
+                info = {"name": nm, "version": "", "summary": ""}
+                for n, sm, v in PYPI_POPULAR:
+                    if n.lower() == nm.lower():
+                        info.update({"name": n, "summary": sm, "version": v})
+                        break
+                try:
+                    from importlib import metadata
+                    ver = metadata.version(nm)
+                    info["version"] = ver
+                    info["summary"] = info["summary"] or "مثبتة"
+                except Exception:
+                    pass
+                return self.send_json({"ok": True, "info": info})
             if p == "/api/complete":
                 mods = (q.get("modules") or [""])[0].strip()
                 if mods:
@@ -859,9 +1058,9 @@ def ensure_workspace():
     if not os.path.exists(main):
         with open(main, "w", encoding="utf-8") as f:
             f.write(
-"""# ⚡ مرحبًا في Pyra — بايثون كامل داخل تطبيقك (بدون Termux)
+"""# ⚡ مرحبًا في PyMo — بايثون كامل داخل تطبيقك (بدون Termux)
 import sys
-print("🐍 بايثون", sys.version.split()[0], "يعمل داخل Pyra على أندرويد!")
+print("🐍 بايثون", sys.version.split()[0], "يعمل داخل PyMo على أندرويد!")
 
 name = input("ما اسمك؟ ")
 print(f"أهلًا {name}! 👋")
@@ -880,7 +1079,7 @@ def main():
     _log("workspace ready: " + WS)
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     _log("BOUND 127.0.0.1:%d — serving" % PORT)
-    sys.stderr.write("Pyra embedded server on http://127.0.0.1:%d\n" % PORT)
+    sys.stderr.write("PyMo embedded server on http://127.0.0.1:%d\n" % PORT)
     sys.stderr.flush()
     try:
         # نبضة حياة كل 20 ثانية — تكشف إن كان serve_forever يعمل بدل التجمّد

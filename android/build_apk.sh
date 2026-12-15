@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ═══════════════════════════════════════════════════════════════════════
-# بناء Pyra.apk المدمج بالكامل — بلا Gradle:
+# بناء PyMo.apk المدمج بالكامل — بلا Gradle:
 #   aapt2 ← موارد  |  javac+d8 ← classes.dex  |  clang NDK ← libpyra_embed.so
 #   + jniLibs (محرك بايثون) + assets/pyra_env.zip  →  zipalign + apksigner
 #
@@ -22,7 +22,7 @@ BUILD="$ROOT/build"
 rm -rf "$BUILD" && mkdir -p "$BUILD"/{gen,classes,dex,res-compiled,apk,jniLibs}
 
 AAPT2="$BT/aapt2"; D8="$BT/d8"; ZIPALIGN="$BT/zipalign"; APKSIGNER="$BT/apksigner"
-MIN_SDK=24; TARGET_SDK=34; VERSION_CODE=45; VERSION_NAME="4.5"
+MIN_SDK=24; TARGET_SDK=34; VERSION_CODE=46; VERSION_NAME="4.14"
 
 # ── 0) ضمان وجود الحزم المسبقة (assets + jniLibs + set of libpython)
 if [ ! -f "$ROOT/assets/pyra_env.zip" ] || [ ! -d "$ROOT/build_env/jniLibs" ]; then
@@ -126,9 +126,9 @@ if [ ! -f "$KS" ]; then
     -dname "CN=Pyra IDE, OU=Pyra, O=Pyra, L=Cairo, C=EG" >/dev/null 2>&1
 fi
 "$APKSIGNER" sign --ks "$KS" --ks-pass pass:pyra123 --key-pass pass:pyra123 \
-  --out "$BUILD/pyra.apk" "$BUILD/apk/aligned.apk"
-"$APKSIGNER" verify "$BUILD/pyra.apk" && echo "✓ SIGNED"
+  --out "$BUILD/PyMo.apk" "$BUILD/apk/aligned.apk"
+"$APKSIGNER" verify "$BUILD/PyMo.apk" && echo "✓ SIGNED"
 
 echo
-echo "🎉 APK: $BUILD/pyra.apk"
-ls -la "$BUILD/pyra.apk"
+echo "🎉 APK: $BUILD/PyMo.apk"
+ls -la "$BUILD/PyMo.apk"

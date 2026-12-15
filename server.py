@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Pyra IDE — بايثون كامل في المتصفح: محرر أكواد احترافي + تشغيل تفاعلي +
+PyMo IDE — بايثون كامل في المتصفح: محرر أكواد احترافي + تشغيل تفاعلي +
 مدير حزم pip + دعم tkinter/turtle (وضعان: Light داخل الصفحة، أو نافذة حقيقية).
 
 التشغيل:
@@ -29,6 +29,8 @@ import sys
 import threading
 import time
 import traceback
+import urllib.parse
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 
@@ -127,7 +129,7 @@ def _seed_workspace(root):
             shutil.copyfile(sample, dst)
         else:
             with open(dst, "w", encoding="utf-8") as f:
-                f.write("# مرحبًا في Pyra\nprint('مرحبا بالعالم!')\n")
+                f.write("# مرحبًا في PyMo\nprint('مرحبا بالعالم!')\n")
     except Exception:
         pass
 
@@ -726,6 +728,14 @@ def _capture(st):
                 g = {"x": info.get("X", 0), "y": info.get("Y", 0),
                      "w": info.get("WIDTH", 0), "h": info.get("HEIGHT", 0)}
                 st.geom = g
+            try:
+                nm = subprocess.run(["xdotool", "getwindowname", win_id], env=env,
+                                    capture_output=True, text=True, timeout=3,
+                                    errors="replace").stdout.strip()
+                if nm:
+                    st.win_title = nm
+            except Exception:
+                pass
         raw = st.last_shot + ".raw.png"
         subprocess.run(["import", "-display", env["DISPLAY"], "-window", "root",
                         "-silent", raw], timeout=10, check=True)
@@ -913,7 +923,8 @@ def api_screen_token(rid):
     if not st:
         return jsonify({"ok": False}), 404
     return jsonify({"ok": True, "token": st.screen_token, "geom": st.geom,
-                    "crop": st.crop, "mode": st.mode})
+                    "crop": st.crop, "mode": st.mode,
+                    "title": getattr(st, "win_title", None)})
 
 
 @app.post("/api/run/<rid>/event")
@@ -963,6 +974,19 @@ def api_event(rid):
 # ───────────────────────────── الإكمال الذكي ─────────────────────────────
 # نستخدم dir() الحقيقي على المكتبات المثبتة، فلا نحتاج قوائم يدوية ناقصة.
 # أي حزمة تُثبَّت عبر pip تصبح أوامرها متاحة فورًا بعد إبطال الذاكرة المؤقتة.
+try:
+    from pyra_pypi_top import POPULAR as PYPI_POPULAR
+except Exception:
+    PYPI_POPULAR = []
+PYPI_POPULAR_MAP = {n.lower(): (n, summary, ver) for n, summary, ver in PYPI_POPULAR}
+
+PYPI_INDEX = {"names": None, "loading": False, "error": None, "at": 0.0}
+PYPI_INDEX_LOCK = threading.Lock()
+PYPI_INFO_CACHE = {}
+PYPI_INFO_LOCK = threading.Lock()
+PYPI_INDEX_PATH = os.path.join(WORKSPACES_DIR, ".pypi_names.txt")
+PYPI_INDEX_TTL = 7 * 24 * 3600
+
 COMPLETE_CACHE = {}
 COMPLETE_LOCK = threading.Lock()
 _COMPLETE_POOL = ThreadPoolExecutor(max_workers=4)
@@ -971,7 +995,7 @@ MODULES_CACHE = {"names": None}
 
 def _load_members(module, attr=""):
     import builtins
-    # turtle/tkinter هنا يعملان عبر شيم Pyra (لا يحتاج tkinter الأصلي المثبت
+    # turtle/tkinter هنا يعملان عبر شيم PyMo (لا يحتاج tkinter الأصلي المثبت
     # على الخادم)، فنأخذ الأسماء من الشيم نفسه — أي الأوامر المدعومة فعلًا.
     if module in ("turtle", "tkinter", "Tkinter"):
         try:
@@ -990,7 +1014,8 @@ def _load_members(module, attr=""):
     if attr:
         for part in attr.split("."):
             obj = getattr(obj, part)
-    names = [n for n in dir(obj) if not n.startswith("_")]
+    names = [n for n in dir(obj)
+             if not n.startswith("_") or (n.startswith("__") and n.endswith("__"))]
     names.sort(key=lambda x: (x.lower(), x))
     return names
 
@@ -1068,6 +1093,245 @@ def api_complete():
                     "error": err if err else None})
 
 
+# ───────────────────────────── حالة استيراد الوحدات ─────────────────────────────
+@app.get("/api/imports")
+def api_imports():
+    """هل الوحدات التي يستوردها كود المستخدم مثبتة؟ (لا يستوردها فعليًا)"""
+    names = request.args.get("modules", "")
+    out = {}
+    for raw in [x.strip() for x in names.split(",") if x.strip()][:40]:
+        if not re.fullmatch(r"[A-Za-z_][\w.]*", raw):
+            continue
+        top = raw.split(".")[0]
+        if top in ("turtle", "tkinter", "Tkinter", "builtins", "__future__"):
+            out[raw] = {"installed": True, "stdlib": True, "error": None}
+            continue
+        stdlib = top in getattr(sys, "stdlib_module_names", ())
+        try:
+            import importlib.util
+            spec = importlib.util.find_spec(top)
+            installed = spec is not None
+            err = None
+        except Exception as e:
+            installed = False
+            err = str(e) or e.__class__.__name__
+        out[raw] = {"installed": installed, "stdlib": stdlib, "error": err}
+    return jsonify({"ok": True, "modules": out})
+
+
+# ───────────────────────────── توقيع الدوال (Signature Help) ─────────────────────────────
+SIG_CACHE = {}
+SIG_LOCK = threading.Lock()
+
+
+def _sig_names(text):
+    """استخرج أسماء الوسائط من نص توقيع."""
+    i, j = text.find("("), text.rfind(")")
+    if i < 0 or j < 0:
+        return []
+    inner = text[i + 1:j]
+    parts = re.split(r",(?![^\[\]]*\])", inner)
+    names = []
+    for p in parts:
+        p = p.strip()
+        if not p or p in ("/", "*"):
+            continue
+        m = re.match(r"\*{0,2}\s*([A-Za-z_]\w*)", p)
+        if not m:
+            continue
+        nm = m.group(1)
+        if nm not in names:
+            names.append(nm)
+        # وسائط اختيارية مثل stop[, step]
+        if ":" not in p:
+            for grp in re.findall(r"\[([^\]]*)\]", p):
+                for mm in re.finditer(r"[A-Za-z_]\w*", grp):
+                    x = mm.group(0)
+                    if x not in names:
+                        names.append(x)
+    return names
+
+
+def _signature_info(name, obj):
+    import inspect
+    doc = inspect.getdoc(obj) or ""
+    sigs = []
+    try:
+        sg = inspect.signature(obj)
+        plist = list(sg.parameters.values())
+        if plist and plist[0].name in ("self", "cls"):
+            sg = sg.replace(parameters=plist[1:])
+        params = [p.name for p in sg.parameters.values()
+                  if p.name not in ("self", "cls")]
+        sigs.append({"text": name + str(sg), "params": params})
+    except Exception:
+        pass
+    if not sigs:
+        ts = getattr(obj, "__text_signature__", None)
+        if ts:
+            t = ts.strip()
+            t = re.sub(r"\(\s*\$module\s*,?\s*", "(", t)
+            t = t.replace("$module, ", "").replace("$module", "")
+            if not t.startswith(name):
+                t = name + t
+            sigs.append({"text": t, "params": _sig_names(t)})
+    if not sigs:
+        for ln in doc.splitlines()[:8]:
+            ln = ln.strip()
+            if re.match(rf"^{re.escape(name)}\s*\(", ln):
+                ln2 = ln.split("->")[0].split("-->")[0].strip()
+                sigs.append({"text": ln2, "params": _sig_names(ln2)})
+                if len(sigs) >= 3:
+                    break
+    return {"signatures": sigs, "doc": doc.strip()[:700]}
+
+
+@app.get("/api/signature")
+def api_signature():
+    module = request.args.get("module", "builtins").strip() or "builtins"
+    name = request.args.get("name", "").strip()
+    if not re.fullmatch(r"[A-Za-z_][\w.]*", module) or not re.fullmatch(r"[A-Za-z_][\w.]*", name):
+        return jsonify({"ok": False, "error": "اسم غير صالح"}), 400
+    key = (module, name)
+    with SIG_LOCK:
+        ent = SIG_CACHE.get(key)
+    if ent and time.time() - ent[0] < 12 * 3600:
+        return jsonify({"ok": True, **ent[1]})
+    try:
+        if module == "builtins":
+            import builtins as mod
+        elif module in ("turtle", "tkinter", "Tkinter"):
+            import shim_tk as mod
+        else:
+            mod = importlib.import_module(module)
+        obj = mod
+        for part in name.split("."):
+            obj = getattr(obj, part)
+        payload = {"module": module, "name": name, **_signature_info(name.split(".")[-1], obj)}
+    except Exception as e:
+        payload = {"module": module, "name": name, "signatures": [], "doc": "", "error": str(e)}
+    with SIG_LOCK:
+        SIG_CACHE[key] = (time.time(), payload)
+    return jsonify({"ok": True, **payload})
+
+
+# ───────────────────────────── فهرس PyPI (كل الحزم) ─────────────────────────────
+def _pypi_load_index():
+    """حمّل فهرس PyPI المبسّط مرة كل أسبوع واكتب أسماء الحزم في كاش محلي."""
+    try:
+        names = None
+        try:
+            if os.path.isfile(PYPI_INDEX_PATH) and \
+                    time.time() - os.path.getmtime(PYPI_INDEX_PATH) < PYPI_INDEX_TTL:
+                with open(PYPI_INDEX_PATH, "r", encoding="utf-8") as f:
+                    names = [ln.strip() for ln in f if ln.strip()]
+        except Exception:
+            names = None
+        if not names:
+            req = urllib.request.Request("https://pypi.org/simple/",
+                                         headers={"User-Agent": "pip/24.0"})
+            with urllib.request.urlopen(req, timeout=90) as r:
+                html = r.read().decode("utf-8", "replace")
+            found = re.findall(r'href="/simple/([^"/]+)/"', html)
+            names = sorted({urllib.parse.unquote(x).strip().lower()
+                            for x in found if x})
+            try:
+                os.makedirs(os.path.dirname(PYPI_INDEX_PATH), exist_ok=True)
+                tmp = PYPI_INDEX_PATH + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    f.write("\n".join(names))
+                os.replace(tmp, PYPI_INDEX_PATH)
+            except Exception:
+                pass
+        PYPI_INDEX["names"] = names
+        PYPI_INDEX["at"] = time.time()
+        PYPI_INDEX["error"] = None
+    except Exception as e:
+        PYPI_INDEX["error"] = str(e)
+    finally:
+        PYPI_INDEX["loading"] = False
+
+
+def _pypi_search_names(q, limit):
+    """ابحث في فهرس الأسماء: مطابق البداية أولًا ثم أي احتواء."""
+    names = PYPI_INDEX["names"] or []
+    starts, contains = [], []
+    for n in names:
+        if n.startswith(q):
+            starts.append(n)
+            if len(starts) >= limit:
+                break
+        elif q in n and len(contains) < limit:
+            contains.append(n)
+    return (starts + contains)[:limit]
+
+
+@app.get("/api/pypi/search")
+def api_pypi_search():
+    q = request.args.get("q", "").strip().lower()
+    try:
+        limit = min(60, max(1, int(request.args.get("limit", "30"))))
+    except ValueError:
+        limit = 30
+    if not q:
+        results = [{"name": n, "summary": s, "version": v, "popular": True}
+                   for n, s, v in PYPI_POPULAR[:40]]
+        return jsonify({"ok": True, "pending": False, "results": results,
+                        "source": "popular"})
+    with PYPI_INDEX_LOCK:
+        if PYPI_INDEX["names"] is None and not PYPI_INDEX["loading"]:
+            PYPI_INDEX["loading"] = True
+            threading.Thread(target=_pypi_load_index, daemon=True).start()
+        ready = PYPI_INDEX["names"] is not None
+        err = PYPI_INDEX["error"]
+    if not ready:
+        pop = [{"name": n, "summary": s, "version": v, "popular": True}
+               for n, s, v in PYPI_POPULAR
+               if q in n.lower() or q in (s or "").lower()][:limit]
+        return jsonify({"ok": True, "pending": True, "results": pop,
+                        "error": err, "source": "popular"})
+    picked = _pypi_search_names(q, limit)
+    results = []
+    for n in picked:
+        p = PYPI_POPULAR_MAP.get(n)
+        results.append({"name": n,
+                        "summary": p[1] if p else "",
+                        "version": p[2] if p else "",
+                        "popular": bool(p)})
+    return jsonify({"ok": True, "pending": False, "results": results,
+                    "source": "pypi"})
+
+
+@app.get("/api/pypi/info")
+def api_pypi_info():
+    name = request.args.get("name", "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._\-]{0,99}", name):
+        return jsonify({"ok": False, "error": "اسم غير صالح"}), 400
+    key = name.lower()
+    with PYPI_INFO_LOCK:
+        cached = PYPI_INFO_CACHE.get(key)
+    if cached and time.time() - cached[0] < 86400:
+        return jsonify({"ok": True, "info": cached[1], "cached": True})
+    info = {"name": name, "version": "", "summary": ""}
+    p = PYPI_POPULAR_MAP.get(key)
+    if p:
+        info.update({"name": p[0], "summary": p[1], "version": p[2]})
+    try:
+        req = urllib.request.Request(
+            "https://pypi.org/pypi/%s/json" % urllib.parse.quote(name),
+            headers={"User-Agent": "pyra-ide"})
+        with urllib.request.urlopen(req, timeout=6) as r:
+            d = json.load(r).get("info", {})
+        info["version"] = d.get("version") or info["version"]
+        info["summary"] = d.get("summary") or info["summary"]
+        info["home"] = d.get("home_page") or d.get("project_url") or ""
+    except Exception as e:
+        info["error"] = str(e)
+    with PYPI_INFO_LOCK:
+        PYPI_INFO_CACHE[key] = (time.time(), info)
+    return jsonify({"ok": True, "info": info})
+
+
 # ───────────────────────────── فحص الصياغة ─────────────────────────────
 @app.post("/api/lint")
 def api_lint():
@@ -1127,6 +1391,42 @@ PKG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\-]{0,99}"
                     r"((?:==|>=|<=|~=|!=|>|<)[A-Za-z0-9.*+!_\-]{1,40})?$")
 
 
+_PIP_IMPORT_MAP = {
+    "pillow": "PIL", "opencv-python": "cv2", "opencv-python-headless": "cv2",
+    "scikit-learn": "sklearn", "beautifulsoup4": "bs4", "python-dateutil": "dateutil",
+    "pyyaml": "yaml", "python-docx": "docx", "python-pptx": "pptx",
+    "pymupdf": "fitz", "psycopg2-binary": "psycopg2", "kafka-python": "kafka",
+    "python-telegram-bot": "telegram", "discord.py": "discord", "yt-dlp": "yt_dlp",
+    "pyzmq": "zmq", "python-socketio": "socketio",
+    "google-api-python-client": "googleapiclient",
+    "pandas-datareader": "pandas_datareader", "python-multipart": "multipart",
+    "scikit-image": "skimage", "imageio-ffmpeg": "imageio_ffmpeg",
+}
+
+
+def _pip_import_check(pkgs):
+    import importlib
+    try:
+        importlib.invalidate_caches()
+    except Exception:
+        pass
+    for pkg in pkgs:
+        base = re.split(r"[<>=!~ ]", pkg, 1)[0].strip()
+        if not base:
+            continue
+        mod = _PIP_IMPORT_MAP.get(base.lower(), base.replace("-", "_"))
+        try:
+            m = importlib.import_module(mod)
+            names = [x for x in dir(m)
+                     if not x.startswith("_") or (x.startswith("__") and x.endswith("__"))]
+            return ("✓ استيراد ناجح: %s — %d أمرًا متاحًا للإكمال تلقائيًا"
+                    % (mod, len(names)))
+        except Exception as e:
+            return ("⚠ تم التثبيت لكن الاستيراد فشل: %s — قد لا تعمل هذه الحزمة "
+                    "على هذه المنصة" % e)
+    return ""
+
+
 @app.post("/api/pip/install")
 def api_pip_install():
     d = request.get_json(force=True, silent=True) or {}
@@ -1159,6 +1459,13 @@ def api_pip_install():
                 if len(ent["lines"]) > 2000:
                     del ent["lines"][:1000]
             ent["code"] = proc.wait()
+            if ent["code"] == 0:
+                try:
+                    msg = _pip_import_check(clean)
+                    if msg:
+                        ent["lines"].append(msg)
+                except Exception:
+                    pass
         except Exception as e:
             ent["lines"].append(f"[خطأ] {e}")
             ent["code"] = 1
@@ -1206,7 +1513,7 @@ def nf(e):
 
 if __name__ == "__main__":
     import argparse
-    ap = argparse.ArgumentParser(description="Pyra IDE")
+    ap = argparse.ArgumentParser(description="PyMo IDE")
     ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8000")))
     ap.add_argument("--host", default=os.environ.get("PYRA_HOST", "0.0.0.0"))
     ap.add_argument("--password", default=AUTH_PASSWORD)
@@ -1216,5 +1523,5 @@ if __name__ == "__main__":
         AUTH_PASSWORD = args.password
     RUN_TIMEOUT = args.timeout
     os.makedirs(WORKSPACES_DIR, exist_ok=True)
-    print(f"\n  ⚡ Pyra IDE → http://127.0.0.1:{args.port}/\n")
+    print(f"\n  ⚡ PyMo IDE → http://127.0.0.1:{args.port}/\n")
     app.run(host=args.host, port=args.port, threaded=True, debug=False)
