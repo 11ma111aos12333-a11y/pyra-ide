@@ -951,13 +951,19 @@ html[data-theme="light"] .cm-s-default .cm-atom{color:#0e7490!important}
         <button class="btn" id="setWsApply">تطبيق</button>
       </div>
       <div class="set-hint" id="setWsResolved">—</div>
+      <div class="set-row" id="setWsAndroidActions" style="display:none">
+        <button class="btn" id="setWsPick">📂 اختيار مجلد</button>
+        <button class="btn" id="setWsDefault">↩ مجلد التطبيق</button>
+        <button class="btn" id="setWsPerm">🔓 صلاحية جميع الملفات</button>
+      </div>
+      <div class="set-hint" id="setWsPermState"></div>
       <label>المجلدات المتاحة</label>
       <div class="ws-chips" id="setWsList"></div>
       <div class="set-row">
         <input id="setWsNew" class="set-input" placeholder="اسم مجلد جديد (مثال: مشروعي)" autocomplete="off">
         <button class="btn" id="setWsCreate">➕ إنشاء</button>
       </div>
-      <div class="set-hint">لأمانك، يمكن اختيار مجلد داخل جذر المشاريع فقط (يظهر أعلاه). على الخادم يمكن تغيير الجذر عبر <code>PYRA_WORKSPACES</code>.</div>
+      <div class="set-hint">المسار الافتراضي داخل مجلد التطبيق الخاص قابل للكتابة دائمًا. في تطبيق أندرويد يمكنك اختيار أي مجلد بعد منح «صلاحية جميع الملفات»، أو كتابة مسار مطلق يدويًا ثم «تطبيق».</div>
     </section>
 
     <section class="set-card">
@@ -1075,6 +1081,7 @@ const $  = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 
 let WS = "my_workspace";
+let CURRENT_WS_PATH = "";
 let currentFile = "main.py";
 let dirty = false;
 let currentRun = null;      // {id, mode}
@@ -4560,8 +4567,10 @@ function syncSettingsUI(){
   $("#setAutoSave").checked = !!S.autoSave;
   $$("#setIndent button").forEach(b => b.classList.toggle("active", Number(b.dataset.v) === Number(S.indent)));
   $("#setWsPath").value = WS;
-  $("#setWsResolved").textContent = WORKSPACE_ROOT
-    ? (WORKSPACE_ROOT.replace(/\/+$/, "") + "/" + WS) : "—";
+  const curPath = CURRENT_WS_PATH || (String(WS).startsWith("/") ? WS
+    : (WORKSPACE_ROOT ? (WORKSPACE_ROOT.replace(/\/+$/, "") + "/" + WS) : WS));
+  $("#setWsResolved").textContent = "المسار: " + curPath;
+  refreshAndroidWsUI();
 }
 
 async function loadWorkspaces(){
@@ -4570,6 +4579,7 @@ async function loadWorkspaces(){
     const d = await r.json();
     if(!d.ok) return;
     WORKSPACE_ROOT = d.root || "";
+    CURRENT_WS_PATH = d.current_path || d.current || CURRENT_WS_PATH;
     WORKSPACES = d.workspaces || [];
     renderWorkspaces();
     syncSettingsUI();
@@ -4580,37 +4590,61 @@ function renderWorkspaces(){
   const box = $("#setWsList");
   if(!box) return;
   box.innerHTML = "";
-  const mk = (name, files, active) => {
+  const mk = (label, files, active, value) => {
     const b = document.createElement("button");
     b.className = "ws-chip" + (active ? " active" : "");
     b.innerHTML = "📁 <span></span><small></small>";
-    b.querySelector("span").textContent = name;
+    b.querySelector("span").textContent = label;
     b.querySelector("small").textContent = (files || 0) + " ملف";
-    b.addEventListener("click", () => switchWorkspace(name));
+    b.title = value || label;
+    b.addEventListener("click", () => switchWorkspace(value || label));
     box.appendChild(b);
   };
   const seen = new Set();
-  WORKSPACES.forEach(w => { seen.add(w.name); mk(w.name, w.files, w.name === WS); });
-  if(!seen.has(WS)) mk(WS, 0, true);
+  WORKSPACES.forEach(w => { seen.add(w.name); mk(w.name, w.files, w.name === WS, w.name); });
+  if(!seen.has(WS)){
+    const label = String(WS).startsWith("/")
+      ? ("📂 " + (String(WS).split("/").filter(Boolean).pop() || WS)) : WS;
+    mk(label, 0, true, WS);
+  }
 }
 
 async function switchWorkspace(name){
-  name = String(name || "").trim().replace(/^\/+|\/+$/g, "");
-  if(!name) return;
+  const raw = String(name || "").trim();
+  if(!raw) return;
+  const isAbs = raw.startsWith("/");
+  const cleaned = isAbs ? raw.replace(/\/+$/, "") : raw.replace(/^\/+|\/+$/g, "");
+  if(!cleaned) return;
+  // مجلد خارجي على أندرويد يحتاج صلاحية «جميع الملفات»
+  if(isAbs){
+    const b = androidBridge();
+    if(b && !cleaned.startsWith("/data/")){
+      let ok = false;
+      try{ ok = !!b.hasAllFilesAccess(); }catch(e){}
+      if(!ok){
+        toast("warn", "صلاحية مطلوبة", "امنح التطبيق «صلاحية جميع الملفات» ثم أعد المحاولة", 5200);
+        try{ b.requestAllFilesAccess(); }catch(e){}
+        refreshAndroidWsUI();
+        return;
+      }
+    }
+  }
   if(state.running) stopRun();
-  let finalName = name;
+  let finalName = cleaned;
   try{
     const r = await fetch("/api/workspace/select", {
       method:"POST", headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({name})
+      body: JSON.stringify(isAbs ? {path:cleaned} : {name:cleaned})
     });
     const d = await r.json();
-    if(d && d.ok){ finalName = d.name || name; }
-    else if(d && d.error){ toast("err", "تعذّر فتح المجلد", d.error, 3600); return; }
+    if(d && d.ok){
+      finalName = isAbs ? (d.path || cleaned) : (d.name || cleaned);
+      CURRENT_WS_PATH = d.path || finalName;
+    }
+    else if(d && d.error){ toast("err", "تعذّر فتح المجلد", d.error, 4800); return; }
   }catch(e){}
   WS = finalName;
   saveSettings();
-  await refreshFiles();
   try{
     const r = await fetch(`/api/files?ws=${encodeURIComponent(WS)}`);
     const d = await r.json();
@@ -4630,6 +4664,10 @@ async function switchWorkspace(name){
 async function createWorkspace(name){
   name = String(name || "").trim();
   if(!name){ toast("warn", "اكتب اسمًا", "مثال: مشروعي", 2200); return; }
+  if(name.startsWith("/")){
+    toast("warn", "مجلد مطلق", "استخدم «📂 اختيار مجلد» أو ضعه في خانة المسار ثم «تطبيق».", 4200);
+    return;
+  }
   try{
     const r = await fetch("/api/workspaces", {
       method:"POST", headers:{"Content-Type":"application/json"},
@@ -4653,11 +4691,79 @@ function closeSettings(){
   document.body.classList.remove("settings-open");
 }
 
+function androidBridge(){
+  try{ return window.PyraAndroid || null; }catch(e){ return null; }
+}
+
+function refreshAndroidWsUI(){
+  const row = $("#setWsAndroidActions"), st = $("#setWsPermState"), btn = $("#setWsPerm");
+  if(!row || !st) return;
+  const b = androidBridge();
+  if(!b){ row.style.display = "none"; st.textContent = ""; return; }
+  row.style.display = "flex";
+  let ok = false, def = "";
+  try{ ok = !!b.hasAllFilesAccess(); }catch(e){}
+  try{ def = b.defaultWorkspace ? String(b.defaultWorkspace()) : ""; }catch(e){}
+  if(btn) btn.style.display = ok ? "none" : "inline-flex";
+  st.textContent = (ok
+    ? "✅ صلاحية جميع الملفات ممنوحة."
+    : "⚠️ لاختيار مجلد خارجي امنح «صلاحية جميع الملفات».")
+    + (def ? (" المجلد الافتراضي: " + def) : "");
+  st.style.color = ok ? "var(--acc)" : "var(--warn)";
+}
+
+window.__pyraFolderPicked = function(path){
+  if(!path){ window.__pyraFolderPickFailed("لم يتم استخراج مسار المجلد"); return; }
+  const inp = $("#setWsPath");
+  if(inp) inp.value = path;
+  const b = androidBridge();
+  let ok = false;
+  try{ ok = !!(b && b.hasAllFilesAccess()); }catch(e){}
+  if(b && !ok && !String(path).startsWith("/data/")){
+    toast("warn", "الصلاحية مطلوبة", "فعّل «صلاحية جميع الملفات» ثم اضغط «تطبيق»", 6000);
+    try{ b.requestAllFilesAccess(); }catch(e){}
+    refreshAndroidWsUI();
+    return;
+  }
+  switchWorkspace(path);
+};
+window.__pyraFolderPickFailed = function(msg){
+  toast("err", "تعذّر اختيار المجلد", msg || "جرّب كتابة المسار يدويًا", 5200);
+};
+
 function bindSettings(){
   $("#btnSettings").addEventListener("click", openSettings);
   $("#setBack").addEventListener("click", closeSettings);
   $("#setDone").addEventListener("click", closeSettings);
   $("#setWsApply").addEventListener("click", () => switchWorkspace($("#setWsPath").value));
+  const pickBtn = $("#setWsPick");
+  if(pickBtn) pickBtn.addEventListener("click", () => {
+    const b = androidBridge();
+    if(!b || !b.pickFolder){
+      toast("warn", "اختيار المجلد", "هذا الخيار متاح داخل تطبيق أندرويد. يمكنك كتابة المسار يدويًا هنا.", 4200);
+      return;
+    }
+    try{ b.pickFolder(); }catch(e){ toast("err", "تعذّر فتح المنتقي", String(e)); }
+  });
+  const defBtn = $("#setWsDefault");
+  if(defBtn) defBtn.addEventListener("click", () => {
+    const b = androidBridge();
+    let p = "";
+    try{ p = b && b.defaultWorkspace ? String(b.defaultWorkspace()) : ""; }catch(e){}
+    if(!p){ toast("warn", "المجلد الافتراضي", "غير متاح في المتصفح", 3000); return; }
+    $("#setWsPath").value = p;
+    switchWorkspace(p);
+  });
+  const permBtn = $("#setWsPerm");
+  if(permBtn) permBtn.addEventListener("click", () => {
+    const b = androidBridge();
+    if(!b){ return; }
+    try{ b.requestAllFilesAccess(); }catch(e){}
+    toast("warn", "فعّل الصلاحية", "من شاشة الإعدادات المفتوحة فعّل «السماح بإدارة جميع الملفات» ثم عُد واضغط «تطبيق».", 7000);
+    setTimeout(refreshAndroidWsUI, 900);
+  });
+  window.addEventListener("focus", () => setTimeout(refreshAndroidWsUI, 350));
+  refreshAndroidWsUI();
   $("#setWsCreate").addEventListener("click", () => {
     const v = $("#setWsNew").value;
     $("#setWsNew").value = "";
@@ -4730,7 +4836,10 @@ async function init(){
       body: JSON.stringify({name: WS})
     });
     const d = await r.json();
-    if(d && d.ok){ WS = d.name || WS; }
+    if(d && d.ok){
+      WS = String(WS).startsWith("/") ? (d.path || WS) : (d.name || WS);
+      CURRENT_WS_PATH = d.path || WS;
+    }
     else if(d && d.error){ WS = "my_workspace"; saveSettings(); }
   }catch(e){}
   await refreshFiles();

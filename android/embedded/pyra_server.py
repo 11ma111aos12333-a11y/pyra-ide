@@ -17,6 +17,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import sys
 import threading
 import time
@@ -26,7 +27,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 BASE = os.environ.get("PYRA_DATA_DIR") or os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(BASE, "web")
-WS_ROOT = os.path.realpath(os.path.join(BASE, "workspace"))  # /data/data is a symlink on Android
+# مجلد المشاريع الافتراضي قابل للكتابة دائمًا: files/workspace
+# (BASE = files/python، فنصعد درجة واحدة). ويمكن تجاوزه بـPYRA_WS_DIR.
+WS_ROOT = os.path.realpath(os.environ.get("PYRA_WS_DIR")
+                           or os.path.join(BASE, "..", "workspace"))
 WS = WS_ROOT                      # المساحة الافتراضية (my_workspace)
 LIB = os.path.join(BASE, "lib", "python3.10")
 EMBED_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -43,6 +47,7 @@ except Exception:
     PYPI_POPULAR = []
 
 RUNS = {}
+RUN_CWD_LOCK = threading.Lock()   # cwd عملية مشترك: تشغيل واحد في كل مرة
 RUNS_LK = threading.Lock()
 COMPLETE_CACHE = {}      # (module, attr) -> قائمة الأعضاء من dir()
 MODULES_CACHE = {"names": None}
@@ -87,9 +92,38 @@ def _log(msg):
 _WS_SEG = re.compile(r"[A-Za-z0-9_\-\u0600-\u06FF ]{1,40}")
 
 
+def _custom_ws_path(raw):
+    """مسار مطلق يختاره المستخدم (داخل التطبيق أو على التخزين بعد منح الصلاحية)."""
+    raw = str(raw or "").strip()
+    if not raw:
+        raise ValueError("اكتب مسار المجلد")
+    q = os.path.realpath(os.path.expanduser(raw))
+    if q in ("/", "/data", "/storage", "/sdcard", "/data/data"):
+        raise ValueError("اختر مجلدًا أعمق")
+    env_real = os.path.realpath(BASE)
+    if q == env_real or q.startswith(env_real + os.sep):
+        raise ValueError("لا تختَر مجلد بيئة بايثون الداخلي")
+    try:
+        os.makedirs(q, exist_ok=True)
+    except Exception as e:
+        raise ValueError("تعذّر إنشاء المجلد: %s" % e)
+    if not os.path.isdir(q):
+        raise ValueError("المسار ليس مجلدًا")
+    probe = os.path.join(q, ".pyra_write_test")
+    try:
+        with open(probe, "w", encoding="utf-8") as f:
+            f.write("ok")
+        os.remove(probe)
+    except Exception:
+        raise ValueError("لا توجد صلاحية كتابة هنا — امنح التطبيق صلاحية جميع الملفات")
+    return q
+
+
 def _ws_path(name):
-    """اسم مجلد أو مسار نسبي داخل جذر المشاريع (الجذر نفسه = my_workspace)."""
+    """اسم مجلد نسبي داخل الجذر، أو مسار مطلق يختاره المستخدم."""
     name = str(name or "").strip().replace("\\", "/")
+    if name.startswith("/"):
+        return _custom_ws_path(name)
     if name in ("", ".", "my_workspace"):
         return WS_ROOT
     parts = [p for p in name.split("/") if p not in ("", ".")]
@@ -112,9 +146,17 @@ def _seed_ws(p):
 
 
 def _ws_rel(p):
-    if p == WS_ROOT:
+    real = os.path.realpath(p)
+    root = os.path.realpath(WS_ROOT)
+    if real == root:
         return "my_workspace"
-    return os.path.relpath(p, WS_ROOT).replace(os.sep, "/")
+    try:
+        rel = os.path.relpath(real, root)
+    except Exception:
+        return os.path.basename(real) or real
+    if rel.startswith(".."):
+        return os.path.basename(real) or real
+    return rel.replace(os.sep, "/")
 
 
 SIG_CACHE = {}
@@ -344,6 +386,9 @@ def run_python(st, path):
     def work():
         st.status = "running"
         st.thread_id = threading.get_ident()
+        run_ws = WS
+        cwd_acquired = False
+        old_cwd = None
         old_in = builtins.input
         OUT_ROUTER.set_writer(OutWriter(st, "out"))
         ERR_ROUTER.set_writer(OutWriter(st, "err"))
@@ -387,6 +432,16 @@ def run_python(st, path):
             with open(path, "r", encoding="utf-8", errors="replace") as f:
                 src = f.read()
             code = compile(src, path, "exec")
+            # اجعل الملفات النسبية (open("x.txt","w")) تُنشأ داخل مجلد المشروع
+            try:
+                cwd_acquired = RUN_CWD_LOCK.acquire(timeout=120)
+                if cwd_acquired:
+                    old_cwd = os.getcwd()
+                    os.chdir(run_ws)
+                if run_ws not in sys.path:
+                    sys.path.insert(0, run_ws)
+            except Exception as e:
+                sys.stderr.write("[PyMo] cwd: %s\n" % e)
             try:
                 exec(code, g)
                 st.status = "stopped" if st.stop_flag.is_set() else "done"
@@ -431,6 +486,16 @@ def run_python(st, path):
             OUT_ROUTER.set_writer(None)
             ERR_ROUTER.set_writer(None)
             builtins.input = old_in
+            if cwd_acquired:
+                try:
+                    if old_cwd:
+                        os.chdir(old_cwd)
+                except Exception:
+                    pass
+                try:
+                    RUN_CWD_LOCK.release()
+                except Exception:
+                    pass
             st.thread_id = None
             st.finished = True
 
@@ -636,15 +701,24 @@ class Handler(BaseHTTPRequestHandler):
                     except Exception:
                         cnt = 0
                     items.append({"name": name, "path": q, "files": cnt})
+                ws_real = os.path.realpath(WS)
+                root_real = os.path.realpath(WS_ROOT)
+                custom = not (ws_real == root_real or ws_real.startswith(root_real + os.sep))
                 return self.send_json({"ok": True, "root": WS_ROOT,
-                                       "default": "my_workspace", "workspaces": items})
+                                       "default": "my_workspace",
+                                       "default_path": WS_ROOT,
+                                       "current": WS,
+                                       "current_path": WS,
+                                       "custom": custom,
+                                       "workspaces": items})
             if p == "/api/files":
                 fs = []
                 for name in sorted(os.listdir(safe_ws())):
                     fp = os.path.join(WS, name)
                     if os.path.isfile(fp) and not name.startswith("."):
                         fs.append({"name": name, "size": os.path.getsize(fp)})
-                return self.send_json({"ok": True, "workspace": _ws_rel(WS), "files": fs})
+                return self.send_json({"ok": True, "workspace": _ws_rel(WS),
+                                       "path": WS, "files": fs})
             if p == "/api/file":
                 name = (q.get("name") or [""])[0]
                 fp = safe_ws(name)
@@ -866,14 +940,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"ok": True, "name": _ws_rel(q), "path": q,
                                        "existed": existed})
             if p == "/api/workspace/select":
-                name = str(d.get("name", "")).strip()
+                name = str(d.get("path") or d.get("name") or "").strip()
                 try:
                     q = _ws_path(name)
                 except ValueError as e:
                     return self.send_json({"ok": False, "error": str(e)}, 400)
                 _seed_ws(q)
                 WS = q
-                return self.send_json({"ok": True, "name": _ws_rel(q), "path": q})
+                ws_real = os.path.realpath(WS)
+                root_real = os.path.realpath(WS_ROOT)
+                custom = not (ws_real == root_real or ws_real.startswith(root_real + os.sep))
+                return self.send_json({"ok": True, "name": _ws_rel(q), "path": q,
+                                       "custom": custom})
             if p == "/api/file":
                 name = str(d.get("name", ""))
                 if not name or "/" in name or "\\" in name or name.startswith("."):
@@ -1053,6 +1131,17 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def ensure_workspace():
+    # ترحيل ملفات النسخة القديمة من python/workspace إلى files/workspace
+    try:
+        old_ws = os.path.join(BASE, "workspace")
+        if (os.path.isdir(old_ws)
+                and os.path.realpath(old_ws) != os.path.realpath(WS_ROOT)
+                and (not os.path.isdir(WS_ROOT) or not os.listdir(WS_ROOT))):
+            os.makedirs(WS_ROOT, exist_ok=True)
+            shutil.copytree(old_ws, WS_ROOT, dirs_exist_ok=True)
+            _log("migrated old workspace → " + WS_ROOT)
+    except Exception as e:
+        _log("workspace migration skipped: %r" % (e,))
     os.makedirs(WS, exist_ok=True)
     main = os.path.join(WS, "main.py")
     if not os.path.exists(main):

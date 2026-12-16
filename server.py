@@ -173,14 +173,14 @@ def api_workspace_create():
 @app.post("/api/workspace/select")
 def api_workspace_select():
     d = request.get_json(force=True, silent=True) or {}
-    name = str(d.get("name", "")).strip()
+    name = str(d.get("path") or d.get("name") or "").strip()
     try:
         p = workspace_root(name)
     except ValueError as e:
         return jsonify({"ok": False, "error": str(e)}), 400
     _seed_workspace(p)
     rel = os.path.relpath(p, os.path.realpath(WORKSPACES_DIR)).replace(os.sep, "/")
-    return jsonify({"ok": True, "name": rel, "path": p})
+    return jsonify({"ok": True, "name": rel, "path": p, "custom": False})
 
 
 def safe_path(ws, rel):

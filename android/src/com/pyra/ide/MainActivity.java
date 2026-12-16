@@ -1,18 +1,24 @@
 package com.pyra.ide;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
-import android.util.Log;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.DocumentsContract;
+import android.provider.Settings;
+import android.util.Log;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -26,6 +32,8 @@ import java.io.InputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.util.concurrent.atomic.AtomicBoolean;
+
+import org.json.JSONObject;
 
 /**
  * PyMo IDE — تطبيق أندرويد يعرض استوديو PyMo (محرر أكواد + تشغيل بايثون + pip + turtle/tkinter).
@@ -48,6 +56,7 @@ public class MainActivity extends Activity {
 
     private WebView web;
     private FrameLayout root;
+    private volatile boolean localPage = true;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -127,6 +136,11 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 21) {
             s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         }
+        try {
+            web.addJavascriptInterface(new PyraJsBridge(), "PyraAndroid");
+        } catch (Throwable t) {
+            Log.w("PyMoUI", "JS bridge: " + t);
+        }
         web.setWebChromeClient(new WebChromeClient());
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -143,6 +157,8 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
+                localPage = url != null && (url.startsWith("http://127.0.0.1")
+                        || url.startsWith("http://localhost"));
                 Log.i("PyMoUI", "[ui] page loaded: " + url);
                 view.requestFocus();
             }
@@ -156,6 +172,121 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
+    }
+
+    /** واجهة JS لأندرويد: صلاحية جميع الملفات واختيار مجلد. */
+    private boolean isLocalPage() {
+        // لا نلمس WebView من خيط الجسر؛ نحدّث العلم في onPageFinished
+        return localPage;
+    }
+
+    private boolean hasAllFilesAccessNow() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            return Environment.isExternalStorageManager();
+        }
+        return checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void evalJs(String code) {
+        try { web.evaluateJavascript(code, null); } catch (Throwable ignored) { }
+    }
+
+    public class PyraJsBridge {
+        @JavascriptInterface
+        public boolean hasAllFilesAccess() {
+            return isLocalPage() && hasAllFilesAccessNow();
+        }
+
+        @JavascriptInterface
+        public String defaultWorkspace() {
+            return new File(getFilesDir(), "workspace").getAbsolutePath();
+        }
+
+        @JavascriptInterface
+        public void requestAllFilesAccess() {
+            runOnUiThread(() -> {
+                if (!isLocalPage()) return;
+                if (Build.VERSION.SDK_INT >= 30) {
+                    try {
+                        Intent i = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                Uri.parse("package:" + getPackageName()));
+                        startActivity(i);
+                    } catch (Exception e) {
+                        try {
+                            startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                        } catch (Exception ignored) { }
+                    }
+                } else {
+                    requestPermissions(new String[]{
+                            Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                            Manifest.permission.READ_EXTERNAL_STORAGE}, 77);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void pickFolder() {
+            runOnUiThread(() -> {
+                if (!isLocalPage()) return;
+                try {
+                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                            | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                    startActivityForResult(i, 78);
+                } catch (Exception e) {
+                    evalJs("window.__pyraFolderPickFailed&&window.__pyraFolderPickFailed('لا يوجد منتقي مجلدات')");
+                }
+            });
+        }
+    }
+
+    /** تحويل URI مجلد SAF إلى مسار ملفات فعلي (مع صلاحية جميع الملفات). */
+    private String treeUriToPath(Uri uri) {
+        try {
+            String docId = DocumentsContract.getTreeDocumentId(uri);
+            String[] parts = docId.split(":", 2);
+            String type = parts[0];
+            String rel = parts.length > 1 ? parts[1] : "";
+            if ("primary".equalsIgnoreCase(type) || "home".equalsIgnoreCase(type)) {
+                return new File(Environment.getExternalStorageDirectory(), rel).getAbsolutePath();
+            }
+            if (type.startsWith("raw:")) {
+                String p = type.substring(4);
+                return rel.isEmpty() ? p : new File(p, rel).getAbsolutePath();
+            }
+            return new File("/storage/" + type, rel).getAbsolutePath();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != 78) return;
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+            evalJs("window.__pyraFolderPickFailed&&window.__pyraFolderPickFailed('تم إلغاء الاختيار')");
+            return;
+        }
+        Uri uri = data.getData();
+        try {
+            getContentResolver().takePersistableUriPermission(uri,
+                    data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            | Intent.FLAG_GRANT_WRITE_URI_PERMISSION));
+        } catch (Exception ignored) { }
+        String path = treeUriToPath(uri);
+        if (path != null) {
+            try {
+                evalJs("window.__pyraFolderPicked&&window.__pyraFolderPicked("
+                        + JSONObject.quote(path) + ")");
+            } catch (Exception e) {
+                evalJs("window.__pyraFolderPickFailed&&window.__pyraFolderPickFailed('تعذّر تمرير المسار')");
+            }
+        } else {
+            evalJs("window.__pyraFolderPickFailed&&window.__pyraFolderPickFailed('تعذّر تحويل المجلد إلى مسار — اكتبه يدويًا')");
+        }
     }
 
     /** صفحة إقلاع سريعة أثناء استخراج البيئة وتشغيل بايثون. */

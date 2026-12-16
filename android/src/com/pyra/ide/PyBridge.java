@@ -22,7 +22,7 @@ import java.util.zip.ZipInputStream;
 public final class PyBridge {
 
     private static final String TAG = "PyraBridge";
-    private static final String ENV_VERSION = "v6-3.10.19";
+    private static final String ENV_VERSION = "v7-pymo-3.10.19";
     private static volatile boolean loaded = false;
 
     static {
@@ -50,6 +50,18 @@ public final class PyBridge {
         File stamp = new File(out, ".env_version");
         if (stamp.isFile() && ENV_VERSION.equals(readText(stamp).trim())) {
             return out;
+        }
+        // قبل حذف البيئة القديمة: انقل مجلد مشاريع المستخدم إلى files/workspace
+        File oldWs = new File(out, "workspace");
+        File newWs = new File(ctx.getFilesDir(), "workspace");
+        try {
+            String[] kids = newWs.list();
+            if (oldWs.isDirectory() && (kids == null || kids.length == 0)) {
+                copyDir(oldWs, newWs);
+                Log.i(TAG, "نقل مجلد المشاريع القديم → " + newWs);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "تعذّر نقل مجلد المشاريع: " + e);
         }
         deleteRecursive(out);
         out.mkdirs();
@@ -134,6 +146,25 @@ public final class PyBridge {
             return new String(b, 0, Math.max(n, 0), "UTF-8");
         } catch (Exception e) {
             return "";
+        }
+    }
+
+    private static void copyDir(File src, File dst) throws Exception {
+        if (src == null || !src.isDirectory()) return;
+        if (!dst.exists() && !dst.mkdirs()) throw new Exception("mkdirs failed: " + dst);
+        File[] kids = src.listFiles();
+        if (kids == null) return;
+        for (File k : kids) {
+            File target = new File(dst, k.getName());
+            if (k.isDirectory()) copyDir(k, target);
+            else {
+                try (FileInputStream in = new FileInputStream(k);
+                     FileOutputStream out = new FileOutputStream(target)) {
+                    byte[] buf = new byte[1 << 16];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                }
+            }
         }
     }
 
