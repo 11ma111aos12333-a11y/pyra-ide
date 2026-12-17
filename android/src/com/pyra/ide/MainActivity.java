@@ -14,11 +14,12 @@ import android.provider.DocumentsContract;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.KeyEvent;
-import android.view.View;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.webkit.JavascriptInterface;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -57,6 +58,10 @@ public class MainActivity extends Activity {
     private WebView web;
     private FrameLayout root;
     private volatile boolean localPage = true;
+    private volatile boolean booting = false;
+    private volatile boolean bootPage = false;
+    private OnBackInvokedCallback backInvokedCallback;
+    private final AtomicBoolean backPending = new AtomicBoolean(false);
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -71,14 +76,11 @@ public class MainActivity extends Activity {
         setContentView(root);
 
         configureWebView();
-
-        // دعم أزرار الصوت/الرجوع: الرجوع داخل الصفحة أولًا
-        web.setOnKeyListener((v, keyCode, event) -> {
-            if (keyCode == KeyEvent.KEYCODE_BACK && event.getAction() == KeyEvent.ACTION_UP) {
-                if (web.canGoBack()) { web.goBack(); return true; }
-            }
-            return false;
-        });
+        if (Build.VERSION.SDK_INT >= 33) {
+            backInvokedCallback = this::handleBackPressed;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, backInvokedCallback);
+        }
 
         // استقبال رابط من المتصفح (ConnectActivity أو pyra-connect)
         String url = getServerUrl();
@@ -106,19 +108,93 @@ public class MainActivity extends Activity {
         }
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (web != null) web.postDelayed(() -> {
+            try { web.evaluateJavascript("window.refreshAndroidWsUI&&window.refreshAndroidWsUI()", null); }
+            catch (Exception ignored) { }
+        }, 350);
+    }
+
+    @Override
+    public void onBackPressed() {
+        handleBackPressed();
+    }
+
+    private void finishBack() {
+        super.onBackPressed();
+    }
+
+    private void handleBackPressed() {
+        if (!backPending.compareAndSet(false, true)) return;
+        if (booting) {
+            backPending.set(false);
+            Toast.makeText(this, "جارٍ تجهيز PyMo — انتظر حتى تفتح الواجهة", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final WebView current = web;
+        if (current == null) { backPending.set(false); finishBack(); return; }
+        if (!localPage) {
+            backPending.set(false);
+            if (current.canGoBack()) current.goBack(); else finishBack();
+            return;
+        }
+        final AtomicBoolean resolved = new AtomicBoolean(false);
+        Runnable fallback = () -> {
+            if (!resolved.compareAndSet(false, true)) return;
+            backPending.set(false);
+            if (current != web) return;
+            if (current.canGoBack()) current.goBack(); else finishBack();
+        };
+        current.postDelayed(fallback, 1200);
+        try {
+            current.evaluateJavascript(
+                    "(function(){try{return !!(window.__pyraHandleNativeBack&&window.__pyraHandleNativeBack())}catch(e){return false}})()",
+                    value -> {
+                        if (!resolved.compareAndSet(false, true)) return;
+                        backPending.set(false);
+                        if (current != web) return;
+                        boolean consumed = "true".equals(value == null ? "" : value.replace("\\\"", ""));
+                        if (consumed) return;
+                        if (current.canGoBack()) current.goBack(); else finishBack();
+                    });
+        } catch (Exception e) {
+            fallback.run();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (Build.VERSION.SDK_INT >= 33 && backInvokedCallback != null) {
+            try { getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backInvokedCallback); }
+            catch (Exception ignored) { }
+        }
+        super.onDestroy();
+    }
+
     /** إعادة إنشاء WebView بعد انهيار renderer ثم إعادة فتح الواجهة. */
     private void recreateWebView() {
+        String last = web != null && web.getUrl() != null ? web.getUrl() : getServerUrl();
+        boolean wasLocal = localPage || last.startsWith("http://127.0.0.1")
+                || last.startsWith("http://localhost");
         try {
             root.removeView(web);
             web.destroy();
         } catch (Exception ignored) { }
-        final String last = web != null && web.getUrl() != null ? web.getUrl() : getServerUrl();
         web = new WebView(this);
         configureWebView();
         root.addView(web, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
-        web.loadUrl(last.startsWith("http") ? last : getServerUrl());
+        if (wasLocal) {
+            showBoot();
+            // قد يبقى مفسّر بايثون حيًا بعد انهيار WebView؛ boot() idempotent
+            // ويعيد تحميل الواجهة عند جاهزية الخادم بدل الرجوع إلى splash قديم.
+            bootEmbedded(getServerUrl());
+        } else {
+            web.loadUrl(last.startsWith("http") ? last : getServerUrl());
+        }
         Log.i("PyMoUI", "[ui] WebView recreated → " + last);
     }
 
@@ -166,6 +242,13 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 localPage = url != null && (url.startsWith("http://127.0.0.1")
                         || url.startsWith("http://localhost"));
+                if (bootPage) {
+                    // لا تسمح بزر/إيماءة الرجوع إلى splash القديمة بعد إقلاع الخادم.
+                    view.clearHistory();
+                } else if (localPage) {
+                    booting = false;
+                    view.clearHistory();
+                }
                 Log.i("PyMoUI", "[ui] page loaded: " + url);
                 view.requestFocus();
             }
@@ -300,6 +383,8 @@ public class MainActivity extends Activity {
 
     /** صفحة إقلاع سريعة أثناء استخراج البيئة وتشغيل بايثون. */
     private void showBoot() {
+        booting = true;
+        bootPage = true;
         String html = "<!DOCTYPE html><html dir='rtl' lang='ar'><head><meta charset='utf-8'>"
                 + "<meta name='viewport' content='width=device-width,initial-scale=1'>"
                 + "<style>body{margin:0;height:100vh;display:flex;flex-direction:column;"
@@ -311,9 +396,9 @@ public class MainActivity extends Activity {
                 + ".t{font-size:19px;font-weight:700}.d{font-size:13px;color:#8b949e;margin-top:8px;"
                 + "max-width:280px;line-height:1.9}</style></head><body>"
                 + "<div class='s'></div><div class='t'>⚡ PyMo يعمل لأول مرة</div>"
-                + "<div class='d' id='d'>تجهيز بيئة بايثون الكاملة داخل جهازك…<br>يستغرق ثوانٍ فقط</div>"
+                + "<div class='d' id='d'>تجهيز بيئة بايثون داخل مساحة التطبيق…<br>أول تشغيل قد يستغرق دقيقة؛ اترك الشاشة مفتوحة</div>"
                 + "<script>let t0=Date.now();setInterval(()=>{const s=Math.round((Date.now()-t0)/1000);"
-                + "document.getElementById('d').innerHTML='تجهيز بيئة بايثون الكاملة داخل جهازك…<br>مرت '+s+' ثانية';},600);</script>"
+                + "document.getElementById('d').innerHTML='تجهيز بيئة بايثون داخل مساحة التطبيق…<br>مرت '+s+' ثانية';},600);</script>"
                 + "</body></html>";
         web.loadDataWithBaseURL("http://127.0.0.1/", html, "text/html", "UTF-8", null);
     }
@@ -341,12 +426,21 @@ public class MainActivity extends Activity {
                         } catch (Exception ignored) { }
                     }
                 }, "pyra-logcat").start();
-                // انتظر جاهزية الخادم حتى 90 ثانية (أول إقلاع أبطأ)
-                long deadline = System.currentTimeMillis() + 90_000;
+                // انتظر جاهزية الخادم؛ الإقلاع الأول قد يأخذ بضع دقائق على الأجهزة البطيئة.
+                long deadline = System.currentTimeMillis() + 180_000;
+                long retryAt = System.currentTimeMillis() + 8_000;
                 while (System.currentTimeMillis() < deadline) {
                     if (probe(target)) {
-                        runOnUiThread(() -> loadLocal(target));
+                        if (!isFinishing() && !isDestroyed()) runOnUiThread(() -> loadLocal(target));
                         return;
+                    }
+                    // إذا انتهت محاولة nativeRunCode مبكرًا، أعد محاولة الإقلاع بدل
+                    // إبقاء شاشة التحميل إلى أجل غير محدد.
+                    long now = System.currentTimeMillis();
+                    if (!PyBridge.isBootStarted() && now >= retryAt) {
+                        Log.w(TAG, "embedded server stopped before becoming ready; retry boot");
+                        PyBridge.boot(this);
+                        retryAt = now + 8_000;
                     }
                     Thread.sleep(400);
                 }
@@ -399,11 +493,16 @@ public class MainActivity extends Activity {
     }
 
     private void loadLocal(String url) {
+        bootPage = false;
+        booting = false;
+        localPage = url != null && (url.startsWith("http://127.0.0.1") || url.startsWith("http://localhost"));
         web.loadUrl(url);
     }
 
     /** فتح صفحة داخلية من assets (صفحة الترحيب). */
     private void loadAsset(String name) {
+        bootPage = false;
+        booting = false;
         try {
             InputStream in = getAssets().open(name);
             byte[] buf = new byte[in.available()];

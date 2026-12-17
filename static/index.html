@@ -4396,9 +4396,10 @@ function _tkLayoutChildren(container,records,byParent,map){
   });
 }
 function _tkSendDialogRef(ref){ return _tkSendCall(ref,[]); }
-let _tkMsgOverlay=null, _tkMsgKeyHandler=null;
+let _tkMsgOverlay=null, _tkMsgKeyHandler=null, _tkMsgCancelRef=null;
 function _closeTkMessageBox(ref){
   const o=_tkMsgOverlay; _tkMsgOverlay=null;
+  _tkMsgCancelRef=null;
   if(o && o.parentNode) o.remove();
   if(_tkMsgKeyHandler){document.removeEventListener("keydown",_tkMsgKeyHandler);_tkMsgKeyHandler=null;}
   if(ref) _tkSendDialogRef(ref);
@@ -4421,6 +4422,7 @@ function renderTKMessageBox(p){
     el.addEventListener("click",()=>_closeTkMessageBox(b.ref)); actions.appendChild(el);
   });
   card.append(head,msg,actions); overlay.appendChild(card); document.body.appendChild(overlay); _tkMsgOverlay=overlay;
+  _tkMsgCancelRef=p.cancel_ref||null;
   overlay.addEventListener("pointerdown",e=>{if(e.target===overlay)_closeTkMessageBox(p.cancel_ref||null);});
   _tkMsgKeyHandler=e=>{if(e.key==="Escape" && _tkMsgOverlay===overlay){e.preventDefault();_closeTkMessageBox(p.cancel_ref||null);}};
   document.addEventListener("keydown",_tkMsgKeyHandler);
@@ -5012,6 +5014,20 @@ function closeSettings(){
   $("#settingsView").hidden = true;
   document.body.classList.remove("settings-open");
 }
+
+// Native Android back/edge-swipe should close transient UI, not navigate back
+// to the loadData splash page and strand the app on its first-run spinner.
+window.__pyraHandleNativeBack = function(){
+  if(_tkMsgOverlay){ _closeTkMessageBox(_tkMsgCancelRef || null); return true; }
+  const sheet=document.querySelector(".sel-sheet");
+  if(sheet){sheet.remove();return true;}
+  if(typeof _selMenu!=="undefined" && _selMenu && !_selMenu.hidden){_selHideMenu();return true;}
+  if(!$("#modal").hidden){$("#modalCancel").click();return true;}
+  if(!$("#settingsView").hidden){closeSettings();return true;}
+  if($("#sidebar").classList.contains("open")){setSidebar(false);return true;}
+  if($("#pane-packages").classList.contains("active")){showPane("terminal");return true;}
+  return false;
+};
 
 function androidBridge(){
   try{ return window.PyraAndroid || null; }catch(e){ return null; }

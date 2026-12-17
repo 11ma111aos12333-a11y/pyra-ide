@@ -9,6 +9,7 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * PyBridge — يربط التطبيق بمفسّر بايثون المدمج (libpyra_embed.so + libpython3.10.so).
@@ -22,8 +23,11 @@ import java.util.zip.ZipInputStream;
 public final class PyBridge {
 
     private static final String TAG = "PyraBridge";
-    private static final String ENV_VERSION = "v8-pymo-3.10.19";
+    private static final String ENV_VERSION = "v9-pymo-3.10.19";
     private static volatile boolean loaded = false;
+    private static final AtomicBoolean BOOT_STARTED = new AtomicBoolean(false);
+
+    public static boolean isBootStarted() { return BOOT_STARTED.get(); }
 
     static {
         try {
@@ -45,7 +49,7 @@ public final class PyBridge {
     public static native void nativeFinalize();
 
     /** يستخرج بيئة بايثون من assets مرة واحدة (أو عند تغيير ENV_VERSION). */
-    public static File unpack(Context ctx) throws Exception {
+    public static synchronized File unpack(Context ctx) throws Exception {
         File out = new File(ctx.getFilesDir(), "python");
         File stamp = new File(out, ".env_version");
         if (stamp.isFile() && ENV_VERSION.equals(readText(stamp).trim())) {
@@ -127,6 +131,10 @@ public final class PyBridge {
 
     /** يبدأ بايثون + خادم Pyra على خيط خلفي مع تشخيص كامل في logcat وملف. */
     public static void boot(Context ctx) {
+        if (!BOOT_STARTED.compareAndSet(false, true)) {
+            Log.i(TAG, "boot already active; waiting for existing server");
+            return;
+        }
         final File data = new File(ctx.getFilesDir(), "python");
         final File logf = new File(ctx.getFilesDir(), "pyra_boot.log");
         final String nativeDir = ctx.getApplicationInfo().nativeLibraryDir;
@@ -155,6 +163,7 @@ public final class PyBridge {
                 try (FileOutputStream fo = new FileOutputStream(logf)) {
                     fo.write(sb.toString().getBytes("UTF-8"));
                 } catch (Exception ignored) { }
+                BOOT_STARTED.set(false);
             }
         }, "pyra-python");
         t.setDaemon(true);
