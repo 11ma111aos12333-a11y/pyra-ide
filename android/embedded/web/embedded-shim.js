@@ -53,6 +53,10 @@
               else if (ln.k === 'err') this._fire('err', {s: ln.s});
               else if (ln.k === 'input') this._fire('input', {});
               else if (ln.k === 'echo') this._fire('out', {s: ln.s});
+              else if (ln.k === 'ui'){
+                this._lastUi = JSON.stringify(ln.s);
+                this._fire('ui', ln.s);
+              }
             }
             // لا تكرر نفس الحمولة كل دورة (كانت ui_close تتكرر وتُغلق النافذة مرارًا)
             if (d.ui && d.ui.type){

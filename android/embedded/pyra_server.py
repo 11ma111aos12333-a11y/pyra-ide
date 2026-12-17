@@ -33,7 +33,22 @@ WS_ROOT = os.path.realpath(os.environ.get("PYRA_WS_DIR")
                            or os.path.join(BASE, "..", "workspace"))
 WS = WS_ROOT                      # المساحة الافتراضية (my_workspace)
 LIB = os.path.join(BASE, "lib", "python3.10")
+TMP_DIR = os.path.join(BASE, "tmp")
+CACHE_DIR = os.path.join(BASE, "cache")
 EMBED_DIR = os.path.dirname(os.path.abspath(__file__))
+
+# أندرويد لا يسمح بالكتابة إلى /tmp أو /؛ اجعل tempfile وpip يستخدمان مجلد التطبيق.
+try:
+    os.makedirs(TMP_DIR, exist_ok=True)
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    os.environ["TMPDIR"] = TMP_DIR
+    os.environ["TEMP"] = TMP_DIR
+    os.environ["TMP"] = TMP_DIR
+    os.environ["XDG_CACHE_HOME"] = CACHE_DIR
+    import tempfile as _tempfile
+    _tempfile.tempdir = TMP_DIR
+except Exception:
+    pass
 
 # تأكد أن مسارات بايثون تعرف stdlib + مكتبات C + حزم pip المثبتة
 for _p in (BASE, LIB, os.path.join(LIB, "lib-dynload"), os.path.join(BASE, "sitepkg")):
@@ -103,6 +118,8 @@ def _custom_ws_path(raw):
     env_real = os.path.realpath(BASE)
     if q == env_real or q.startswith(env_real + os.sep):
         raise ValueError("لا تختَر مجلد بيئة بايثون الداخلي")
+    if env_real.startswith(q + os.sep):
+        raise ValueError("اختر مجلدًا داخل مساحة الملفات، لا مجلدًا أبًا لبيئة التطبيق")
     try:
         os.makedirs(q, exist_ok=True)
     except Exception as e:
@@ -293,7 +310,21 @@ class OutWriter:
     def _emit(self, line):
         if line.startswith("@@PYRA-UI@@"):
             try:
-                self.st.ui = json.loads(line[len("@@PYRA-UI@@"):])
+                payload = json.loads(line[len("@@PYRA-UI@@"):])
+                # Tk snapshots stay on the latest-ui channel (polling coalesces
+                # rapid config/pack calls). Before a modal dialog replaces that
+                # snapshot, queue the final Tk state and the dialog in order.
+                kind = payload.get("type")
+                if kind == "msgbox":
+                    prev = self.st.ui
+                    if prev and prev.get("type") == "tk":
+                        self.st.push("ui", prev)
+                    self.st.ui = payload
+                    self.st.push("ui", payload)
+                else:
+                    self.st.ui = payload
+                    if kind in ("ui_close", "turtle_clear"):
+                        self.st.push("ui", payload)
             except Exception:
                 pass
             return
@@ -552,6 +583,21 @@ def pip_install(pkgs, uninstall=False):
         rc = 1
         try:
             import importlib
+            import tempfile
+            # لا تستخدم /tmp على Android: pip ينشئ unpack/temp files هناك افتراضيًا.
+            os.makedirs(TMP_DIR, exist_ok=True)
+            os.makedirs(CACHE_DIR, exist_ok=True)
+            os.environ["TMPDIR"] = TMP_DIR
+            os.environ["TEMP"] = TMP_DIR
+            os.environ["TMP"] = TMP_DIR
+            os.environ["XDG_CACHE_HOME"] = CACHE_DIR
+            tempfile.tempdir = TMP_DIR
+            try:
+                with tempfile.TemporaryDirectory(prefix="pymo-pip-"):
+                    pass
+            except Exception as e:
+                PIP_RUN["lines"].append("مجلد pip المؤقت غير قابل للكتابة: %s\n" % e)
+                return
             importlib.invalidate_caches()
             try:
                 from pip._internal.cli.main import main as pip_main

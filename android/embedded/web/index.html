@@ -599,11 +599,40 @@ html[data-theme="light"] .missing-lib .ml-pkg{color:#b45309}
 .sig-text .sig-active{background:rgba(45,212,167,.2);border-bottom:2px solid var(--acc);
   border-radius:3px;padding:0 1px;color:var(--text)}
 .sig-doc{margin-top:4px;color:var(--muted);font-family:var(--ui);font-size:10.5px;
-  line-height:1.55;direction:rtl;text-align:right;max-height:46px;overflow:hidden;
-  white-space:normal}
+  line-height:1.55;direction:rtl;text-align:right;max-height:130px;overflow:auto;
+  white-space:pre-wrap;word-break:break-word}
 .sig-arrow{position:absolute;top:-6px;width:11px;height:11px;background:var(--panel);
   border-left:1px solid var(--line2);border-top:1px solid var(--line2);
   transform:rotate(45deg)}
+/* tkinter messagebox — modal حقيقي بدل toast عابر */
+.tk-msg-overlay{position:fixed;inset:0;z-index:15000;display:flex;align-items:center;justify-content:center;
+  padding:14px;background:rgba(2,6,18,.72);backdrop-filter:blur(6px)}
+.tk-msg-card{width:min(440px,calc(100vw - 28px));background:var(--panel);border:1px solid var(--line2);
+  border-radius:16px;padding:18px;box-shadow:0 24px 70px rgba(0,0,0,.65);color:var(--text)}
+.tk-msg-head{display:flex;align-items:center;gap:11px;margin-bottom:10px}
+.tk-msg-icon{font-size:30px;flex:none}
+.tk-msg-title{font:800 16px var(--ui);overflow-wrap:anywhere}
+.tk-msg-text{font:13px/1.7 var(--ui);color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere;max-height:42vh;overflow:auto}
+.tk-msg-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:18px}
+.tk-msg-actions button{min-width:86px;justify-content:center}
+.tk-msg-actions button.default{border-color:var(--acc);box-shadow:0 0 0 2px rgba(45,212,167,.14)}
+.tkwindow{display:flex;flex-direction:column;min-height:180px}
+.tk-body{flex:1;min-width:0;min-height:90px;box-sizing:border-box}
+.tk-row{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;min-width:0}
+.tk-row.tk-grid{display:grid;grid-template-columns:repeat(var(--tk-cols,2),minmax(0,1fr));align-items:stretch}
+.tk-body.tk-grid,.tk-framebody.tk-grid{display:grid;grid-template-columns:repeat(var(--tk-cols,2),minmax(0,1fr));align-items:stretch}
+.tk-frame{display:flex;flex-direction:column;gap:8px;min-width:0;width:100%;border:1px dashed #a9b6d1;border-radius:7px;padding:9px}
+.tk-framebody{display:flex;flex-direction:column;gap:8px;min-width:0}
+.tkw{box-sizing:border-box;max-width:100%;direction:ltr}
+.tk-body>.tkw:not(.entryw):not(.textw):not(.scaleinput):not(.tk-frame){align-self:center;text-align:center}
+.tk-framebody>.tkw:not(.entryw):not(.textw):not(.scaleinput):not(.tk-frame){align-self:center;text-align:center}
+.tk-msg-icon{display:flex;align-items:center;justify-content:center;font:900 17px var(--mono);color:#fff;background:#3b82f6;border-radius:50%;width:34px;height:34px}
+.tk-msg-icon.error{background:#e11d48}.tk-msg-icon.warning{background:#d97706}.tk-msg-icon.ask{background:#2563eb}.tk-msg-icon.info{background:#0891b2}
+.tkw.btnw:disabled{opacity:.5;cursor:not-allowed;filter:grayscale(.35)}
+.tkw.checkw,.tkw.radiow{display:flex;align-items:center;gap:8px;cursor:pointer;min-height:30px}
+.tkw.checkw input,.tkw.radiow input{accent-color:#2563eb;width:17px;height:17px;margin:0}
+.tkw.scaleinput{width:100%;accent-color:#2563eb}
+
 .sig-help.above .sig-arrow{top:auto;bottom:-6px;transform:rotate(225deg)}
 
 /* ═══════════ نافذة الحوار ═══════════ */
@@ -1238,14 +1267,17 @@ function fwApplyZoom(z){
 }
 
 /* ملاءمة حجم النافذة العائمة لمحتوى الرسم (وضع واجهة 600×1000 مثلًا) */
-function _fitFloatToContent(W, H){
+function _fitFloatToContent(W, H, innerExtras=12){
   const fw = $("#floatWin");
   if(!fw || !fwOpen || fwUserSized) return;
-  if(fwLastSize && fwLastSize.w === W && fwLastSize.h === H) return;
-  fwLastSize = { w: W, h: H };
-  const chromeH = 132;
-  const maxW = Math.min(window.innerWidth - 16, 900);
-  const maxH = Math.min(window.innerHeight * 0.74, 900);
+  const viewW=window.innerWidth, viewH=window.innerHeight;
+  if(fwLastSize && fwLastSize.w===W && fwLastSize.h===H && fwLastSize.extra===innerExtras
+      && fwLastSize.viewW===viewW && fwLastSize.viewH===viewH) return;
+  fwLastSize = { w:W, h:H, extra:innerExtras, viewW, viewH };
+  const head = fw.querySelector(".fw-head");
+  const chromeH = (head ? head.getBoundingClientRect().height : 96) + innerExtras;
+  const maxW = Math.min(window.innerWidth - 12, 1200);
+  const maxH = Math.min(window.innerHeight * 0.88, 1200);
   const availW = Math.max(240, maxW - 28);
   const availH = Math.max(220, maxH - chromeH);
   const k = Math.min(availW / W, availH / H, 2);
@@ -1383,7 +1415,15 @@ CodeMirror.defineMode("pyra-libs", function(config, parserConfig) {
   const base = CodeMirror.getMode(config, "python");
   return {
     startState: function() { return base.startState(); },
-    copyState: function(st) { return base.copyState ? base.copyState(st) : st; },
+    // Python mode holds its multiline-string scanner and scope stack in state.
+    // Returning the same object aliases every CodeMirror line snapshot; a triple
+    // quote then makes all following lines inherit the final lexer state.
+    copyState: function(st) {
+      if(base.copyState) return base.copyState(st);
+      const copy = Object.assign({}, st);
+      if(Array.isArray(st.scopes)) copy.scopes = st.scopes.map(x => Object.assign({}, x));
+      return copy;
+    },
     token: function(stream, state) {
       const tok = base.token(stream, state);        // تصنيف بايثون الأساسي
       // لا نلمس التعليقات والنصوص والكلمات المفتاحية
@@ -2601,13 +2641,18 @@ function scanUserSigs(src){
     }
     const params = _parseParamList(src.slice(open + 1, i));
     const text = name + "(" + params.map(p => p.name + (p.def ? "=" + p.def : "")).join(", ") + ")";
-    // أول سطر من docstring إن وُجد
+    // التقط كامل docstring متعدد الأسطر (مع إزالة إزاحة الكود فقط)
     let doc = "";
-    const tail = src.slice(i, Math.min(src.length, i + 900));
-    const dm = tail.match(/\)\s*:\s*(?:#[^\n]*\n\s*)?(\"\"\"|\'\'\')([\s\S]*?)\1/);
+    const tail = src.slice(i, Math.min(src.length, i + 4000));
+    const dm = tail.match(/^\)\s*(?:->[^\n:]+)?\s*:\s*(?:#[^\n]*\n\s*)?(\"\"\"|\'\'\')([\s\S]*?)\1/);
     if(dm){
-      const first = dm[2].trim().split("\n").map(x => x.trim()).find(Boolean);
-      if(first) doc = first.slice(0, 180);
+      const lines = dm[2].replace(/\r/g, "").split("\n");
+      while(lines.length && !lines[0].trim()) lines.shift();
+      while(lines.length && !lines[lines.length - 1].trim()) lines.pop();
+      const indents = lines.slice(1).filter(x => x.trim()).map(x => (x.match(/^[ \t]*/) || [""])[0].length);
+      const trimBy = indents.length ? Math.min(...indents) : 0;
+      doc = lines.map((x, n) => n ? x.slice(Math.min(trimBy, (x.match(/^[ \t]*/) || [""])[0].length)) : x.trim())
+        .join("\n").slice(0, 1200);
     }
     USER_SIGS[name] = {name, params, text, doc};
     if(name === "__init__"){
@@ -2857,7 +2902,7 @@ function _showSig(sig, ctx){
   const actEl = txt.querySelector(".sig-active");
   if(actEl) txt.scrollTop = Math.max(0, actEl.offsetTop - 24);
   if(sig.doc){
-    doc.textContent = sig.doc.split("\n")[0].slice(0, 180);
+    doc.textContent = sig.doc.slice(0, 1200);
     doc.style.display = "";
   } else {
     doc.textContent = "";
@@ -3192,6 +3237,23 @@ function _maybeShowHints(cm, delay){
    ما ترسل النص كـ insertText/composition بلا keypress. هذه الدالة تغطي تلك
    الحالة: تكتب القوس/العلامة المغلقة إن لم تكن موجودة، ثم تُرجع المؤشر بينهما. */
 const _PAIRS = { "(": ")", "[": "]", "{": "}" };
+function _fixExtraTripleQuoteClose(cm, change){
+  if(!change || !change.text || !change.text.length) return;
+  const lastText=change.text[change.text.length-1]||"";
+  const quote=lastText.slice(-1);
+  if(quote!=="'" && quote!=='"') return;
+  const cur=cm.getCursor(), line=cm.getLine(cur.line)||"";
+  if(cur.ch!==line.length || !new RegExp("^\\s*"+quote+"{4}\\s*$").test(line)) return;
+  const beforeState=cur.line>0?cm.getStateAfter(cur.line-1):null;
+  const inner=beforeState?CodeMirror.innerMode(cm.getMode(),beforeState):null;
+  if(!inner || !inner.state || !inner.state.tokenize || !inner.state.tokenize.isString) return;
+  // Gboard and some editors add the paired fourth quote when closing '''/""".
+  // In a multiline string it is unambiguous: keep the triple delimiter, not an
+  // accidental new single-quoted string that paints the entire rest of the file.
+  cm.replaceRange("",{line:cur.line,ch:cur.ch-1},cur,"+pyraDocQuoteFix");
+  cm.setCursor({line:cur.line,ch:cur.ch-1});
+}
+
 function _autoPair(cm, change){
   if(!_autoPairOn) return;
   if(!change || !change.text || !change.text.length) return;
@@ -3242,6 +3304,7 @@ document.addEventListener("keydown", e => { if(e.key === "Escape") hideSig(); })
 
 editor.on("inputRead", (cm, change) => {
   _autoPair(cm, change);
+  _fixExtraTripleQuoteClose(cm, change);
   const _t0 = (change.text && change.text[0]) || "";
   if(_t0 === "(") scanUserSigs(cm.getValue());
   scheduleSig(cm, 0);
@@ -3262,6 +3325,7 @@ editor.on("change", (cm, change) => {
   const org = change.origin || "";
   if(org === "*compose" || org === "+input") {
     _autoPair(cm, change);
+    _fixExtraTripleQuoteClose(cm, change);
     const t = (change.text && change.text[0]) || "";
     const cI = cm.getCursor();
     const bI = cm.getRange({line:cI.line, ch:0}, cI);
@@ -3700,8 +3764,7 @@ function handleUI(p){
     lastPreview.tk = p;
     $("#previewBadge").style.display = "inline";
   } else if(p.type === "msgbox"){
-    toast(p.level === "showerror" ? "err" : p.level === "showwarning" ? "warn" : "ok",
-          p.title || "رسالة", p.message || "");
+    renderTKMessageBox(p);
   } else if(p.type === "turtle_clear"){
     lastPreview.turtle = null;
     clearTurtleCanvas();
@@ -3714,6 +3777,7 @@ function handleUI(p){
 }
 
 function finalizeRun(d){
+  _closeTkMessageBox(null);
   state.running = false; hideFloatingStop();
   $("#btnRun").disabled = false; $("#btnStop").disabled = true;
   state.running = false;
@@ -3745,6 +3809,7 @@ function finalizeRun(d){
 
 async function stopRun(){
   if(!currentRun) return;
+  _closeTkMessageBox(null);
   try{
     await fetch(`/api/run/${currentRun.id}/stop`, {method:"POST"});
     termAppend("\n■ أُوقف التشغيل.\n", "sys");
@@ -3945,14 +4010,14 @@ function renderTurtle(p){
   const srcW = Math.min(p.w || 640, 1600), srcH = Math.min(p.h || 480, 1200);
   const W = fwForce ? fwForce.w : srcW;
   const H = fwForce ? fwForce.h : srcH;
-  _fitFloatToContent(W, H);
+  _fitFloatToContent(W, H, 58);
   const badge = $("#fwSize");
   if(badge) badge.textContent = W + "×" + H;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   cv.width = W * dpr; cv.height = H * dpr;
   // ملاءمة داخل المساحة المتاحة: نملأ العرض تفاضليًا مع مراعاة الارتفاع
   const availW = Math.max(200, wrap.clientWidth - 30);
-  const availH = Math.max(150, wrap.clientHeight - 76);
+  const availH = Math.max(150, wrap.clientHeight - 58);
   const fitScale = Math.min(availW / W, availH / H, 2.2);
   const scale = Math.max(0.1, fitScale * fwZoom);
   cv.style.width = Math.round(W * scale) + "px";
@@ -4149,101 +4214,355 @@ function _tkSetRef(w, value){
   }).catch(() => {});
 }
 
+function _tkPx(v){
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+function _tkFontInfo(font){
+  let family = "Arial", size = 13, style = "";
+  if(Array.isArray(font)){
+    family = font[0] || family;
+    size = Number(font[1]) || size;
+    style = String(font[2] || "");
+  } else if(typeof font === "string" && font.trim()){
+    const m = font.trim().match(/^(.*?)(?:\s+(\d+))?(?:\s+(bold|italic|underline|overstrike))?$/i);
+    if(m){ family = m[1] || family; size = Number(m[2]) || size; style = m[3] || ""; }
+    else family = font;
+  }
+  return {family, size:Math.max(8,Math.min(48,size)), style};
+}
+function _tkApplyStyle(el,w,kind){
+  const f = _tkFontInfo(w.font);
+  const o = w;
+  el.style.fontFamily = _fontStack(f.family);
+  el.style.fontSize = f.size + "px";
+  el.style.fontWeight = /bold/i.test(f.style) ? "700" : "400";
+  el.style.fontStyle = /italic/i.test(f.style) ? "italic" : "normal";
+  if(o.fg || o.foreground) el.style.color = o.fg || o.foreground;
+  if(o.bg || o.background) el.style.background = o.bg || o.background;
+  if(o.justify) el.style.textAlign = String(o.justify).toLowerCase();
+  else if(["label","ttk_label","message","button","ttk_button"].includes(kind)) el.style.textAlign="center";
+  if(o.anchor){
+    const a=String(o.anchor).toLowerCase();
+    if(a.includes("w")) {el.style.alignSelf="flex-start";el.style.textAlign="left";}
+    else if(a.includes("e")) {el.style.alignSelf="flex-end";el.style.textAlign="right";}
+    else if(a.includes("center") || a==="n" || a==="s") el.style.alignSelf="center";
+    if(a.includes("n")) el.style.verticalAlign="top";
+  } else if(["label","ttk_label","button","ttk_button"].includes(kind)) el.style.alignSelf="center";
+  const padx = Math.max(0,_tkPx(o.padx));
+  const pady = Math.max(0,_tkPx(o.pady));
+  if(padx) el.style.paddingLeft=el.style.paddingRight=padx+"px";
+  if(pady) el.style.paddingTop=el.style.paddingBottom=pady+"px";
+  if(o.padding!=null){
+    const pad=Array.isArray(o.padding)?o.padding.map(x=>Math.max(0,_tkPx(x))):[Math.max(0,_tkPx(o.padding))];
+    if(pad.length===1) el.style.padding=pad[0]+"px";
+    else if(pad.length>=2) el.style.padding=`${pad[1]}px ${pad[0]}px`;
+    if(pad.length>=4) el.style.padding=`${pad[0]}px ${pad[1]}px ${pad[2]}px ${pad[3]}px`;
+  }
+  const width = Number(o.width);
+  if(Number.isFinite(width) && width > 0){
+    const px = Math.max(18, Math.round(width * f.size * 0.62 + 18 + padx*2));
+    el.style.width=px+"px"; el.style.minWidth=px+"px";
+    if(kind.includes("entry") || kind.includes("text") || kind.includes("combobox")) el.style.maxWidth="100%";
+  }
+  const height = Number(o.height);
+  if(Number.isFinite(height) && height > 0){
+    const px = Math.max(24, Math.round(height * f.size * 1.35 + pady*2));
+    el.style.minHeight=px+"px";
+    if(el.tagName==="BUTTON") el.style.height=px+"px";
+  }
+  if(o.wraplength) el.style.maxWidth=Math.max(100,_tkPx(o.wraplength))+"px";
+  if(o.borderwidth || o.bd) el.style.borderWidth=Math.max(0,_tkPx(o.borderwidth || o.bd))+"px";
+  const state=String(o.state || "normal").toLowerCase();
+  if("disabled" in el) el.disabled = state==="disabled";
+  if(kind==="button" || kind==="ttk_button") el.setAttribute("aria-disabled", state==="disabled" ? "true" : "false");
+  if(o.relief && o.relief!=="flat") el.style.borderStyle="solid";
+  if(o.cursor) el.style.cursor=String(o.cursor);
+}
+async function _tkSendCall(ref,args){
+  if(!currentRun || !ref) return;
+  try{
+    await fetch(`/api/run/${currentRun.id}/event`,{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({type:"call",ref,args:args||[]})
+    });
+  }catch(e){}
+}
+function _tkCreateWidget(w){
+  let el=null, childBox=null;
+  const kind=String(w.kind||"").toLowerCase();
+  const text=String(w.text==null?"":w.text);
+  if(["button","ttk_button"].includes(kind)){
+    el=document.createElement("button"); el.type="button"; el.className="tkw btnw";
+    el.textContent=text||"Button";
+    el.addEventListener("click",()=>_tkSendCall(w._click,[]));
+  } else if(["label","ttk_label","message"].includes(kind)){
+    el=document.createElement("div"); el.className="tkw"; el.textContent=text;
+  } else if(kind==="checkbutton" || kind==="radiobutton"){
+    el=document.createElement("label"); el.className="tkw "+(kind==="checkbutton"?"checkw":"radiow");
+    const input=document.createElement("input"); input.type=kind==="checkbutton"?"checkbox":"radio";
+    input.checked=kind==="checkbutton"
+      ? String(w.value)===String(w.onvalue==null?1:w.onvalue)
+      : (w.value_on!=null && String(w.value)===String(w.value_on));
+    input.disabled=String(w.state||"").toLowerCase()==="disabled";
+    input.addEventListener("change",()=>{
+      const value=kind==="checkbutton"?(input.checked?(w.onvalue==null?1:w.onvalue):(w.offvalue==null?0:w.offvalue)):w.value_on;
+      _tkSendCall(w._set,[value]);
+      _tkSendCall(w._click,[]);
+    });
+    const label=document.createElement("span"); label.textContent=text;
+    el.append(input,label);
+  } else if(["entry","ttk_entry","combobox","spinbox"].includes(kind)){
+    el=document.createElement("input"); el.className="tkw entryw";
+    el.value=text; el.setAttribute("dir","auto");
+    if(kind==="spinbox"){
+      el.type="number"; if(w.from_!=null) el.min=w.from_; if(w.to!=null) el.max=w.to;
+    } else el.type="text";
+    const send=(()=>{let tm=null;return v=>{clearTimeout(tm);tm=setTimeout(()=>_tkSetRef(w,v),120);};})();
+    el.addEventListener("input",()=>send(el.value));
+  } else if(kind==="text"){
+    el=document.createElement("textarea"); el.className="tkw textw"; el.value=text; el.setAttribute("dir","auto");
+    const send=(()=>{let tm=null;return v=>{clearTimeout(tm);tm=setTimeout(()=>_tkSetRef(w,v),120);};})();
+    el.addEventListener("input",()=>send(el.value));
+  } else if(kind==="listbox"){
+    el=document.createElement("select"); el.className="tkw entryw"; el.multiple=!!w.selectmode && w.selectmode!=="browse";
+    (w.items||[]).forEach(v=>{const o=document.createElement("option");o.textContent=String(v);el.appendChild(o);});
+  } else if(kind==="canvas"){
+    el=renderTKCanvas(w);
+  } else if(["frame","labelframe","ttk_frame","ttk_labelframe"].includes(kind)){
+    el=document.createElement(kind.includes("labelframe")?"fieldset":"div");
+    el.className="tkw tk-frame";
+    if(kind.includes("labelframe")){
+      const legend=document.createElement("legend"); legend.textContent=text||String(w.labelwidget||""); el.appendChild(legend);
+    }
+    childBox=document.createElement("div"); childBox.className="tk-framebody"; el.appendChild(childBox);
+  } else if(kind==="scale"){
+    el=document.createElement("input"); el.type="range"; el.className="tkw scaleinput";
+    const from=Number(w.from_==null?0:w.from_), to=Number(w.to==null?100:w.to);
+    el.min=Math.min(from,to); el.max=Math.max(from,to); el.step=Number(w.resolution)||1; el.value=w.value==null?from:w.value;
+    el.disabled=String(w.state||"").toLowerCase()==="disabled";
+    el.addEventListener("input",()=>{const v=Number(el.value);_tkSendCall(w._set,[v]);if(w._command)_tkSendCall(w._command,[v]);});
+  } else if(kind==="title" || kind==="geometry") return null;
+  else {
+    el=document.createElement("div"); el.className="tkw"; el.textContent=text||("["+kind+"]");
+  }
+  if(el){
+    el.dataset.wid=String(w.wid==null?"":w.wid);
+    _tkApplyStyle(el,w,kind);
+    const pack=w._pack||{};
+    if(pack.expand) el.style.flexGrow="1";
+    if(pack.fill==="x" || pack.fill==="both") el.style.width="100%";
+    if(pack.fill==="y" || pack.fill==="both") el.style.alignSelf="stretch";
+    if(pack.side==="left" || pack.side==="right") el.style.flex="0 0 auto";
+    if(pack._hidden || (w._grid||{})._hidden || (w._place||{})._hidden) el.hidden=true;
+  }
+  return {el,childBox,kind};
+}
+function _tkLayoutChildren(container,records,byParent,map){
+  if(!container) return;
+  const grid=records.length>0 && records.every(w=>w._grid && Object.keys(w._grid).length && !w._grid._hidden);
+  if(grid){
+    const cols=Math.max(1,...records.map(w=>Number((w._grid||{}).column||0)+Number((w._grid||{}).columnspan||1)));
+    container.classList.add("tk-grid"); container.style.setProperty("--tk-cols",cols);
+    records.forEach(w=>{
+      const rec=map.get(String(w.wid)); if(!rec||!rec.el) return;
+      const g=w._grid||{}; rec.el.style.gridRow=(Number(g.row||0)+1)+"/span "+Math.max(1,Number(g.rowspan||1));
+      rec.el.style.gridColumn=(Number(g.column||0)+1)+"/span "+Math.max(1,Number(g.columnspan||1));
+      if(g.sticky && String(g.sticky).match(/[ew]/i)) rec.el.style.width="100%";
+      container.appendChild(rec.el);
+    });
+  } else {
+    let row=null, rowSide="";
+    records.forEach(w=>{
+      const rec=map.get(String(w.wid)); if(!rec||!rec.el || rec.el.hidden) return;
+      const side=String((w._pack||{}).side||"top").toLowerCase();
+      if(side==="left" || side==="right"){
+        if(!row || rowSide!==side){row=document.createElement("div");row.className="tk-row";row.style.flexDirection="row";row.dir="ltr";container.appendChild(row);rowSide=side;}
+        row.appendChild(rec.el);
+      } else {
+        row=null; rowSide="";
+        if(side==="bottom") rec.el.style.order="1";
+        if((w._pack||{}).anchor){rec.el.style.alignSelf=(String(w._pack.anchor).includes("e")?"flex-end":String(w._pack.anchor).includes("w")?"flex-start":"center");}
+        container.appendChild(rec.el);
+      }
+    });
+  }
+  records.forEach(w=>{
+    const rec=map.get(String(w.wid));
+    if(rec && rec.childBox){
+      const kids=byParent.get(String(w.wid))||[];
+      _tkLayoutChildren(rec.childBox,kids,byParent,map);
+    }
+  });
+}
+function _tkSendDialogRef(ref){ return _tkSendCall(ref,[]); }
+let _tkMsgOverlay=null, _tkMsgKeyHandler=null;
+function _closeTkMessageBox(ref){
+  const o=_tkMsgOverlay; _tkMsgOverlay=null;
+  if(o && o.parentNode) o.remove();
+  if(_tkMsgKeyHandler){document.removeEventListener("keydown",_tkMsgKeyHandler);_tkMsgKeyHandler=null;}
+  if(ref) _tkSendDialogRef(ref);
+}
+function renderTKMessageBox(p){
+  if(_tkMsgOverlay) _closeTkMessageBox(null);
+  const overlay=document.createElement("div"); overlay.className="tk-msg-overlay"; overlay.setAttribute("role","presentation");
+  const card=document.createElement("div"); card.className="tk-msg-card"; card.setAttribute("role","alertdialog"); card.setAttribute("aria-modal","true");
+  const head=document.createElement("div"); head.className="tk-msg-head";
+  const icon=document.createElement("div");
+  const ico=p.level==="showerror"?"error":p.level==="showwarning"?"warning":p.level.startsWith("ask")?"ask":"info";
+  icon.className="tk-msg-icon "+ico;
+  icon.textContent=ico==="error"?"×":ico==="warning"?"!":ico==="ask"?"?":"i";
+  const title=document.createElement("div"); title.className="tk-msg-title"; title.textContent=p.title||"رسالة";
+  head.append(icon,title);
+  const msg=document.createElement("div"); msg.className="tk-msg-text"; msg.textContent=p.message||"";
+  const actions=document.createElement("div"); actions.className="tk-msg-actions";
+  (p.buttons||[]).forEach(b=>{
+    const el=document.createElement("button"); el.type="button"; el.className="btn"+(b.default?" default":""); el.textContent=b.label||"OK";
+    el.addEventListener("click",()=>_closeTkMessageBox(b.ref)); actions.appendChild(el);
+  });
+  card.append(head,msg,actions); overlay.appendChild(card); document.body.appendChild(overlay); _tkMsgOverlay=overlay;
+  overlay.addEventListener("pointerdown",e=>{if(e.target===overlay)_closeTkMessageBox(p.cancel_ref||null);});
+  _tkMsgKeyHandler=e=>{if(e.key==="Escape" && _tkMsgOverlay===overlay){e.preventDefault();_closeTkMessageBox(p.cancel_ref||null);}};
+  document.addEventListener("keydown",_tkMsgKeyHandler);
+  const first=actions.querySelector("button"); if(first) setTimeout(()=>first.focus(),20);
+}
+function _tkStructure(win){
+  return JSON.stringify((win.widgets||[]).map(w=>[String(w.wid),String(w.kind),String(w._parent),w._pack||{},w._grid||{},w._place||{}]));
+}
+function _tkExpectedTag(kind){
+  kind=String(kind||"").toLowerCase();
+  if(["button","ttk_button"].includes(kind)) return "BUTTON";
+  if(kind==="checkbutton"||kind==="radiobutton") return "LABEL";
+  if(["entry","ttk_entry","combobox","spinbox","scale"].includes(kind)) return "INPUT";
+  if(kind==="text") return "TEXTAREA";
+  if(kind==="listbox") return "SELECT";
+  if(kind==="labelframe"||kind==="ttk_labelframe") return "FIELDSET";
+  if(kind==="canvas") return "CANVAS";
+  return "DIV";
+}
+function _tkPatchExisting(p,wrap){
+  const wins=p.windows||[],current=[...wrap.querySelectorAll(":scope > .tkwindow")];
+  if(!wins.length||current.length!==wins.length) return false;
+  for(let i=0;i<wins.length;i++){
+    const win=wins[i],div=current[i];
+    if(String(win.wid||"")!==String(div.dataset.windowId||"") || div.dataset.tkStructure!==_tkStructure(win)) return false;
+    const gm=String(win.geo||"640x420").match(/^(\d+)x(\d+)/);
+    const logicalW=gm?Math.max(220,Number(gm[1])):640;
+    const logicalH=gm?Math.max(180,Number(gm[2])):420;
+    div.style.width=logicalW+"px"; div.style.height=logicalH+"px";
+    const aw=Math.max(160,wrap.clientWidth-12),ah=Math.max(120,wrap.clientHeight-12);
+    div.style.zoom=String(Math.max(.35,Math.min(1,aw/logicalW,ah/logicalH)));
+    div.querySelector(".tkname").textContent=win.title||"Tk";
+    const ro=win.options||{};
+    div.style.background=ro.bg||ro.background||"";
+    div.style.color=ro.fg||ro.foreground||"";
+    for(const w of win.widgets||[]){
+      const el=[...div.querySelectorAll("[data-wid]")].find(x=>x.dataset.wid===String(w.wid));
+      if(!el||el.tagName!==_tkExpectedTag(w.kind)) return false;
+      const kind=String(w.kind||"").toLowerCase();
+      _tkApplyStyle(el,w,kind);
+      if(["button","ttk_button","label","ttk_label","message"].includes(kind)){
+        const text=String(w.text==null?(kind.includes("button")?"Button":""):w.text);
+        if(el.textContent!==text) el.textContent=text||((kind.includes("button"))?"Button":"");
+        if("disabled" in el) el.disabled=String(w.state||"").toLowerCase()==="disabled";
+        el.onclick=kind.includes("button")?()=>_tkSendCall(w._click,[]):null;
+      } else if(kind==="checkbutton"||kind==="radiobutton"){
+        const span=el.querySelector("span"),input=el.querySelector("input");
+        if(span && span.textContent!==String(w.text||"")) span.textContent=String(w.text||"");
+        if(input){
+          input.disabled=String(w.state||"").toLowerCase()==="disabled";
+          if(input!==document.activeElement) input.checked=kind==="checkbutton"
+            ? String(w.value)===String(w.onvalue==null?1:w.onvalue)
+            : (w.value_on!=null&&String(w.value)===String(w.value_on));
+          input.onchange=()=>{const value=kind==="checkbutton"?(input.checked?(w.onvalue==null?1:w.onvalue):(w.offvalue==null?0:w.offvalue)):w.value_on;_tkSendCall(w._set,[value]);_tkSendCall(w._click,[]);};
+        }
+      } else if(["entry","ttk_entry","combobox","spinbox"].includes(kind)){
+        if(el!==document.activeElement && String(el.value)!==String(w.text||"")) el.value=w.text||"";
+        el.oninput=(()=>{let tm=null;return ()=>{clearTimeout(tm);tm=setTimeout(()=>_tkSetRef(w,el.value),120);};})();
+      } else if(kind==="text"){
+        if(el!==document.activeElement && String(el.value)!==String(w.text||"")) el.value=w.text||"";
+        el.oninput=(()=>{let tm=null;return ()=>{clearTimeout(tm);tm=setTimeout(()=>_tkSetRef(w,el.value),120);};})();
+      } else if(kind==="scale"){
+        if(el!==document.activeElement) el.value=w.value==null?el.min:w.value;
+        el.min=Number(w.from_==null?0:w.from_);el.max=Number(w.to==null?100:w.to);
+        el.step=Number(w.resolution)||1;
+        el.oninput=()=>{const v=Number(el.value);_tkSendCall(w._set,[v]);if(w._command)_tkSendCall(w._command,[v]);};
+      } else if(kind==="canvas"){
+        const fresh=renderTKCanvas(w),ctx=el.getContext("2d");
+        if(el.width!==fresh.width)el.width=fresh.width;if(el.height!==fresh.height)el.height=fresh.height;
+        ctx.clearRect(0,0,el.width,el.height);ctx.drawImage(fresh,0,0);
+      } else if(kind.includes("frame")){
+        const title=el.querySelector("legend");if(title)title.textContent=w.text||"";
+      }
+    }
+  }
+  return true;
+}
+
 function renderTK(p){
   if(!p || fwDismissed) return;
   openFloatWin("tk");
-  const ttl = $("#fwTitle");
-  if(ttl) ttl.textContent = (p.windows && p.windows[0] && p.windows[0].title) || "🪟 tkinter";
-  $("#previewEmpty").style.display = "none";
+  const wrap=$("#tkWrap");
+  wrap.classList.add("show");
   if(state.running) showFloatingStop();
   $("#turtleWrap").classList.remove("show");
   $("#winWrap").classList.remove("show");
-  const sizeBadge = $("#fwSize"); if(sizeBadge) sizeBadge.textContent = "tkinter";
-  const wrap = $("#tkWrap");
-  wrap.classList.add("show");
-  wrap.innerHTML = "";
-  (p.windows || []).forEach(win => {
-    const div = document.createElement("div");
-    div.className = "tkwindow";
-    // احترام root.geometry("600x400") في وضع PyMo Light
-    if(win.geo){
-      const gm = String(win.geo).match(/^(\d+)x(\d+)/);
-      if(gm){
-        div.style.width = Math.max(160, parseInt(gm[1], 10)) + "px";
-        div.style.minHeight = Math.max(60, parseInt(gm[2], 10) - 28) + "px";
-      }
-    }
-    div.innerHTML = `<div class="tk-title"><span class="tdots"><i></i><i></i><i></i></span><span class="tkname"></span></div><div class="tk-body"></div>`;
-    div.querySelector(".tkname").textContent = win.title || "Tk";
-    const body = div.querySelector(".tk-body");
-    (win.widgets || []).forEach(w => {
-      let el = null;
-      const kind = w.kind;
-      if(["button","ttk_button"].includes(kind)){
-        el = document.createElement("div");
-        el.className = "tkw btnw";
-        el.textContent = w.text || "Button";
-        el.addEventListener("click", async () => {
-          if(!currentRun || !w._click) return;
-          el.style.transform = "translateY(1px)";
-          setTimeout(()=>el.style.transform="", 120);
-          try{
-            await fetch(`/api/run/${currentRun.id}/event`, {
-              method:"POST", headers:{"Content-Type":"application/json"},
-              body: JSON.stringify({type:"call", ref: w._click, args: []})
-            });
-          }catch(err){}
-        });
-      } else if(["label","ttk_label","checkbutton","radiobutton"].includes(kind)){
-        el = document.createElement("div");
-        el.className = "tkw";
-        el.textContent = w.text || "";
-      } else if(["entry","ttk_entry","combobox"].includes(kind)){
-        el = document.createElement("input");
-        el.className = "tkw entryw";
-        el.value = w.text || "";
-        el.setAttribute("dir", "ltr");
-        const send = (() => { let tm = null; return v => {
-          clearTimeout(tm);
-          tm = setTimeout(() => _tkSetRef(w, v), 200);
-        }; })();
-        el.addEventListener("input", () => send(el.value));
-      } else if(["text","listbox"].includes(kind)){
-        el = document.createElement("textarea");
-        el.className = "tkw textw";
-        el.value = w.text || "";
-        el.setAttribute("dir", "ltr");
-        const send = (() => { let tm = null; return v => {
-          clearTimeout(tm);
-          tm = setTimeout(() => _tkSetRef(w, v), 200);
-        }; })();
-        el.addEventListener("input", () => send(el.value));
-      } else if(["canvas"].includes(kind)){
-        el = renderTKCanvas(w);
-      } else if(["frame","labelframe","ttk_frame"].includes(kind)){
-        el = document.createElement("div");
-        el.className = "tkw";
-        el.style.cssText = "border:1px dashed #a9b6d1;border-radius:6px;padding:8px;min-height:30px";
-      } else if(kind === "scale"){
-        el = document.createElement("input");
-        el.type = "range"; el.disabled = true;
-      } else if(kind === "title" || kind === "geometry"){
-        return;
-      } else {
-        el = document.createElement("div");
-        el.className = "tkw";
-        el.style.opacity = .75;
-        el.textContent = w.text || `[${kind}]`;
-      }
-      if(el) body.appendChild(el);
+  $("#previewEmpty").style.display="none";
+  const wins=p.windows||[];
+  const ttl=$("#fwTitle"); if(ttl) ttl.textContent=(wins[0]&&wins[0].title)||"🪟 tkinter";
+  const sizeBadge=$("#fwSize");
+  if(sizeBadge) sizeBadge.textContent=(wins[0]&&wins[0].geo)||"tkinter";
+  if(wins.length===1){
+    const gm=String(wins[0].geo||"640x420").match(/^(\d+)x(\d+)/);
+    _fitFloatToContent(gm?Number(gm[1]):640,gm?Number(gm[2]):420);
+  }
+  if(_tkPatchExisting(p,wrap)) return;
+  // حافظ على تركيز Entry/Text والاختيار أثناء تحديثات after/config.
+  const active=wrap.contains(document.activeElement)?document.activeElement:null;
+  const activeWid=active&&active.dataset?active.dataset.wid:null;
+  let selection=null;
+  try{if(active && typeof active.selectionStart==="number") selection=[active.selectionStart,active.selectionEnd];}catch(e){}
+  const oldScroll=wrap.scrollTop;
+  wrap.innerHTML="";
+  wins.forEach(win=>{
+    const div=document.createElement("div"); div.className="tkwindow";
+    div.dataset.wid=String(win.wid||"");
+    div.dataset.windowId=String(win.wid||"");
+    div.dataset.tkStructure=_tkStructure(win);
+    const gm=String(win.geo||"640x420").match(/^(\d+)x(\d+)/);
+    const logicalW=gm?Math.max(220,Number(gm[1])):640;
+    const logicalH=gm?Math.max(180,Number(gm[2])):420;
+    div.style.width=logicalW+"px";div.style.height=logicalH+"px";div.style.maxWidth="none";
+    div.innerHTML=`<div class="tk-title"><span class="tdots"><i></i><i></i><i></i></span><span class="tkname"></span></div><div class="tk-body"></div>`;
+    div.querySelector(".tkname").textContent=win.title||"Tk";
+    const rootOpts=win.options||{};
+    if(rootOpts.bg||rootOpts.background) div.style.background=rootOpts.bg||rootOpts.background;
+    if(rootOpts.fg||rootOpts.foreground) div.style.color=rootOpts.fg||rootOpts.foreground;
+    const body=div.querySelector(".tk-body"), specs=win.widgets||[], map=new Map(), byParent=new Map();
+    specs.forEach(w=>{
+      const rec=_tkCreateWidget(w); if(!rec||!rec.el) return;
+      map.set(String(w.wid),rec);
+      const parent=(w._parent==null)?String(win.wid||""):String(w._parent);
+      if(!byParent.has(parent)) byParent.set(parent,[]);
+      byParent.get(parent).push(w);
     });
-    if(!body.children.length){
-      body.innerHTML = `<div class="tkw" style="color:#64748b">— نافذة فارغة —</div>`;
-    }
+    _tkLayoutChildren(body,byParent.get(String(win.wid||""))||specs.filter(w=>w._parent==null||String(w._parent)===String(win.wid||"")),byParent,map);
+    if(!body.children.length) body.innerHTML=`<div class="tkw" style="color:#64748b">— نافذة فارغة —</div>`;
+    // حافظ على أبعاد geometry منطقيًا، وصغّر محتوى النافذة ككتلة واحدة فقط
+    // عند ضيق شاشة الهاتف بدل قصّ العناصر أو إظهار نافذة صغيرة داخل فراغ كبير.
+    wrap.style.padding="6px";
+    const aw=Math.max(160,wrap.clientWidth-12), ah=Math.max(120,wrap.clientHeight-12);
+    const zoom=Math.min(1,aw/logicalW,ah/logicalH);
+    div.style.zoom=String(Math.max(.35,zoom));
     wrap.appendChild(div);
   });
-  if(!wrap.children.length){
-    wrap.innerHTML = `<div class="tkw" style="color:#8fa3c8">لم تُنشئ النافذة عناصر قابلة للعرض.</div>`;
+  if(!wrap.children.length) wrap.innerHTML=`<div class="tkw" style="color:#8fa3c8">لم تُنشئ النافذة عناصر قابلة للعرض.</div>`;
+  wrap.scrollTop=oldScroll;
+  if(activeWid){
+    const next=wrap.querySelector(`[data-wid="${CSS.escape(activeWid)}"]`);
+    if(next){
+      try{next.focus({preventScroll:true});if(selection && next.setSelectionRange)next.setSelectionRange(selection[0],selection[1]);}catch(e){}
+    }
   }
 }
 function renderTKCanvas(w){
@@ -4274,7 +4593,8 @@ function renderTKCanvas(w){
       ctx.strokeRect(x1, y1, x2-x1, y2-y1);
     } else if(it.t === "t"){
       ctx.fillStyle = it.c || "#000";
-      ctx.font = "14px 'Cairo', Arial";
+      const f=_tkFontInfo(it.font||["Arial",12,"normal"]);
+      ctx.font=`${/italic/i.test(f.style)?"italic":"normal"} ${/bold/i.test(f.style)?"700":"400"} ${f.size}px ${_fontStack(f.family)}, sans-serif`;
       ctx.fillText(it.s || "", it.x, it.y);
     } else if(it.t === "g" && it.pts){
       ctx.beginPath();
@@ -4618,10 +4938,12 @@ async function switchWorkspace(name){
   // مجلد خارجي على أندرويد يحتاج صلاحية «جميع الملفات»
   if(isAbs){
     const b = androidBridge();
-    if(b && !cleaned.startsWith("/data/")){
-      let ok = false;
+    if(b){
+      let ok = false, privateRoot = "";
       try{ ok = !!b.hasAllFilesAccess(); }catch(e){}
-      if(!ok){
+      try{ privateRoot = b.appFilesDir ? String(b.appFilesDir()) : ""; }catch(e){}
+      const inPrivate = privateRoot && (cleaned === privateRoot || cleaned.startsWith(privateRoot.replace(/\/+$/, "") + "/"));
+      if(!ok && !inPrivate){
         toast("warn", "صلاحية مطلوبة", "امنح التطبيق «صلاحية جميع الملفات» ثم أعد المحاولة", 5200);
         try{ b.requestAllFilesAccess(); }catch(e){}
         refreshAndroidWsUI();

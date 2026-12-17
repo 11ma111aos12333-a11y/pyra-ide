@@ -25,6 +25,7 @@ MAGIC = "@@PYRA-UI@@"
 
 # ────────────────────────── بث الحالة ──────────────────────────
 _refs = {}
+_VALUE_ONLY_REFS = set()
 _next = [0]
 
 # جدولة after() الحقيقية (بدل التنفيذ الفوري الذي يسبب RecursionError)
@@ -138,37 +139,56 @@ def _find_root(w):
 
 class _Misc:
     def __init__(self, master=None, **kw):
+        self._id = _new_id()
         self.master = master if master is not None else _DEFAULT_ROOT[0]
         self.children = []
         self._opts = dict(kw)
         self._values = {}
+        self._pack = {}
+        self._grid = {}
+        self._place = {}
+        self._destroyed = False
         root = _find_root(self.master)
-        if root is not None and root is not self:
+        if root is not None and root is not self and self not in root.children:
             root.children.append(self)
         self._is_root = False
 
-    def config(self, **kw): self._opts.update(kw)
+    def config(self, **kw):
+        self._opts.update(kw)
+        if "textvariable" in kw:
+            tv = kw.get("textvariable")
+            if hasattr(tv, "get"):
+                self._opts["text"] = str(tv.get())
+        _flush_widgets()
     configure = config
 
     def cget(self, k): return self._opts.get(k, "")
-    def __setitem__(self, k, v): self._opts[k] = v
+    def __setitem__(self, k, v): self.config(**{k:v})
     def __getitem__(self, k): return self._opts[k]
     def bind(self, seq, fn=None, add=None):
         if fn is not None and ("Button" in seq):
             self._opts["_click"] = _cmd(fn)
         elif fn is not None and ("Key" in seq):
             self._opts["_key"] = _cmd(fn)
-    def pack(self, **kw): pass
-    def grid(self, **kw): pass
-    def place(self, **kw): pass
-    def pack_forget(self): pass
-    grid_forget = pack_forget
+        _flush_widgets()
+    def pack(self, **kw): self._pack = dict(kw); _flush_widgets()
+    def grid(self, **kw): self._grid = dict(kw); _flush_widgets()
+    def place(self, **kw): self._place = dict(kw); _flush_widgets()
+    def pack_forget(self): self._pack = {"_hidden":True}; _flush_widgets()
+    def grid_forget(self): self._grid = {"_hidden":True}; _flush_widgets()
     place_forget = pack_forget
     def focus_set(self): pass
     focus = focus_set
-    def destroy(self): pass
+    def destroy(self):
+        self._destroyed = True
+        root = _find_root(self.master)
+        if root is not None:
+            try: root.children.remove(self)
+            except (ValueError, AttributeError): pass
+        _flush_widgets()
     def update_idletasks(self):
         _run_after_jobs()
+        _flush_widgets()
     def update(self):
         _run_after_jobs()
         _flush_widgets()
@@ -196,34 +216,71 @@ class _Misc:
                     pass
 
     def _spec(self, kind):
-        spec = {"kind": kind}
+        spec = {"kind": kind, "wid": self._id,
+                "_parent": getattr(self.master, "_id", None)}
         for k, v in self._opts.items():
-            if isinstance(v, (str, int, float, bool, list)) or v is None:
+            if k in ("command", "textvariable", "variable") and callable(v):
+                continue
+            if isinstance(v, (str, int, float, bool, list, tuple, dict)) or v is None:
                 spec[k] = v
             elif hasattr(v, "get"):
-                spec[k] = v.get()
+                try:
+                    value = v.get()
+                    spec[k] = value
+                    if k == "textvariable": spec["text"] = str(value)
+                    if k == "variable": spec["value"] = value
+                except Exception:
+                    pass
+        style_name = spec.get("style")
+        style_opts = _TTK_STYLES.get(str(style_name or ""), {})
+        for k, v in style_opts.items():
+            if k not in spec: spec[k] = v
+        if self._pack: spec["_pack"] = self._pack
+        if self._grid: spec["_grid"] = self._grid
+        if self._place: spec["_place"] = self._place
+        if self._destroyed: spec["_hidden"] = True
+        for k in ("bg", "background", "fg", "foreground", "activebackground",
+                  "activeforeground", "highlightbackground", "selectbackground"):
+            if spec.get(k):
+                try: spec[k] = _color(spec[k])
+                except Exception: pass
         return spec
 
 
 class Tk(_Misc):
     def __init__(self, **kw):
         super().__init__(None, **kw)
+        if self.master is not None:
+            try: self.master.children.remove(self)
+            except (ValueError, AttributeError): pass
+        self.master = None
         self._is_root = True
         self._title = kw.get("title", "Tk")
-        self._geo = None
+        self._geo = kw.get("geometry", "640x420")
         self._root = self
-        _DEFAULT_ROOT[0] = self
+        if _DEFAULT_ROOT[0] is None:
+            _DEFAULT_ROOT[0] = self
         if self not in _ROOTS:
             _ROOTS.append(self)
 
     def title(self, t=None):
         if t is not None:
-            self._title = t
+            self._title = str(t)
+            _flush_widgets()
         return self._title
 
     def geometry(self, g=None):
         if g is not None:
-            self._geo = g
+            self._geo = str(g)
+            _flush_widgets()
+        return self._geo
+
+    def winfo_width(self):
+        m = re.match(r"^(\d+)x(\d+)", str(self._geo or ""))
+        return int(m.group(1)) if m else 640
+    def winfo_height(self):
+        m = re.match(r"^(\d+)x(\d+)", str(self._geo or ""))
+        return int(m.group(2)) if m else 420
 
     def minsize(self, *a): pass
     maxsize = minsize
@@ -256,18 +313,27 @@ def _flush_widgets():
     for r in list(_ROOTS):
         items = []
         for w in list(r.children):
+            if getattr(w, "_destroyed", False):
+                continue
             kind = type(w).__name__.lower()
             try:
                 items.append(w._spec(kind))
             except Exception:
                 pass
-        out.append({"title": getattr(r, "_title", "Tk"), "geo": getattr(r, "_geo", None),
+        try: root_opts = r._spec("tk")
+        except Exception: root_opts = {}
+        out.append({"wid": getattr(r, "_id", None),
+                    "title": getattr(r, "_title", "Tk"),
+                    "geo": getattr(r, "_geo", None),
+                    "options": root_opts,
                     "widgets": items})
     if out:
         _emit({"type": "tk", "windows": out})
 
 
 _ROOTS = []
+_TTK_STYLES = {}
+_TTK_THEME = "default"
 
 
 class Canvas(_Misc):
@@ -278,6 +344,14 @@ class Canvas(_Misc):
         self.height = kw.get("height", 300)
         self.items = []
         self.pending_stack = []
+
+    def config(self, **kw):
+        if "bg" in kw: self.bg = kw["bg"]
+        if "background" in kw: self.bg = kw["background"]
+        if "width" in kw: self.width = kw["width"]
+        if "height" in kw: self.height = kw["height"]
+        super().config(**kw)
+    configure = config
 
     def _item(self, it):
         it["id"] = len(self.items) + 1
@@ -300,8 +374,9 @@ class Canvas(_Misc):
                            "fill": kw.get("fill"), "c": kw.get("outline", "#000000")})
 
     def create_text(self, x, y, **kw):
+        font = kw.get("font", ("Arial", 12, "normal"))
         return self._item({"t": "t", "x": x, "y": y, "s": kw.get("text", ""),
-                           "c": kw.get("fill", "#000000"), "sz": 12})
+                           "c": _color(kw.get("fill", "#000000")), "font": font})
 
     def create_polygon(self, *xy, **kw):
         flat = list(xy)
@@ -324,25 +399,120 @@ class Canvas(_Misc):
     def bbox(self, *a): return (0, 0, 10, 10)
 
     def _spec(self, kind="canvas"):
-        return {"kind": "canvas", "bg": self.bg, "width": self.width,
-                "height": self.height, "items": self.items}
+        d = super()._spec(kind)
+        d.update({"bg": _color(self.bg), "width": self.width,
+                  "height": self.height, "items": self.items})
+        return d
 
 
 class Button(_Misc):
     def __init__(self, master=None, **kw):
         super().__init__(master, **kw)
-        if "command" in kw:
-            self._opts["_click"] = _cmd(kw.pop("command"))
+        command = kw.get("command")
+        self._opts.pop("command", None)
+        if callable(command):
+            self._opts["_click"] = _cmd(command)
 
-class Toplevel(_Misc): pass
+    def config(self, **kw):
+        has_command = "command" in kw
+        command = kw.pop("command", None) if has_command else None
+        if callable(command): self._opts["_click"] = _cmd(command)
+        elif has_command: self._opts.pop("_click", None)
+        super().config(**kw)
+
+class Toplevel(Tk):
+    def __init__(self, master=None, **kw):
+        _Misc.__init__(self, master, **kw)
+        if self.master is not None:
+            try: self.master.children.remove(self)
+            except (ValueError, AttributeError): pass
+        self._is_root = True
+        self._title = kw.get("title", "Toplevel")
+        self._geo = kw.get("geometry", "520x360")
+        self._root = self
+        if self not in _ROOTS:
+            _ROOTS.append(self)
+    def quit(self): self.destroy()
+    def destroy(self):
+        self._destroyed = True
+        try: _ROOTS.remove(self)
+        except ValueError: pass
+        if _ROOTS:
+            _flush_widgets()
+        else:
+            _close_window("tk")
+
 class Label(_Misc): pass
 class Frame(_Misc): pass
 class LabelFrame(_Misc): pass
-class Checkbutton(_Misc): pass
-class Radiobutton(_Misc): pass
-class Scale(_Misc): pass
+
+class Checkbutton(_Misc):
+    def __init__(self, master=None, **kw):
+        super().__init__(master, **kw)
+        var = kw.get("variable")
+        self._var_set = _var_setter_from_ui(var)
+        command = kw.get("command")
+        self._opts.pop("command", None)
+        if callable(command): self._opts["_click"] = _cmd(command)
+    def _spec(self, kind="checkbutton"):
+        d = super()._spec(kind)
+        var = self._opts.get("variable")
+        d["value"] = var.get() if hasattr(var, "get") else self._opts.get("value", 0)
+        d["onvalue"] = self._opts.get("onvalue", 1)
+        d["offvalue"] = self._opts.get("offvalue", 0)
+        d["_set"] = self._var_set
+        return d
+
+class Radiobutton(_Misc):
+    def __init__(self, master=None, **kw):
+        super().__init__(master, **kw)
+        var = kw.get("variable")
+        self._var_set = _var_setter_from_ui(var)
+        command = kw.get("command")
+        self._opts.pop("command", None)
+        if callable(command): self._opts["_click"] = _cmd(command)
+    def _spec(self, kind="radiobutton"):
+        d = super()._spec(kind)
+        var = self._opts.get("variable")
+        d["value"] = var.get() if hasattr(var, "get") else None
+        d["value_on"] = self._opts.get("value")
+        d["_set"] = self._var_set
+        return d
+
+class Scale(_Misc):
+    def __init__(self, master=None, **kw):
+        super().__init__(master, **kw)
+        self._value = kw.get("from_", 0)
+        var = kw.get("variable")
+        self._var_set = _var_setter_from_ui(var)
+        self._command = _cmd(kw["command"]) if callable(kw.get("command")) else None
+        self._setter = _cmd(self.set)
+        _VALUE_ONLY_REFS.add(self._setter)
+        self._setter = _cmd(self.set)
+        _VALUE_ONLY_REFS.add(self._setter)
+    def get(self):
+        var = self._opts.get("variable")
+        return var.get() if hasattr(var, "get") else self._value
+    def set(self, value):
+        try:
+            value = float(value)
+            if value.is_integer(): value = int(value)
+        except Exception:
+            pass
+        self._value = value
+        var = self._opts.get("variable")
+        if hasattr(var, "set"): var.set(value)
+    def _spec(self, kind="scale"):
+        d = super()._spec(kind)
+        d["value"] = self.get()
+        d["_set"] = self._var_set or self._setter
+        d["_command"] = self._command
+        return d
+
 class Listbox(_Misc): pass
 class Scrollbar(_Misc): pass
+class Message(Label): pass
+class Spinbox(_Misc): pass
 
 class Entry(_Misc):
     def __init__(self, master=None, **kw):
@@ -350,18 +520,25 @@ class Entry(_Misc):
         tv = kw.get("textvariable")
         self._text = str(tv.get()) if hasattr(tv, "get") else str(kw.get("text", "") or "")
         self._setter = _cmd(self._set_value)
+        if not hasattr(tv, "set"):
+            _VALUE_ONLY_REFS.add(self._setter)
 
-    def _sync(self):
+    def _sync(self, quiet=False):
         tv = self._opts.get("textvariable")
         if hasattr(tv, "set"):
             try:
+                if quiet: tv._quiet = True
                 tv.set(self._text)
             except Exception:
                 pass
+            finally:
+                if quiet:
+                    try: tv._quiet = False
+                    except Exception: pass
 
     def _set_value(self, v):
         self._text = str(v)
-        self._sync()
+        self._sync(quiet=True)
 
     def get(self): return self._text
     def insert(self, i, s):
@@ -381,6 +558,7 @@ class Text(_Misc):
         super().__init__(master, **kw)
         self._lines = []
         self._setter = _cmd(self._set_value)
+        _VALUE_ONLY_REFS.add(self._setter)
     def _set_value(self, v):
         self._lines = str(v).split("\n")
     def get(self, a=None, b=None): return "\n".join(self._lines)
@@ -399,9 +577,25 @@ def _var_class(base):
     class V:
         def __init__(self, master=None, value=None, name=None):
             self._v = base(value) if value is not None else base()
+            self._quiet = False
         def get(self): return self._v
-        def set(self, v): self._v = v
+        def set(self, v):
+            self._v = base(v)
+            if not self._quiet: _flush_widgets()
     return V
+
+
+def _var_setter_from_ui(var):
+    if not hasattr(var, "set"):
+        return None
+    def set_quiet(value):
+        try:
+            var._quiet = True
+            var.set(value)
+        finally:
+            try: var._quiet = False
+            except Exception: pass
+    return _cmd(set_quiet)
 
 StringVar = _var_class(str)
 IntVar = _var_class(int)
@@ -522,6 +716,8 @@ class Turtle:
     def update(self):
         _flush_turtle()
         _LAST_FLUSH[0] = time.monotonic()
+
+    def setup(self, *a, **k): return Screen().setup(*a, **k)
 
     def pendown(self): self._down = True
     pd = down = pendown
@@ -730,7 +926,7 @@ _DEFAULT_SCREEN = [None]
 
 
 class TurtleScreen:
-    def __init__(self, bg="#ffffff", width=640, height=480):
+    def __init__(self, bg="#ffffff", width=800, height=600):
         self.bg = bg
         self.width = width
         self.height = height
@@ -741,8 +937,17 @@ class TurtleScreen:
         if c: self.bg = _color(*c)
         return self.bg
 
-    def setup(self, width=640, height=480, startx=None, starty=None):
-        self.width, self.height = width, height
+    def setup(self, width=800, height=600, startx=None, starty=None):
+        def dim(v, fallback):
+            try:
+                if isinstance(v, float) and 0 < v <= 1:
+                    return int(fallback * v)
+                return max(120, int(v))
+            except Exception:
+                return fallback
+        self.width = dim(width, 800)
+        self.height = dim(height, 600)
+        _flush_turtle()
 
     def title(self, t=None):
         if t is not None:
@@ -845,8 +1050,9 @@ def _bind_key(fn, key=None):
 
 def _run_after_jobs():
     if not _AFTER_JOBS:
-        return
+        return False
     now = time.monotonic()
+    ran = False
     for j in list(_AFTER_JOBS):
         if j["due"] <= now:
             try:
@@ -859,13 +1065,16 @@ def _run_after_jobs():
                 raise
             except Exception:
                 pass
+            ran = True
+    return ran
 
 
-def _ui_loop():
+def _ui_loop(until=None, flush_initial=True):
     """حلقة معالجة أحداث الواجهة (أزرار/نقرات) في وضع PyMo Light."""
     import os as _os
-    _flush_turtle()
-    _flush_widgets()
+    if flush_initial:
+        _flush_turtle()
+        _flush_widgets()
     ev = _os.environ.get("PYRA_UI_EVENTS", "")
     if not ev:
         return
@@ -876,8 +1085,10 @@ def _ui_loop():
         if "turtle" in _closed and (_TURTLES or _DEFAULT_SCREEN[0] is not None):
             return True
         return False
-    while not _os.path.exists(ev + ".stop") and not _window_gone():
-        _run_after_jobs()
+    while (not _os.path.exists(ev + ".stop") and not _window_gone()
+           and (until is None or not until.is_set())):
+        if _run_after_jobs():
+            _flush_widgets()
         if _os.path.exists(ev):
             try:
                 with open(ev, "r", encoding="utf-8") as f:
@@ -909,8 +1120,9 @@ def _ui_loop():
                                 return
                             except Exception:
                                 pass
-                            _flush_turtle()
-                            _flush_widgets()
+                            if ref not in _VALUE_ONLY_REFS:
+                                _flush_turtle()
+                                _flush_widgets()
                             # exitonclick(): أول نقرة تُغلق النافذة وتُنهي الانتظار
                             scr = _DEFAULT_SCREEN[0]
                             if (scr is not None and getattr(scr, "_exit_on_click", False)
@@ -919,11 +1131,15 @@ def _ui_loop():
                                 return
             except Exception:
                 pass
-        delay = 0.12
+        if until is not None and until.is_set():
+            return
+        delay = 0.08
         if _AFTER_JOBS:
             nxt = min(j["due"] for j in _AFTER_JOBS)
-            delay = max(0.01, min(0.12, nxt - time.monotonic()))
+            delay = max(0.005, min(0.08, nxt - time.monotonic()))
         time.sleep(delay)
+    if until is not None and until.is_set():
+        return
     # أُوقف التشغيل من الواجهة: أبلغ بإغلاق النوافذ ليزول عرضها فورًا
     _close_window("turtle")
     _close_window("tk")
@@ -932,13 +1148,15 @@ def _ui_loop():
 def _flush_turtle():
     if "turtle" in _closed:
         return
+    if not _TURTLES and _DEFAULT_SCREEN[0] is None:
+        return
     screen = _DEFAULT_SCREEN[0]
     payload = {
         "type": "turtle",
         "title": screen._title if screen else "turtle",
         "bg": screen.bg if screen else "#ffffff",
-        "w": screen.width if screen else 640,
-        "h": screen.height if screen else 480,
+        "w": screen.width if screen else 800,
+        "h": screen.height if screen else 600,
         "turtles": [t._state() for t in _TURTLES],
         "clicks": _CLICK_BINDS,
         "keys": _KEY_BINDS,
@@ -1030,6 +1248,62 @@ def api_names(kind="turtle"):
     return []
 
 
+class TtkStyle:
+    def __init__(self, master=None):
+        self.master = master
+    def configure(self, style=None, query_opt=None, **kw):
+        if style is None:
+            return dict(_TTK_STYLES)
+        name = str(style)
+        if query_opt is not None and not kw:
+            return _TTK_STYLES.get(name, {}).get(query_opt, "")
+        _TTK_STYLES.setdefault(name, {}).update(kw)
+        _flush_widgets()
+        return None
+    config = configure
+    def map(self, style, **kw):
+        entry = _TTK_STYLES.setdefault(str(style), {})
+        entry.setdefault("_map", {}).update(kw)
+        _flush_widgets()
+    def lookup(self, style, option, state=None, default=None):
+        return _TTK_STYLES.get(str(style), {}).get(option, default if default is not None else "")
+    def theme_use(self, theme=None):
+        global _TTK_THEME
+        if theme is not None: _TTK_THEME = str(theme)
+        return _TTK_THEME
+    def theme_names(self): return ["default", "clam", "alt", "classic"]
+
+
+class _TtkWidgetMixin:
+    _ttk_style = ""
+    _ttk_kind = ""
+    def __init__(self, master=None, **kw):
+        kw.setdefault("style", self._ttk_style)
+        super().__init__(master, **kw)
+    def _spec(self, kind=None):
+        return super()._spec(self._ttk_kind or kind or "widget")
+
+
+class TtkButton(_TtkWidgetMixin, Button):
+    _ttk_style="TButton"; _ttk_kind="ttk_button"
+class TtkLabel(_TtkWidgetMixin, Label):
+    _ttk_style="TLabel"; _ttk_kind="ttk_label"
+class TtkEntry(_TtkWidgetMixin, Entry):
+    _ttk_style="TEntry"; _ttk_kind="ttk_entry"
+class TtkFrame(_TtkWidgetMixin, Frame):
+    _ttk_style="TFrame"; _ttk_kind="ttk_frame"
+class TtkCheckbutton(_TtkWidgetMixin, Checkbutton):
+    _ttk_style="TCheckbutton"; _ttk_kind="checkbutton"
+class TtkRadiobutton(_TtkWidgetMixin, Radiobutton):
+    _ttk_style="TRadiobutton"; _ttk_kind="radiobutton"
+class TtkScale(_TtkWidgetMixin, Scale):
+    _ttk_style="TScale"; _ttk_kind="scale"
+class TtkLabelFrame(_TtkWidgetMixin, LabelFrame):
+    _ttk_style="TLabelframe"; _ttk_kind="ttk_labelframe"
+class TtkCombobox(TtkEntry):
+    _ttk_style="TCombobox"; _ttk_kind="combobox"
+
+
 # ────────────────────────── التثبيت ──────────────────────────
 def install():
     """حقن tkinter و turtle في sys.modules."""
@@ -1038,6 +1312,7 @@ def install():
     exports = {
         "Tk": Tk, "TK": Tk, "Toplevel": Toplevel, "Canvas": Canvas, "Button": Button, "Label": Label,
         "Entry": Entry, "Text": Text, "Frame": Frame, "LabelFrame": LabelFrame,
+        "Message": Message, "Spinbox": Spinbox,
         "Checkbutton": Checkbutton, "Radiobutton": Radiobutton, "Scale": Scale,
         "Listbox": Listbox, "Scrollbar": Scrollbar, "StringVar": StringVar,
         "IntVar": IntVar, "DoubleVar": DoubleVar, "BooleanVar": BooleanVar,
@@ -1056,8 +1331,50 @@ def install():
     mb = types.ModuleType("tkinter.messagebox")
     def _dialog(fn_name):
         def f(title="", message="", **k):
-            _emit({"type": "msgbox", "level": fn_name, "title": str(title), "message": str(message)})
-            return True if fn_name in ("askyesno", "askokcancel", "askretrycancel") else None
+            choices = {
+                "showinfo": [("OK", "ok")],
+                "showwarning": [("OK", "ok")],
+                "showerror": [("OK", "ok")],
+                "askyesno": [("Yes", True), ("No", False)],
+                "askokcancel": [("OK", True), ("Cancel", False)],
+                "askquestion": [("Yes", "yes"), ("No", "no")],
+                "askyesnocancel": [("Yes", True), ("No", False), ("Cancel", None)],
+                "askretrycancel": [("Retry", True), ("Cancel", False)],
+            }.get(fn_name, [("OK", "ok")])
+            default = k.get("default")
+            if default in ("yes", "ok", "retry"):
+                default_index = 0
+            elif default in ("no",):
+                default_index = min(1, len(choices) - 1)
+            elif default in ("cancel",):
+                default_index = len(choices) - 1
+            else:
+                default_index = 0
+            done = threading.Event()
+            result = [choices[default_index][1]]
+            refs = []
+            def choose(value):
+                result[0] = value
+                done.set()
+            buttons = []
+            for label, value in choices:
+                ref = _cmd(lambda value=value: choose(value))
+                refs.append(ref)
+                buttons.append({"label":label, "ref":ref, "default":len(buttons) == default_index})
+            cancel_ref = None
+            for label, value in choices:
+                if label == "Cancel" or value is None:
+                    cancel_ref = refs[choices.index((label, value))]
+                    break
+            if cancel_ref is None:
+                cancel_ref = refs[default_index]
+            _emit({"type":"msgbox", "level":fn_name,
+                   "title":str(title or ""), "message":str(message or ""),
+                   "buttons":buttons, "cancel_ref":cancel_ref})
+            _ui_loop(until=done, flush_initial=False)
+            for ref in refs:
+                _refs.pop(ref, None)
+            return result[0] if done.is_set() else (False if fn_name in ("askyesno", "askokcancel", "askretrycancel") else None)
         return f
     for f in ["showinfo", "showwarning", "showerror", "askyesno", "askokcancel",
               "askquestion", "askyesnocancel", "askretrycancel"]:
@@ -1081,13 +1398,14 @@ def install():
     tk.filedialog = fd
 
     tt = types.ModuleType("tkinter.ttk")
-    for name, base in [("Button", Button), ("Label", Label), ("Entry", Entry),
-                       ("Frame", Frame), ("Combobox", Entry), ("Notebook", Frame),
-                       ("Progressbar", Frame), ("Treeview", Frame),
-                       ("Scrollbar", Scrollbar), ("Checkbutton", Checkbutton),
-                       ("Radiobutton", Radiobutton), ("Scale", Scale),
-                       ("LabelFrame", LabelFrame), ("Style", Frame)]:
+    for name, base in [("Button", TtkButton), ("Label", TtkLabel), ("Entry", TtkEntry),
+                       ("Frame", TtkFrame), ("Combobox", TtkCombobox), ("Notebook", TtkFrame),
+                       ("Progressbar", TtkFrame), ("Treeview", TtkFrame),
+                       ("Scrollbar", Scrollbar), ("Checkbutton", TtkCheckbutton),
+                       ("Radiobutton", TtkRadiobutton), ("Scale", TtkScale),
+                       ("LabelFrame", TtkLabelFrame)]:
         setattr(tt, name, base)
+    tt.Style = TtkStyle
     tk.ttk = tt
     tk.font = types.ModuleType("tkinter.font")
 
@@ -1150,7 +1468,11 @@ def _flush_turtle_now():
 
 def reset():
     """تصفير الحالة بين تشغيلين — ضروري في أندرويد المدمج (مفسّر واحد دائم)."""
+    global _TTK_THEME
+    _TTK_STYLES.clear()
+    _TTK_THEME = "default"
     _refs.clear()
+    _VALUE_ONLY_REFS.clear()
     _next[0] = 0
     del _TURTLES[:]
     del _CLICK_BINDS[:]

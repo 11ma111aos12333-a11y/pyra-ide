@@ -91,6 +91,7 @@ public class MainActivity extends Activity {
             }
         }
         final String target = url;
+        localPage = target.startsWith("http://127.0.0.1") || target.startsWith("http://localhost");
 
         if (target.startsWith("http://127.0.0.1") || target.startsWith("http://localhost")) {
             // الوضع المدمج: حمّل البيئة وأقلع بايثون إن لم يكن الخادم جاهزًا
@@ -143,6 +144,12 @@ public class MainActivity extends Activity {
         }
         web.setWebChromeClient(new WebChromeClient());
         web.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                localPage = url != null && (url.startsWith("http://127.0.0.1")
+                        || url.startsWith("http://localhost"));
+            }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
                 if (url.startsWith("http://127.0.0.1") || url.startsWith("http://localhost")
@@ -204,6 +211,11 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String appFilesDir() {
+            return getFilesDir().getAbsolutePath();
+        }
+
+        @JavascriptInterface
         public void requestAllFilesAccess() {
             runOnUiThread(() -> {
                 if (!isLocalPage()) return;
@@ -246,15 +258,12 @@ public class MainActivity extends Activity {
     private String treeUriToPath(Uri uri) {
         try {
             String docId = DocumentsContract.getTreeDocumentId(uri);
+            if (docId.startsWith("raw:")) return docId.substring(4);
             String[] parts = docId.split(":", 2);
             String type = parts[0];
             String rel = parts.length > 1 ? parts[1] : "";
             if ("primary".equalsIgnoreCase(type) || "home".equalsIgnoreCase(type)) {
                 return new File(Environment.getExternalStorageDirectory(), rel).getAbsolutePath();
-            }
-            if (type.startsWith("raw:")) {
-                String p = type.substring(4);
-                return rel.isEmpty() ? p : new File(p, rel).getAbsolutePath();
             }
             return new File("/storage/" + type, rel).getAbsolutePath();
         } catch (Exception e) {

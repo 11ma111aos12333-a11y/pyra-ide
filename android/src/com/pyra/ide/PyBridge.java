@@ -22,7 +22,7 @@ import java.util.zip.ZipInputStream;
 public final class PyBridge {
 
     private static final String TAG = "PyraBridge";
-    private static final String ENV_VERSION = "v7-pymo-3.10.19";
+    private static final String ENV_VERSION = "v8-pymo-3.10.19";
     private static volatile boolean loaded = false;
 
     static {
@@ -51,7 +51,18 @@ public final class PyBridge {
         if (stamp.isFile() && ENV_VERSION.equals(readText(stamp).trim())) {
             return out;
         }
-        // قبل حذف البيئة القديمة: انقل مجلد مشاريع المستخدم إلى files/workspace
+        // قبل حذف البيئة القديمة: انقل مشاريع المستخدم وحزم pip المثبتة.
+        File oldSitepkg = new File(out, "sitepkg");
+        File savedSitepkg = new File(ctx.getFilesDir(), "pymo_sitepkg_backup");
+        try {
+            String[] installed = oldSitepkg.list();
+            if (oldSitepkg.isDirectory() && installed != null && installed.length > 0) {
+                deleteRecursive(savedSitepkg);
+                if (!oldSitepkg.renameTo(savedSitepkg)) copyDir(oldSitepkg, savedSitepkg);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "تعذّر حفظ حزم pip: " + e);
+        }
         File oldWs = new File(out, "workspace");
         File newWs = new File(ctx.getFilesDir(), "workspace");
         try {
@@ -96,6 +107,17 @@ public final class PyBridge {
             while ((n = is.read(buf)) > 0) fo.write(buf, 0, n);
         }
         Log.i(TAG, "stdlib.zip → " + stdlib.length() + " بايت");
+        if (savedSitepkg.isDirectory()) {
+            File newSitepkg = new File(out, "sitepkg");
+            deleteRecursive(newSitepkg);
+            try {
+                if (!savedSitepkg.renameTo(newSitepkg)) copyDir(savedSitepkg, newSitepkg);
+                deleteRecursive(savedSitepkg);
+                Log.i(TAG, "استعادة حزم pip → " + newSitepkg);
+            } catch (Exception e) {
+                Log.w(TAG, "تعذّرت استعادة حزم pip: " + e);
+            }
+        }
         FileOutputStream fos = new FileOutputStream(stamp);
         fos.write(ENV_VERSION.getBytes("UTF-8"));
         fos.close();
