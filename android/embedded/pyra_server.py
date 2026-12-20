@@ -275,16 +275,22 @@ class RunState:
         self.pending_input = None     # queue للرد
         self.finished = False
         self.read_pos = 0
-        self.ui = None                # آخر حمولة turtle/tk
+        self.ui = None                # آخر حمولة turtle/tk/pygame
+        self.ui_seq = 0
         self.stop_flag = threading.Event()   # إيقاف تعاوني للكود الجاري
 
     def push(self, kind, s=""):
         with self.lock:
             self.lines.append({"k": kind, "s": s})
 
-    def snapshot(self, pos):
+    def snapshot(self, pos, client_ui_seq=-1):
         with self.lock:
-            return self.lines[pos:], len(self.lines)
+            lines = self.lines[pos:]
+            npos = len(self.lines)
+            ui_seq = self.ui_seq
+            ui_type = self.ui.get("type") if isinstance(self.ui, dict) else None
+            ui_data = self.ui if (self.ui is not None and (ui_seq != client_ui_seq or self.finished)) else None
+            return lines, npos, ui_seq, ui_type, ui_data
 
 
 def _force_stop_thread(st):
@@ -335,10 +341,14 @@ class OutWriter:
                     prev = self.st.ui
                     if prev and prev.get("type") == "tk":
                         self.st.push("ui", prev)
-                    self.st.ui = payload
+                    with self.st.lock:
+                        self.st.ui = payload
+                        self.st.ui_seq += 1
                     self.st.push("ui", payload)
                 else:
-                    self.st.ui = payload
+                    with self.st.lock:
+                        self.st.ui = payload
+                        self.st.ui_seq += 1
                     if kind in ("ui_close", "turtle_clear"):
                         self.st.push("ui", payload)
             except Exception:
@@ -1396,12 +1406,19 @@ class Handler(BaseHTTPRequestHandler):
                 if not st:
                     return self.send_json({"ok": False}, 404)
                 pos = int((q.get("pos") or ["0"])[0])
-                lines, npos = st.snapshot(pos)
-                return self.send_json({
+                try:
+                    uiseq = int((q.get("uiseq") or ["-1"])[0])
+                except Exception:
+                    uiseq = -1
+                lines, npos, ui_seq, ui_type, ui_data = st.snapshot(pos, uiseq)
+                resp = {
                     "ok": True, "lines": lines, "pos": npos,
                     "status": st.status, "finished": st.finished,
-                    "ui": st.ui,
-                })
+                    "ui_seq": ui_seq, "ui_type": ui_type,
+                }
+                if ui_data is not None:
+                    resp["ui"] = ui_data
+                return self.send_json(resp)
             if p == "/api/modules":
                 if MODULES_CACHE["names"] is None:
                     names = set(getattr(sys, "stdlib_module_names", ()))

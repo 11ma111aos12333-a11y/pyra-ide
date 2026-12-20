@@ -87,10 +87,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v5.3-build.${{ github.run_number }}"
+          TAG="v5.4-build.${{ github.run_number }}"
           gh release create "$TAG" dist_zip/PyMo-APK.zip \
-            --title "PyMo v5.3 (#${{ github.run_number }})" \
-            --notes "نسخة PyMo v5.3 مضغوطة (PyMo-APK.zip) لتوفير البيانات: محرك pygame مدمج بالكامل (32-bit & 64-bit)، فحص الأخطاء الفوري بسطر متموج، التنسيق والحذف الذكي للمسافات مع إعدادات التحكم، نافذة معاينة متجاوبة، وطرفية الأوامر التفاعلية." \
+            --title "PyMo v5.4 (#${{ github.run_number }})" \
+            --notes "نسخة PyMo v5.4 مضغوطة (PyMo-APK.zip) لتوفير البيانات: محرك pygame مدمج بالكامل (32-bit & 64-bit)، فحص الأخطاء الفوري بسطر متموج، التنسيق والحذف الذكي للمسافات مع إعدادات التحكم، نافذة معاينة متجاوبة، وطرفية الأوامر التفاعلية." \
             --latest
 
   emulator-test:

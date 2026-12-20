@@ -1,4 +1,4 @@
-/* ═════ متوافق أندرويد المدمج: يحوّل SSE إلى polling ويعبئ رمز الحماية ═════ */
+/* ═════ متوافق أندرويد المدمج: يحوّل SSE إلى polling فائق السرعة ويعبئ رمز الحماية ═════ */
 (function(){
   const origFetch = window.fetch;
   let TOKEN = null;
@@ -11,7 +11,6 @@
     }catch(e){ TOKEN = ''; }
     return TOKEN;
   }
-  // كل طلب fetch: أضف رأس الرمز
   window.fetch = async function(input, init){
     init = init || {};
     if (typeof input === 'string' && input.startsWith('/api/')){
@@ -19,14 +18,15 @@
     }
     return origFetch(input, init);
   };
-  // EventSource مزيف يعتمد polling
   class PollSource {
     constructor(url){
       this.url = url;
       this.closed = false;
       this.listeners = {};
       this.pos = 0;
-      this._lastUi = null;
+      this.uiseq = -1;
+      this._lastUiType = null;
+      this._lastUiObj = null;
       this._start();
     }
     addEventListener(ev, fn){
@@ -43,36 +43,52 @@
       const rid = m[1];
       const tick = async () => {
         if (this.closed) return;
-        let nextMs = 100;
+        const t0 = performance.now();
+        let budgetMs = (this._lastUiType === 'pygame' || this._lastUiType === 'turtle') ? 16 : 90;
         try{
-          const r = await window.fetch(`/api/run/${rid}/poll?pos=${this.pos}`);
+          const r = await window.fetch(`/api/run/${rid}/poll?pos=${this.pos}&uiseq=${this.uiseq}`);
           const d = await r.json();
-          if (d && d.ui && d.ui.type === 'pygame') nextMs = 34;
-          if (d.ok){
+          if (d && d.ok){
             this.pos = d.pos;
             for (const ln of (d.lines || [])){
               if (ln.k === 'out') this._fire('out', {s: ln.s});
               else if (ln.k === 'err') this._fire('err', {s: ln.s});
               else if (ln.k === 'input') this._fire('input', {});
               else if (ln.k === 'echo') this._fire('out', {s: ln.s});
-              else if (ln.k === 'ui'){
-                this._lastUi = JSON.stringify(ln.s);
+              else if (ln.k === 'ui' && ln.s){
+                this._lastUiObj = ln.s;
+                this._lastUiType = ln.s.type || this._lastUiType;
                 this._fire('ui', ln.s);
               }
             }
-            // لا تكرر نفس الحمولة كل دورة (كانت ui_close تتكرر وتُغلق النافذة مرارًا)
+            const curType = d.ui_type || (d.ui && d.ui.type) || this._lastUiType;
+            if (curType) this._lastUiType = curType;
             if (d.ui && d.ui.type){
-              const sig = JSON.stringify(d.ui);
-              if (sig !== this._lastUi){ this._lastUi = sig; this._fire('ui', d.ui); }
+              this._lastUiObj = d.ui;
+              if (d.ui_seq !== this.uiseq){
+                this.uiseq = d.ui_seq;
+                this._fire('ui', d.ui);
+              }
+            } else if (typeof d.ui_seq === 'number'){
+              this.uiseq = d.ui_seq;
             }
             if (d.finished){
-              this._fire('eof', {status: d.status, mode: 'embedded', turtle: (d.ui||{}).type==='turtle' ? d.ui : null, tk: (d.ui||{}).type==='tk' ? d.ui : null, pygame: (d.ui||{}).type==='pygame' ? d.ui : null});
+              const uiFinal = d.ui || this._lastUiObj || {};
+              this._fire('eof', {
+                status: d.status,
+                mode: 'embedded',
+                turtle: uiFinal.type === 'turtle' ? uiFinal : null,
+                tk: uiFinal.type === 'tk' ? uiFinal : null,
+                pygame: uiFinal.type === 'pygame' ? uiFinal : null
+              });
               this._fire('end', {});
               return;
             }
+            budgetMs = (this._lastUiType === 'pygame' || this._lastUiType === 'turtle') ? 16 : 34;
           }
         }catch(e){}
-        setTimeout(tick, nextMs);
+        const elapsed = performance.now() - t0;
+        setTimeout(tick, Math.max(2, Math.round(budgetMs - elapsed)));
       };
       tick();
     }

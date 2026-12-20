@@ -1857,7 +1857,24 @@ $$(".dtab").forEach(b => b.addEventListener("click", () => showPane(b.dataset.pa
    قابلة للسحب والتحجيم والتكبير والتصغير، وتُغلق بـ✕ (يوقف التشغيل). */
 let fwOpen = false, fwZoom = 1, fwForce = null, fwDismissed = false;
 let fwUserSized = false, fwLastSize = null;
+let _previewLayoutDirty = true, _turtleRaf = 0, _pgRaf = 0;
+let _turtleLayoutCache = null, _pgLayoutCache = null;
 const FW_WRAPS = ["#turtleWrap", "#tkWrap", "#winWrap", "#pygameWrap"];
+
+function scheduleTurtleRender(){
+  if(_turtleRaf) return;
+  _turtleRaf = requestAnimationFrame(() => {
+    _turtleRaf = 0;
+    if(lastPreview.turtle) renderTurtle(lastPreview.turtle);
+  });
+}
+function schedulePygameRender(){
+  if(_pgRaf) return;
+  _pgRaf = requestAnimationFrame(() => {
+    _pgRaf = 0;
+    if(lastPreview.pygame) renderPygame(lastPreview.pygame);
+  });
+}
 
 function openFloatWin(kind){
   const fw = $("#floatWin");
@@ -1866,22 +1883,31 @@ function openFloatWin(kind){
     FW_WRAPS.forEach(s => { const el = $(s); if(el) $("#fwBody").appendChild(el); });
     fwOpen = true;
     fwUserSized = false; fwLastSize = null;
+    _previewLayoutDirty = true;
     const w = Math.min(760, innerWidth - 16);
     const h = Math.min(580, Math.round(innerHeight * 0.72));
     fw.style.left = Math.max(8, Math.round((innerWidth - w) / 2)) + "px";
     fw.style.top  = Math.max(8, Math.round((innerHeight - h) / 2)) + "px";
   }
-  fw.hidden = false;
+  if(fw.hidden) fw.hidden = false;
   fw.classList.remove("min");
-  $("#fwDot").classList.toggle("dead", !state.running);
-  $("#fwTitle").textContent =
-    kind === "tk" ? "نافذة tkinter" :
-    kind === "pygame" ? "نافذة pygame" :
-    kind === "window" ? "نافذة حقيقية" : "نافذة turtle";
+  const dot = $("#fwDot");
+  if(dot) dot.classList.toggle("dead", !state.running);
+  const ttl = $("#fwTitle");
+  if(ttl && !ttl.dataset.custom){
+    ttl.textContent =
+      kind === "tk" ? "نافذة tkinter" :
+      kind === "pygame" ? "نافذة pygame" :
+      kind === "window" ? "نافذة حقيقية" : "نافذة turtle";
+  }
 }
 
 function closeFloatWin(dismissed){
   const fw = $("#floatWin");
+  if(_turtleRaf){ cancelAnimationFrame(_turtleRaf); _turtleRaf = 0; }
+  if(_pgRaf){ cancelAnimationFrame(_pgRaf); _pgRaf = 0; }
+  _turtleLayoutCache = null; _pgLayoutCache = null; _previewLayoutDirty = true;
+  _pgLastFpsTs = 0; _pgFrameCount = 0; _pgFpsVal = 0; _pgLastFrameNum = -1; _pgLastFpsText = "";
   if(!fw) return;
   fw.hidden = true;
   fw.classList.remove("max", "min");
@@ -1893,6 +1919,7 @@ function closeFloatWin(dismissed){
   FW_WRAPS.forEach(s => { const el = $(s); if(el) el.classList.remove("show"); });
   hideFloatingStop();
   fwZoom = 1; fwForce = null; fwUserSized = false; fwLastSize = null;
+  const ttl = $("#fwTitle"); if(ttl) delete ttl.dataset.custom;
   const z = $("#fwZoomVal"); if(z) z.textContent = "100%";
   const ss = $("#fwSizeSel"); if(ss) ss.value = "fit";
   if(typeof _tkClearPendingRefs === "function") _tkClearPendingRefs();
@@ -1905,6 +1932,7 @@ function _applyContentZoom(){
 }
 function fwApplyZoom(z){
   fwZoom = Math.max(0.2, Math.min(4, Math.round(z * 100) / 100));
+  _previewLayoutDirty = true;
   $("#fwZoomVal").textContent = Math.round(fwZoom * 100) + "%";
   if(lastPreview.turtle && $("#turtleWrap").classList.contains("show")){
     renderTurtle(lastPreview.turtle);
@@ -1927,10 +1955,10 @@ function _fitFloatToContent(W, H, innerExtras=12){
   const chromeH = (head ? head.getBoundingClientRect().height : 96) + innerExtras;
   const maxW = Math.min(window.innerWidth - 12, 1200);
   const maxH = Math.min(window.innerHeight * 0.88, 1200);
-  const availW = Math.max(240, maxW - 28);
+  const availW = Math.max(240, maxW - 36);
   const availH = Math.max(220, maxH - chromeH);
   const k = Math.min(availW / W, availH / H, 2);
-  let w = Math.max(300, Math.min(maxW, Math.round(W * k) + 28));
+  let w = Math.max(300, Math.min(maxW, Math.round(W * k) + 36));
   let h = Math.max(280, Math.min(maxH, Math.round(H * k) + chromeH));
   fw.style.width = w + "px";
   fw.style.height = h + "px";
@@ -1938,12 +1966,13 @@ function _fitFloatToContent(W, H, innerExtras=12){
     fw.style.left = Math.max(8, Math.round((window.innerWidth - w) / 2)) + "px";
     fw.style.top = Math.max(8, Math.round((window.innerHeight - h) / 2)) + "px";
   }
+  _previewLayoutDirty = true;
 }
 
 $("#fwZoomIn").addEventListener("click", () => fwApplyZoom(fwZoom + 0.15));
 $("#fwZoomOut").addEventListener("click", () => fwApplyZoom(fwZoom - 0.15));
 $("#fwFit").addEventListener("click", () => {
-  fwZoom = 1; fwForce = null;
+  fwZoom = 1; fwForce = null; _previewLayoutDirty = true;
   $("#fwZoomVal").textContent = "100%";
   $("#fwSizeSel").value = "fit";
   if(lastPreview.turtle && $("#turtleWrap").classList.contains("show")) renderTurtle(lastPreview.turtle);
@@ -1953,8 +1982,9 @@ window.addEventListener("resize", () => {
   if(!fwOpen) return;
   const fw = $("#floatWin");
   if(!fw || fw.hidden || fw.classList.contains("max")) return;
+  _previewLayoutDirty = true;
   if(lastPreview.pygame && $("#pygameWrap").classList.contains("show")){
-    if(!fwUserSized) _fitFloatToContent(_pgLogicalW, _pgLogicalH, 68);
+    if(!fwUserSized) _fitFloatToContent(_pgLogicalW, _pgLogicalH, 90);
     renderPygame(lastPreview.pygame);
   } else if(lastPreview.turtle && $("#turtleWrap").classList.contains("show")){
     renderTurtle(lastPreview.turtle);
@@ -1970,6 +2000,7 @@ function _refitActivePreview(){
   if(!fwOpen) return;
   const fw = $("#floatWin");
   if(!fw || fw.hidden) return;
+  _previewLayoutDirty = true;
   if(lastPreview.pygame && $("#pygameWrap").classList.contains("show")){
     renderPygame(lastPreview.pygame);
   } else if(lastPreview.turtle && $("#turtleWrap").classList.contains("show")){
@@ -1988,9 +2019,9 @@ $("#fwSizeSel").addEventListener("change", e => {
     const fw = $("#floatWin");
     if(fw && !fw.classList.contains("max")){
       fwUserSized = true;
-      _fitFloatToContent(w, h, $("#pygameWrap").classList.contains("show") ? 68 : 20);
-      fw.style.width = Math.min(window.innerWidth - 12, Math.max(300, w + 28)) + "px";
-      fw.style.height = Math.min(window.innerHeight - 16, Math.max(240, h + 110)) + "px";
+      _fitFloatToContent(w, h, 90);
+      fw.style.width = Math.min(window.innerWidth - 12, Math.max(300, w + 36)) + "px";
+      fw.style.height = Math.min(window.innerHeight - 16, Math.max(240, h + 115)) + "px";
     }
   }
   _refitActivePreview();
@@ -1998,6 +2029,7 @@ $("#fwSizeSel").addEventListener("change", e => {
 $("#fwMin").addEventListener("click", () => $("#floatWin").classList.toggle("min"));
 $("#fwMax").addEventListener("click", () => {
   $("#floatWin").classList.toggle("max");
+  _previewLayoutDirty = true;
   requestAnimationFrame(_refitActivePreview);
 });
 $("#fwClose").addEventListener("click", () => {
@@ -2007,13 +2039,18 @@ $("#fwClose").addEventListener("click", () => {
   if(wasRunning) toast("warn", "أُغلقت النافذة", "تم إيقاف التشغيل أيضًا", 2600);
 });
 
-/* إعادة ملاءمة المحتوى تلقائيًا عند سحب الحجم أو تدوير الشاشة */
+/* إعادة ملاءمة المحتوى تلقائيًا عند سحب الحجم أو تدوير الشاشة بدون اهتزاز */
 if(typeof ResizeObserver !== "undefined"){
   const _fwEl = $("#floatWin");
-  let _fwRoRaf = 0;
+  let _fwRoRaf = 0, _fwLastBox = "";
   if(_fwEl){
-    new ResizeObserver(() => {
+    new ResizeObserver(entries => {
       if(!fwOpen || _fwEl.hidden || _fwEl.classList.contains("min")) return;
+      const r = entries && entries[0] ? entries[0].contentRect : _fwEl.getBoundingClientRect();
+      const box = `${Math.round(r.width)}x${Math.round(r.height)}`;
+      if(box === _fwLastBox) return;
+      _fwLastBox = box;
+      _previewLayoutDirty = true;
       if(_fwRoRaf) cancelAnimationFrame(_fwRoRaf);
       _fwRoRaf = requestAnimationFrame(() => {
         _fwRoRaf = 0;
@@ -5199,6 +5236,7 @@ async function runCode(){
     refreshFiles();
     currentRun = {id: d.run_id, mode: d.mode};
     state.running = true;
+    _pgLastFpsTs = 0; _pgFrameCount = 0; _pgFpsVal = 0; _pgLastFrameNum = -1; _pgLastFpsText = "";
     closeFloatWin(false);
     fwDismissed = false;
     $("#btnRun").disabled = true;
@@ -5249,12 +5287,12 @@ function openStream(rid){
     if(p.type === "turtle" && currentRun && currentRun.mode !== "window"){
       if(_turtleHasContent(p) || !lastPreview.tk){
         lastPreview.turtle = p;
-        renderTurtle(p);
+        scheduleTurtleRender();
       }
     }
     if(p.type === "pygame" && currentRun && currentRun.mode !== "window"){
       lastPreview.pygame = p;
-      renderPygame(p);
+      schedulePygameRender();
     }
   });
   es.addEventListener("input", () => showInputRow());
@@ -5289,6 +5327,8 @@ function handleUI(p){
 }
 
 function finalizeRun(d){
+  if(_turtleRaf){ cancelAnimationFrame(_turtleRaf); _turtleRaf = 0; }
+  if(_pgRaf){ cancelAnimationFrame(_pgRaf); _pgRaf = 0; }
   _closeTkMessageBox(null);
   state.running = false;
   hideFloatingStop();
@@ -5324,6 +5364,8 @@ async function stopRun(){
   const activeRun = currentRun;
   if(!activeRun) return;
   currentRun = null;
+  if(_turtleRaf){ cancelAnimationFrame(_turtleRaf); _turtleRaf = 0; }
+  if(_pgRaf){ cancelAnimationFrame(_pgRaf); _pgRaf = 0; }
   _closeTkMessageBox(null);
   try{
     await fetch(`/api/run/${activeRun.id}/stop`, {method:"POST"});
@@ -5513,35 +5555,61 @@ function _drawTurtleShape(ctx, t, px, py){
 
 function renderTurtle(p){
   if(!p || fwDismissed) return;
-  openFloatWin("turtle");
-  const ttl = $("#fwTitle");
-  if(ttl) ttl.textContent = p.title || "🐢 turtle";
   const wrap = $("#turtleWrap"), cv = $("#turtleCanvas");
-  wrap.classList.add("show");
-  if(state.running) showFloatingStop();
-  $("#tkWrap").classList.remove("show");
-  $("#winWrap").classList.remove("show");
-  const pgw = $("#pygameWrap"); if(pgw) pgw.classList.remove("show");
-
-  // أبعاد "شاشة" الرسم: من turtle.setup() أو من قائمة الأحجام في النافذة
+  if(!wrap || !cv) return;
+  const wasShown = wrap.classList.contains("show");
   const srcW = Math.min(p.w || 640, 1600), srcH = Math.min(p.h || 480, 1200);
   const W = fwForce ? fwForce.w : srcW;
   const H = fwForce ? fwForce.h : srcH;
-  _fitFloatToContent(W, H, 58);
+  const sizeChanged = !_turtleLayoutCache || _turtleLayoutCache.W !== W || _turtleLayoutCache.H !== H;
+
+  if(!fwOpen || !wasShown){
+    openFloatWin("turtle");
+    wrap.classList.add("show");
+    $("#tkWrap").classList.remove("show");
+    $("#winWrap").classList.remove("show");
+    const pgw = $("#pygameWrap"); if(pgw) pgw.classList.remove("show");
+    if(state.running) showFloatingStop();
+  }
+
+  const ttl = $("#fwTitle");
+  const nextTitle = p.title || "🐢 turtle";
+  if(ttl && ttl.textContent !== nextTitle){
+    ttl.dataset.custom = "1";
+    ttl.textContent = nextTitle;
+  }
   const badge = $("#fwSize");
-  if(badge) badge.textContent = W + "×" + H;
+  const sizeStr = W + "×" + H;
+  if(badge && badge.textContent !== sizeStr) badge.textContent = sizeStr;
+
+  if(!wasShown || sizeChanged){
+    _fitFloatToContent(W, H, 90);
+    _previewLayoutDirty = true;
+  }
+
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  cv.width = W * dpr; cv.height = H * dpr;
-  // ملاءمة داخل المساحة المتاحة: نملأ العرض تفاضليًا مع مراعاة الارتفاع
-  const availW = Math.max(200, wrap.clientWidth - 30);
-  const availH = Math.max(150, wrap.clientHeight - 58);
-  const fitScale = Math.min(availW / W, availH / H, 2.2);
-  const scale = Math.max(0.1, fitScale * fwZoom);
-  cv.style.width = Math.round(W * scale) + "px";
-  cv.style.height = Math.round(H * scale) + "px";
-  cv._scale = scale;
-  // نحتاج الأبعاد ومقياس الرسم لتحويل نقرات الماوس إلى إحداثيات السلحفاة
-  cv._geom = { W: W, H: H, scale: scale };
+  if(_previewLayoutDirty || !_turtleLayoutCache || _turtleLayoutCache.W !== W || _turtleLayoutCache.H !== H
+      || _turtleLayoutCache.zoom !== fwZoom || _turtleLayoutCache.dpr !== dpr){
+    // نمنع شريط التمرير عند الزوم <= 100% كي لا تهتز الأبعاد بين إظهاره وإخفائه
+    wrap.style.overflow = fwZoom > 1.01 ? "auto" : "hidden";
+    const bar = wrap.querySelector(".turtle-bar");
+    const barH = bar ? bar.offsetHeight : 34;
+    const availW = Math.max(180, wrap.clientWidth - 36);
+    const availH = Math.max(140, wrap.clientHeight - barH - 42);
+    const fitScale = Math.min(availW / W, availH / H, 2.2);
+    const scale = Math.max(0.1, fitScale * fwZoom);
+    const cssW = Math.round(W * scale), cssH = Math.round(H * scale);
+    const backingW = Math.round(W * dpr), backingH = Math.round(H * dpr);
+    if(cv.width !== backingW || cv.height !== backingH){
+      cv.width = backingW; cv.height = backingH;
+    }
+    if(cv.style.width !== cssW + "px") cv.style.width = cssW + "px";
+    if(cv.style.height !== cssH + "px") cv.style.height = cssH + "px";
+    cv._scale = scale;
+    cv._geom = { W: W, H: H, scale: scale };
+    _turtleLayoutCache = { W, H, zoom: fwZoom, dpr, scale, cssW, cssH };
+    _previewLayoutDirty = false;
+  }
 
   const ctx = cv.getContext("2d");
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -6232,17 +6300,21 @@ function stopWindowPolling(reset){
 
 /* ───────── pygame: محرك قماش HTML5 خفيف داخل الصفحة ───────── */
 const _pgImgCache = new Map();
-let _pgLastFpsTs = 0, _pgFrameCount = 0, _pgFpsVal = 0;
+let _pgLastFpsTs = 0, _pgFrameCount = 0, _pgFpsVal = 0, _pgLastFpsText = "";
 let _pgLastFrameNum = -1, _pgLogicalW = 640, _pgLogicalH = 400;
 let _pgInputsBound = false;
 const _pgPressedKeys = new Set();
 
+let _pgMoveInFlight = false;
 function _pgSendEvent(payload){
   if(!currentRun || !currentRun.id) return;
+  const isMove = payload && payload.type === "pg_mouse" && payload.action === "move";
+  if(isMove && _pgMoveInFlight) return;
+  if(isMove) _pgMoveInFlight = true;
   fetch(`/api/run/${currentRun.id}/event`, {
     method:"POST", headers:{"Content-Type":"application/json"},
     body: JSON.stringify(payload)
-  }).catch(()=>{});
+  }).catch(()=>{}).finally(() => { if(isMove) _pgMoveInFlight = false; });
 }
 
 function _pgRoundRectPath(ctx, x, y, w, h, r){
@@ -6257,7 +6329,7 @@ function _pgRoundRectPath(ctx, x, y, w, h, r){
 }
 
 function renderPygame(p){
-  if(!p) return;
+  if(!p || fwDismissed) return;
   bindPygameInputs();
   lastPreview.pygame = p;
   const wrap = $("#pygameWrap"), cv = $("#pygameCanvas");
@@ -6269,33 +6341,50 @@ function renderPygame(p){
   const sizeChanged = (W !== _pgLogicalW || H !== _pgLogicalH);
   _pgLogicalW = W; _pgLogicalH = H;
 
-  openFloatWin("pygame");
-  if(p.title) $("#fwTitle").textContent = p.title;
-  $("#turtleWrap").classList.remove("show");
-  $("#tkWrap").classList.remove("show");
-  $("#winWrap").classList.remove("show");
-  wrap.classList.add("show");
-  $("#fwSize").textContent = `${W}×${H}`;
+  if(!fwOpen || !wasShown){
+    openFloatWin("pygame");
+    $("#turtleWrap").classList.remove("show");
+    $("#tkWrap").classList.remove("show");
+    $("#winWrap").classList.remove("show");
+    wrap.classList.add("show");
+    if(state.running) showFloatingStop();
+  }
+  const ttl = $("#fwTitle");
+  if(p.title && ttl && ttl.textContent !== p.title){
+    ttl.dataset.custom = "1";
+    ttl.textContent = p.title;
+  }
+  const szEl = $("#fwSize");
+  const szTxt = `${W}×${H}`;
+  if(szEl && szEl.textContent !== szTxt) szEl.textContent = szTxt;
 
   if(!wasShown || sizeChanged){
-    _fitFloatToContent(W, H, 68);
+    _fitFloatToContent(W, H, 90);
+    _previewLayoutDirty = true;
   }
 
-  // قياس العرض الفعلي مع احترام التكبير ودقة الشاشة
+  // تثبيت التخطيط داخل ذاكرة مؤقتة — صفر إعادة قياس DOM أثناء اللعب بسرعة 60 FPS
   const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const availW = Math.max(180, (wrap.clientWidth || W) - 20);
-  const barH = 54;
-  const availH = Math.max(120, (wrap.clientHeight || (H + barH)) - barH - 20);
-  const fitScale = Math.min(1, availW / W, availH / H);
-  const cssScale = Math.max(0.25, Math.min(3, fitScale * (fwZoom || 1)));
-  const cssW = Math.round(W * cssScale), cssH = Math.round(H * cssScale);
+  if(_previewLayoutDirty || !_pgLayoutCache || _pgLayoutCache.W !== W || _pgLayoutCache.H !== H
+      || _pgLayoutCache.zoom !== fwZoom || _pgLayoutCache.dpr !== dpr){
+    wrap.style.overflow = fwZoom > 1.01 ? "auto" : "hidden";
+    const bar = wrap.querySelector(".pg-touch-bar");
+    const barH = bar ? bar.offsetHeight : 44;
+    const availW = Math.max(180, (wrap.clientWidth || W) - 28);
+    const availH = Math.max(120, (wrap.clientHeight || (H + barH + 34)) - barH - 34);
+    const fitScale = Math.min(1, availW / W, availH / H);
+    const cssScale = Math.max(0.25, Math.min(3, fitScale * (fwZoom || 1)));
+    const cssW = Math.round(W * cssScale), cssH = Math.round(H * cssScale);
 
-  const backingW = Math.round(W * dpr), backingH = Math.round(H * dpr);
-  if(cv.width !== backingW || cv.height !== backingH){
-    cv.width = backingW; cv.height = backingH;
+    const backingW = Math.round(W * dpr), backingH = Math.round(H * dpr);
+    if(cv.width !== backingW || cv.height !== backingH){
+      cv.width = backingW; cv.height = backingH;
+    }
+    if(cv.style.width !== cssW + "px") cv.style.width = cssW + "px";
+    if(cv.style.height !== cssH + "px") cv.style.height = cssH + "px";
+    _pgLayoutCache = { W, H, zoom: fwZoom, dpr, cssW, cssH };
+    _previewLayoutDirty = false;
   }
-  cv.style.width = cssW + "px";
-  cv.style.height = cssH + "px";
 
   const ctx = cv.getContext("2d");
   if(!ctx) return;
@@ -6399,11 +6488,11 @@ function renderPygame(p){
     }
   }
 
-  // حساب معدل الإطارات الحي
+  // حساب معدل الإطارات الحي بدون كتابة DOM متكررة كل إطار
   const fnum = typeof p.frame === "number" ? p.frame : -1;
   const now = performance.now();
   if(fnum >= 0 && fnum < _pgLastFrameNum){
-    _pgLastFpsTs = now; _pgFrameCount = 0; _pgFpsVal = 0;
+    _pgLastFpsTs = now; _pgFrameCount = 0; _pgFpsVal = 0; _pgLastFpsText = "";
   }
   if(fnum !== _pgLastFrameNum){
     _pgLastFrameNum = fnum;
@@ -6417,8 +6506,10 @@ function renderPygame(p){
     }
   }
   const meta = $("#pgMeta");
-  if(meta){
-    meta.textContent = `pygame · ${_pgFpsVal || 0} FPS`;
+  const fpsTxt = `pygame · ${_pgFpsVal || 0} FPS`;
+  if(meta && _pgLastFpsText !== fpsTxt){
+    _pgLastFpsText = fpsTxt;
+    meta.textContent = fpsTxt;
   }
 }
 
@@ -7912,6 +8003,5 @@ async function init(){
 }
 init();
 </script>
-<script src="/static/embedded-shim.js"></script>
-</body>
+<script src="/static/embedded-shim.js"></script></body>
 </html>

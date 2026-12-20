@@ -34,14 +34,28 @@ _AFTER_NEXT = [1]
 
 # ───────────────────── حركة turtle الحقيقية ─────────────────────
 # tracer(0) يوقف التحديث التلقائي؛ tracer(n) يحدّث كل n خطوة.
-# speed(0..10) يضبط زمن الخطوة. ميزانية الحركة تمنع أن يصبح رسم ضخم بطيئًا جدًا.
+# speed(0..10) يضبط سرعة الحركة بالبكسل/ثانية بسلاسة ثابتة طوال الرسم (بدون قفز مفاجئ).
 _SCREEN_TRACER = [1]
 _SCREEN_DELAY_MS = [None]
-_ANIM_BUDGET = [6.0]
+_ANIM_BUDGET = [180.0]
 _DRAW_COUNT = [0]
 _LAST_FLUSH = [0.0]
-_SPEED_DELAYS = {0: 0.0, 1: 0.050, 2: 0.038, 3: 0.028, 4: 0.020, 5: 0.013,
-                 6: 0.009, 7: 0.006, 8: 0.004, 9: 0.002, 10: 0.0008}
+# سرعة الحركة بالبكسل في الثانية لكل درجة speed (0 = فوري، 1 = أبطأ، 3 = افتراضي، 10 = سريع)
+_SPEED_PX_PER_SEC = {
+    0: 0.0,
+    1: 220.0,
+    2: 320.0,
+    3: 460.0,
+    4: 620.0,
+    5: 800.0,
+    6: 1050.0,
+    7: 1350.0,
+    8: 1750.0,
+    9: 2300.0,
+    10: 3200.0,
+}
+_SPEED_DELAYS = {0: 0.0, 1: 0.016, 2: 0.016, 3: 0.016, 4: 0.016, 5: 0.016,
+                 6: 0.016, 7: 0.016, 8: 0.016, 9: 0.016, 10: 0.016}
 
 
 def _speed_delay(speed):
@@ -49,31 +63,37 @@ def _speed_delay(speed):
         s = int(speed)
     except Exception:
         s = 5
-    return _SPEED_DELAYS.get(max(0, min(10, s)), 0.013)
+    return _SPEED_DELAYS.get(max(0, min(10, s)), 0.016)
 
 
-def _anim_tick(speed=5, force=False):
-    """تأخير بسيط + بث حالة الرسم دوريًا حتى تُرى الحركة أثناء التنفيذ."""
+def _speed_velocity(speed):
+    try:
+        s = int(speed)
+    except Exception:
+        s = 3
+    return _SPEED_PX_PER_SEC.get(max(0, min(10, s)), 460.0)
+
+
+def _check_ui_stopped():
+    import os as _os
+    ev = _os.environ.get("PYRA_UI_EVENTS", "")
+    if ev and _os.path.exists(ev + ".stop"):
+        raise SystemExit
+
+
+def _anim_tick(speed=5, force=False, sleep_s=0.0):
+    """مزامنة وتيرة الرسم وبث الحالة بمعدل 60 إطارًا/ثانية تقريبًا."""
     tracer = _SCREEN_TRACER[0]
     if tracer == 0:
         return
-    delay = 0.0
-    if _SCREEN_DELAY_MS[0] is not None:
-        try:
-            delay = max(0.0, float(_SCREEN_DELAY_MS[0])) / 1000.0
-        except Exception:
-            delay = 0.0
-    else:
-        delay = _speed_delay(speed)
-    # رسم ضخم جدًا: أنهِ الحركة فورًا بدل إغراق الواجهة بآلاف الإطارات
     try:
         total_paths = sum(len(t.paths) for t in _TURTLES)
     except Exception:
         total_paths = 0
-    if total_paths > 1200:
+    if total_paths > 25000:
         _ANIM_BUDGET[0] = 0
-    if delay > 0 and _ANIM_BUDGET[0] > 0:
-        d = min(delay, _ANIM_BUDGET[0])
+    if sleep_s > 0 and _ANIM_BUDGET[0] > 0:
+        d = min(sleep_s, _ANIM_BUDGET[0])
         time.sleep(d)
         _ANIM_BUDGET[0] -= d
     _DRAW_COUNT[0] += 1
@@ -82,11 +102,11 @@ def _anim_tick(speed=5, force=False):
     except Exception:
         n = 1
     now = time.monotonic()
-    # 40 إطارًا/ثانية كحد أقصى، وربع ثانية بعد نفاد الميزانية
-    interval = 0.025 if _ANIM_BUDGET[0] > 0 else 0.25
-    if total_paths > 1500:
-        interval = max(interval, 0.12)
-    if (force or _DRAW_COUNT[0] % n == 0) and (now - _LAST_FLUSH[0] >= interval):
+    # 60 إطارًا/ثانية أثناء الحركة بدون تخطي إطارات بسبب فروق المؤقت الطفيفة
+    interval = 0.012 if _ANIM_BUDGET[0] > 0 else 0.15
+    if total_paths > 4000:
+        interval = max(interval, 0.05)
+    if ((force and n == 1) or _DRAW_COUNT[0] % n == 0) and (now - _LAST_FLUSH[0] >= interval or (force and n == 1)):
         _flush_turtle()
         _LAST_FLUSH[0] = now
 
@@ -628,24 +648,63 @@ class Turtle:
     def _move_to(self, nx, ny):
         px, py = self.x, self.y
         dist = math.hypot(nx - px, ny - py)
-        steps = 1
-        # تقسيم الحركة الطويلة إلى خطوات صغيرة لتظهر تدريجيًا
-        anim_delay = _SCREEN_DELAY_MS[0]
-        if anim_delay is None:
-            anim_delay = _speed_delay(self._speed)
-        if _SCREEN_TRACER[0] != 0 and dist > 4 and _ANIM_BUDGET[0] > 0 and anim_delay > 0:
-            steps = min(30, max(2, int(dist / 6)))
+        vel = _speed_velocity(self._speed)
+        delay_ms = _SCREEN_DELAY_MS[0]
+
+        # حساب عدد الإطارات السلسة (~60 إطار/ثانية) والزمن الكلي لهذه القطعة
+        animate = (_SCREEN_TRACER[0] != 0 and dist > 0.5 and _ANIM_BUDGET[0] > 0
+                   and (vel > 0 or (delay_ms is not None and delay_ms > 0)))
+        if animate:
+            if delay_ms is not None and delay_ms > 0:
+                total_dur = max(0.016, (float(delay_ms) / 1000.0) * max(1.0, dist / 12.0))
+            else:
+                total_dur = dist / vel
+            # للحركات الدقيقة جدًا (مثل أجزاء circle)، استخدم إطارًا واحدًا أو إطارين بسلاسة
+            steps = max(1, min(180, int(math.ceil(total_dur * 60.0))))
+        else:
+            total_dur = 0.0
+            steps = 1
+
+        # أضف مسارًا واحدًا فقط لكل حركة مستقيمة وحدّث نهايته تدريجيًا بدل تقطيعه لعشرات القطع
+        seg = None
+        if self._down:
+            seg = [round(px, 2), round(py, 2), round(px, 2), round(py, 2)]
+            self.paths.append(seg)
+        fill_idx = None
+        if self._fill_path is not None:
+            self._fill_path.append([round(px, 2), round(py, 2)])
+            fill_idx = len(self._fill_path) - 1
+
+        if steps == 1:
+            self.x, self.y = float(nx), float(ny)
+            if seg is not None:
+                seg[2], seg[3] = round(nx, 2), round(ny, 2)
+            if fill_idx is not None:
+                self._fill_path[fill_idx] = [round(nx, 2), round(ny, 2)]
+            sleep_s = total_dur if animate else 0.0
+            if sleep_s > 0.005:
+                _check_ui_stopped()
+            _anim_tick(self._speed, force=False, sleep_s=sleep_s)
+            return
+
+        t0 = time.monotonic()
+        last_stop_chk = t0
         for i in range(1, steps + 1):
-            ix = nx if i == steps else px + (nx - px) * i / steps
-            iy = ny if i == steps else py + (ny - py) * i / steps
-            self.x, self.y = ix, iy
-            if self._down:
-                self.paths.append([round(px + (nx - px) * (i - 1) / steps, 2),
-                                   round(py + (ny - py) * (i - 1) / steps, 2),
-                                   round(ix, 2), round(iy, 2)])
-            if self._fill_path is not None:
-                self._fill_path.append([round(ix, 2), round(iy, 2)])
-            _anim_tick(self._speed)
+            frac = i / steps
+            ix = nx if i == steps else px + (nx - px) * frac
+            iy = ny if i == steps else py + (ny - py) * frac
+            self.x, self.y = float(ix), float(iy)
+            if seg is not None:
+                seg[2], seg[3] = round(ix, 2), round(iy, 2)
+            if fill_idx is not None:
+                self._fill_path[fill_idx] = [round(ix, 2), round(iy, 2)]
+            target_t = t0 + total_dur * frac
+            now = time.monotonic()
+            if now - last_stop_chk >= 0.05:
+                _check_ui_stopped()
+                last_stop_chk = now
+            rem = max(0.0, target_t - now)
+            _anim_tick(self._speed, force=(i == steps), sleep_s=rem)
 
     def forward(self, d):
         r = math.radians(self.h)
@@ -1485,7 +1544,7 @@ def reset():
     _AFTER_NEXT[0] = 1
     _SCREEN_TRACER[0] = 1
     _SCREEN_DELAY_MS[0] = None
-    _ANIM_BUDGET[0] = 6.0
+    _ANIM_BUDGET[0] = 180.0
     _DRAW_COUNT[0] = 0
     _LAST_FLUSH[0] = 0.0
     _final_flushed[0] = False
