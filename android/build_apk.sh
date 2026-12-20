@@ -22,7 +22,7 @@ BUILD="$ROOT/build"
 rm -rf "$BUILD" && mkdir -p "$BUILD"/{gen,classes,dex,res-compiled,apk,jniLibs}
 
 AAPT2="$BT/aapt2"; D8="$BT/d8"; ZIPALIGN="$BT/zipalign"; APKSIGNER="$BT/apksigner"
-MIN_SDK=24; TARGET_SDK=34; VERSION_CODE=51; VERSION_NAME="5.1"
+MIN_SDK=24; TARGET_SDK=34; VERSION_CODE=52; VERSION_NAME="5.2"
 
 # ── 0) ضمان وجود الحزم المسبقة (assets + jniLibs + set of libpython)
 if [ ! -f "$ROOT/assets/pyra_env.zip" ] || [ ! -d "$ROOT/build_env/jniLibs" ]; then
@@ -118,15 +118,25 @@ mkdir -p "$BUILD/lib"
 ls -la "$BUILD/assets" "$BUILD/jniLibs/arm64-v8a" | head -12
 
 echo "── 6) توقيع ──"
-KS="$ROOT/keys/debug.jks"
-mkdir -p "$ROOT/keys"
-if [ ! -f "$KS" ]; then
-  keytool -genkeypair -keystore "$KS" -storepass pyra123 -keypass pyra123 \
-    -alias pyra -keyalg RSA -keysize 2048 -validity 10000 \
-    -dname "CN=Pyra IDE, OU=Pyra, O=Pyra, L=Cairo, C=EG" >/dev/null 2>&1
+if [ -n "${RELEASE_KEYSTORE_B64:-}" ] && [ -n "${RELEASE_KS_PASS:-}" ]; then
+  echo "  → توقيع إصدار خاص (Release Keystore)"
+  KS="$BUILD/release.jks"
+  printf '%s' "$RELEASE_KEYSTORE_B64" | base64 -d > "$KS"
+  "$APKSIGNER" sign --ks "$KS" --ks-pass "env:RELEASE_KS_PASS" --key-pass "env:RELEASE_KEY_PASS" \
+    --ks-key-alias "${RELEASE_ALIAS:-pymo}" \
+    --out "$BUILD/PyMo.apk" "$BUILD/apk/aligned.apk"
+  rm -f "$KS"
+else
+  KS="$ROOT/keys/debug.jks"
+  mkdir -p "$ROOT/keys"
+  if [ ! -f "$KS" ]; then
+    keytool -genkeypair -keystore "$KS" -storepass pyra123 -keypass pyra123 \
+      -alias pyra -keyalg RSA -keysize 2048 -validity 10000 \
+      -dname "CN=PyMo IDE, OU=PyMo, O=PyMo, L=Cairo, C=EG" >/dev/null 2>&1
+  fi
+  "$APKSIGNER" sign --ks "$KS" --ks-pass pass:pyra123 --key-pass pass:pyra123 \
+    --out "$BUILD/PyMo.apk" "$BUILD/apk/aligned.apk"
 fi
-"$APKSIGNER" sign --ks "$KS" --ks-pass pass:pyra123 --key-pass pass:pyra123 \
-  --out "$BUILD/PyMo.apk" "$BUILD/apk/aligned.apk"
 "$APKSIGNER" verify "$BUILD/PyMo.apk" && echo "✓ SIGNED"
 
 echo

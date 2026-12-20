@@ -8,6 +8,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -48,6 +50,11 @@ jobs:
         run: python3 android/tools/build_env.py
 
       - name: بناء APK
+        env:
+          RELEASE_KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
+          RELEASE_KS_PASS: ${{ secrets.RELEASE_KS_PASS }}
+          RELEASE_KEY_PASS: ${{ secrets.RELEASE_KEY_PASS }}
+          RELEASE_ALIAS: ${{ secrets.RELEASE_ALIAS }}
         run: bash android/build_apk.sh
 
       - name: فحوص APK
@@ -66,6 +73,15 @@ jobs:
         with:
           name: PyMo.apk
           path: android/build/PyMo.apk
+      - name: نشر رابط تحميل مباشر (GitHub Release)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v5.2-build.${{ github.run_number }}"
+          gh release create "$TAG" android/build/PyMo.apk \
+            --title "PyMo v5.2 (#${{ github.run_number }})" \
+            --notes "أيقونة PyMo الجديدة، واجهة UI/UX محسّنة، مقابض سحب لتحديد النص، فتح الطرفية تلقائيًا عند التشغيل، معرض مشاريع تجربة، زر نسخ سجل الحزم، وإيقاف وضع debuggable." \
+            --latest || true
 
   emulator-test:
     needs: build

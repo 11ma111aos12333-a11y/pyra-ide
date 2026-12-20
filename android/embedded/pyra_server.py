@@ -762,7 +762,7 @@ class Handler(BaseHTTPRequestHandler):
                 for name in sorted(os.listdir(safe_ws())):
                     fp = os.path.join(WS, name)
                     if os.path.isfile(fp) and not name.startswith("."):
-                        fs.append({"name": name, "size": os.path.getsize(fp)})
+                        fs.append({"name": name, "size": os.path.getsize(fp), "mtime": int(os.path.getmtime(fp) * 1000)})
                 return self.send_json({"ok": True, "workspace": _ws_rel(WS),
                                        "path": WS, "files": fs})
             if p == "/api/file":
@@ -1005,6 +1005,38 @@ class Handler(BaseHTTPRequestHandler):
                 with open(safe_ws(name), "w", encoding="utf-8") as f:
                     f.write(str(d.get("content", "")))
                 return self.send_json({"ok": True})
+            if p == "/api/file/rename":
+                old_name = str(d.get("oldName") or d.get("from") or "").strip()
+                new_name = str(d.get("newName") or d.get("to") or "").strip()
+                if not old_name or not new_name or "/" in old_name or "\\" in old_name or "/" in new_name or "\\" in new_name or new_name.startswith("."):
+                    return self.send_json({"ok": False, "error": "اسم غير صالح"}, 400)
+                src_fp = safe_ws(old_name)
+                dst_fp = safe_ws(new_name)
+                if not os.path.isfile(src_fp):
+                    return self.send_json({"ok": False, "error": "الملف الأصلي غير موجود"}, 404)
+                if src_fp != dst_fp and os.path.exists(dst_fp):
+                    return self.send_json({"ok": False, "error": "يوجد ملف بنفس الاسم بالفعل"}, 409)
+                os.replace(src_fp, dst_fp)
+                return self.send_json({"ok": True, "oldName": old_name, "newName": new_name})
+            if p == "/api/file/duplicate":
+                name = str(d.get("name") or "").strip()
+                if not name or "/" in name or "\\" in name or name.startswith("."):
+                    return self.send_json({"ok": False, "error": "اسم غير صالح"}, 400)
+                src_fp = safe_ws(name)
+                if not os.path.isfile(src_fp):
+                    return self.send_json({"ok": False, "error": "الملف غير موجود"}, 404)
+                stem, ext = os.path.splitext(name)
+                existing = set(os.listdir(safe_ws()))
+                n = 1
+                while True:
+                    cand = f"{stem}_copy{ext}" if n == 1 else f"{stem}_copy{n}{ext}"
+                    if cand not in existing:
+                        break
+                    n += 1
+                dst_fp = safe_ws(cand)
+                with open(src_fp, "rb") as fi, open(dst_fp, "wb") as fo:
+                    fo.write(fi.read())
+                return self.send_json({"ok": True, "name": cand})
             if p == "/api/lint":
                 code = str(d.get("code", ""))
                 errs = []
