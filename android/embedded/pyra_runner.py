@@ -98,6 +98,12 @@ def main():
             shim_tk.install()
         except Exception:
             traceback.print_exc()
+        try:
+            import shim_pygame
+            shim_pygame.reset()
+            shim_pygame.install()
+        except Exception:
+            traceback.print_exc()
 
     # إدخال تفاعلي دائمًا
     builtins.input = web_input

@@ -432,30 +432,44 @@ select.mode:hover{border-color:#3D475E}
 .sel-menu .sel-sep{width:1px;height:16px;background:var(--line);flex:none;margin:0 2px}
 .sel-menu .sel-x{color:var(--muted);padding:7px 8px;font-size:13px}
 .sel-handle{
-  position:fixed;z-index:12050;width:36px;height:36px;
+  position:fixed;z-index:12050;width:44px;height:44px;
   background:transparent;border:0;padding:0;margin:0;
   touch-action:none;user-select:none;-webkit-user-select:none;
+  -webkit-tap-highlight-color:transparent;
   cursor:grab;display:block;
 }
 .sel-handle[hidden]{display:none!important}
-.sel-handle:active{cursor:grabbing}
+.sel-handle:active,.sel-handle.dragging{cursor:grabbing;z-index:12055}
 .sel-handle::after{
-  content:"";position:absolute;top:2px;width:18px;height:18px;
+  content:"";position:absolute;top:6px;width:20px;height:20px;
   background:var(--acc);
-  box-shadow:0 2px 8px rgba(0,0,0,.38), 0 0 0 2px var(--bg);
+  box-shadow:0 3px 10px rgba(0,0,0,.42), 0 0 0 2px var(--bg);
   transition:transform .1s ease, filter .12s ease;
 }
-.sel-handle.start::after{right:0;border-radius:50% 0 50% 50%}
-.sel-handle.end::after{left:0;border-radius:0 50% 50% 50%}
+.sel-handle.start::after{right:3px;border-radius:50% 0 50% 50%}
+.sel-handle.end::after{left:3px;border-radius:0 50% 50% 50%}
 .sel-handle:hover::after,.sel-handle.dragging::after{
-  transform:scale(1.16);filter:brightness(1.08);
+  transform:scale(1.14);filter:brightness(1.1);
 }
 .sel-handle.start::before,.sel-handle.end::before{
-  content:"";position:absolute;top:-5px;width:2px;height:8px;background:var(--acc);
+  content:"";position:absolute;top:-3px;width:2px;height:11px;background:var(--acc);
   border-radius:2px;pointer-events:none;
 }
-.sel-handle.start::before{right:0}
-.sel-handle.end::before{left:0}
+.sel-handle.start::before{right:2px}
+.sel-handle.end::before{left:2px}
+.sel-drag-caret{
+  position:fixed;z-index:12040;width:2.5px;border-radius:2px;
+  background:var(--acc);box-shadow:0 0 0 2px rgba(16,185,129,.22);
+  pointer-events:none;
+}
+.sel-drag-caret[hidden]{display:none!important}
+.sel-drag-tip{
+  position:fixed;z-index:12060;pointer-events:none;
+  background:var(--panel);color:var(--text);border:1px solid var(--acc);
+  border-radius:8px;padding:3px 9px;font:600 11px var(--mono);
+  box-shadow:var(--shadow-sm);white-space:nowrap;direction:ltr;
+}
+.sel-drag-tip[hidden]{display:none!important}
 .sel-meta-pill{
   font:600 10.5px var(--ui);color:var(--muted);padding:0 6px;direction:rtl;white-space:nowrap;flex:none;
 }
@@ -531,13 +545,24 @@ select.mode:hover{border-color:#3D475E}
 .CodeMirror-matchingbracket{color:#10B981!important;background:rgba(16,185,129,.16)!important;border-radius:2px;font-weight:700}
 div.CodeMirror span.CodeMirror-nonmatchingbracket{color:#F7768E!important}
 .cm-matchhighlight{background:rgba(122,162,247,.16);border-radius:2px}
-.cm-lint-line{background:rgba(239,68,68,.07)!important}
-.cm-lint-mark{background-image:linear-gradient(90deg,#EF4444,#EF4444)!important;background-size:100% 2px!important;background-repeat:repeat-x!important;background-position:0 100%!important}
+.cm-lint-line{background:rgba(239,68,68,.08)!important}
+.cm-lint-line-warn{background:rgba(245,158,11,.06)!important}
+.cm-lint-mark{
+  text-decoration:underline wavy #EF4444!important;
+  text-decoration-thickness:1.6px!important;
+  text-underline-offset:3px!important;
+}
+.cm-lint-warn{
+  text-decoration:underline wavy #F59E0B!important;
+  text-decoration-thickness:1.5px!important;
+  text-underline-offset:3px!important;
+}
 .gutter-lint{color:#EF4444!important;font-weight:700}
 
 /* ألوان المكتبات */
 .cm-lib-turtle{color:#FF9E64!important;font-weight:600}
 .cm-lib-tkinter{color:#C695F5!important;font-weight:600}
+.cm-lib-pygame{color:#2DD4BF!important;font-weight:600}
 .cm-lib-json{color:#E0AF68!important;font-weight:600}
 .cm-lib-random{color:#7DCFFF!important;font-weight:600}
 .cm-lib-math{color:#7AA2F7!important;font-weight:600}
@@ -734,7 +759,38 @@ li.CodeMirror-hint-active{background:var(--acc-soft)!important;color:var(--acc)!
 .fw-win-actions .fw-x:hover{background:var(--danger-soft);color:var(--danger)}
 .fw-win-actions .fw-stop{color:var(--danger);border-color:rgba(239,68,68,.3);font-size:10px}
 .fw-body{flex:1;min-height:0;position:relative;overflow:hidden;background:var(--bg)}
-.fw-body > .turtle-wrap,.fw-body > #tkWrap,.fw-body > #winWrap{height:100%}
+.fw-body > .turtle-wrap,.fw-body > #tkWrap,.fw-body > #winWrap,.fw-body > #pygameWrap{height:100%}
+#pygameWrap{
+  height:100%;display:none;flex-direction:column;align-items:center;
+  justify-content:safe center;padding:10px 12px;gap:8px;overflow:auto;min-height:0;
+}
+#pygameWrap.show{display:flex}
+#pygameCanvas{
+  border-radius:var(--r-md);box-shadow:var(--shadow);border:1px solid var(--line2);
+  outline:none;cursor:crosshair;flex:none;touch-action:none;background:#0E1117;
+}
+#pygameCanvas:focus{border-color:var(--acc)}
+.pg-touch-bar{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;
+  width:100%;max-width:640px;flex:none;user-select:none;-webkit-user-select:none;
+  direction:ltr;
+}
+.pg-dpad{display:flex;align-items:center;gap:5px}
+.pg-btn{
+  min-width:40px;height:36px;padding:0 11px;border-radius:var(--r-md);
+  border:1px solid var(--line2);background:var(--panel);color:var(--text);
+  font:700 13px var(--ui);cursor:pointer;touch-action:none;
+  display:inline-flex;align-items:center;justify-content:center;
+  transition:background .1s, border-color .1s, color .1s;
+}
+.pg-btn:hover{border-color:var(--acc)}
+.pg-btn:active,.pg-btn.pressed{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}
+.pg-meta{font:500 11px var(--mono);color:var(--dim);direction:ltr;white-space:nowrap}
+@media (max-width: 520px){
+  #pygameWrap{padding:8px;gap:6px}
+  .pg-btn{min-width:36px;height:34px;padding:0 9px;font-size:12px}
+  .pg-touch-bar{justify-content:center}
+}
 .fw-resize{
   position:absolute;left:0;bottom:0;width:16px;height:16px;cursor:nesw-resize;z-index:5;
   background:linear-gradient(45deg,transparent 46%,var(--line2) 46%,var(--line2) 56%,transparent 56%);
@@ -779,7 +835,7 @@ li.CodeMirror-hint-active{background:var(--acc-soft)!important;color:var(--acc)!
 }
 .pip-copy-btn:hover{border-color:var(--acc);color:var(--acc)}
 .pip-copy-btn.copied{border-color:var(--acc);background:var(--acc-soft);color:var(--acc)}
-.pip-copy-btn .ic-xs{width:13px;height:13px}
+.ic-xs,.pip-copy-btn .ic-xs,.shell-run-btn .ic-xs{width:14px;height:14px;flex:none}
 #pipLog{
   margin:0;padding:10px 12px;max-height:150px;overflow:auto;font-family:var(--mono);
   font-size:11.5px;line-height:1.55;color:var(--text);background:transparent;border:0;
@@ -801,6 +857,85 @@ li.CodeMirror-hint-active{background:var(--acc-soft)!important;color:var(--acc)!
 .pkg i{color:var(--dim);font-style:normal;font-size:10.5px}
 .pkg .x{color:var(--danger);cursor:pointer;font-weight:700;opacity:.75;padding:0 3px;border-radius:4px}
 .pkg .x:hover{opacity:1;background:var(--danger-soft)}
+
+/* ═══ موجه الأوامر (مثل VS Code) ═══ */
+#pane-shell{display:none;flex-direction:column;overflow:hidden}
+#pane-shell.active{display:flex}
+.shell-bar{
+  flex:none;display:flex;align-items:center;gap:8px;padding:6px 10px;
+  background:var(--panel);border-bottom:1px solid var(--line);min-height:36px;
+}
+.shell-cwd{
+  font:600 11px var(--mono);color:var(--acc);direction:ltr;white-space:nowrap;
+  background:var(--acc-soft);border:1px solid rgba(16,185,129,.22);
+  border-radius:6px;padding:2px 7px;max-width:165px;overflow:hidden;text-overflow:ellipsis;flex:none;
+}
+.shell-chips{
+  flex:1;min-width:0;display:flex;align-items:center;gap:5px;
+  overflow-x:auto;scrollbar-width:none;direction:ltr;
+}
+.shell-chips::-webkit-scrollbar{display:none}
+.shell-chip{
+  flex:none;border:1px solid var(--line2);background:var(--bg2);color:var(--muted);
+  border-radius:6px;padding:3px 8px;font:500 11px var(--mono);cursor:pointer;white-space:nowrap;
+  transition:border-color .12s, color .12s, background .12s;
+}
+.shell-chip:hover{border-color:var(--acc);color:var(--text);background:var(--panel2)}
+.shell-chip:active{background:var(--acc-soft);color:var(--acc)}
+.shell-bar-actions{display:flex;align-items:center;gap:4px;flex:none}
+.shell-stop-btn{
+  display:none;align-items:center;gap:4px;height:26px;padding:0 8px;
+  border:1px solid rgba(239,68,68,.4);background:var(--danger-soft);color:var(--danger);
+  border-radius:6px;font:600 11px var(--ui);cursor:pointer;white-space:nowrap;
+}
+.shell-stop-btn.show{display:inline-flex}
+#shellLog{
+  flex:1;min-height:0;margin:0;padding:12px 14px;overflow:auto;
+  font-family:var(--mono);font-size:var(--term-size, 12.5px);line-height:1.6;
+  color:#CFD6E4;white-space:pre-wrap;word-break:break-word;
+  direction:ltr;text-align:left;unicode-bidi:plaintext;
+  user-select:text;-webkit-user-select:text;touch-action:pan-y;
+}
+#shellLog .sh-cmd{display:block;color:var(--text);font-weight:600;margin-top:6px}
+#shellLog .sh-cmd:first-child{margin-top:0}
+#shellLog .sh-prompt{color:var(--acc);font-weight:700;margin-right:6px}
+#shellLog .sh-out{color:#CFD6E4}
+#shellLog .sh-err{color:#FCA5A5}
+#shellLog .sh-sys{
+  display:block;color:var(--warn);font-family:var(--ui);font-size:12px;
+  direction:rtl;text-align:right;unicode-bidi:plaintext;margin:4px 0;
+}
+#shellLog .sh-dim{
+  display:block;color:var(--dim);font-family:var(--ui);font-size:12px;
+  direction:rtl;text-align:right;unicode-bidi:plaintext;margin-bottom:6px;
+}
+#shellLog .sh-exit-err{display:inline-block;color:var(--danger);font-size:11px;margin:2px 0 4px}
+.shell-input-bar{
+  flex:none;display:flex;align-items:center;gap:6px;padding:7px 10px;
+  border-top:1px solid var(--line);background:var(--panel);direction:ltr;
+}
+.shell-input-pr{color:var(--acc);font:700 14px var(--mono);flex:none;padding-inline:2px}
+#shellCmd{
+  flex:1;min-width:0;height:34px;background:var(--bg);border:1px solid var(--line2);
+  border-radius:var(--r-md);color:var(--text);padding:0 11px;
+  font-family:var(--mono);font-size:12.8px;outline:none;direction:ltr;text-align:left;
+}
+#shellCmd:focus{border-color:var(--acc)}
+.shell-hist-btn{
+  width:28px;height:32px;display:inline-flex;align-items:center;justify-content:center;
+  border:1px solid var(--line);background:var(--bg2);color:var(--muted);
+  border-radius:6px;cursor:pointer;flex:none;padding:0;font-size:12px;
+}
+.shell-hist-btn:hover{border-color:var(--acc);color:var(--text)}
+.shell-run-btn{
+  height:34px;padding:0 12px;border:0;border-radius:var(--r-md);
+  background:var(--acc);color:var(--acc-ink);font:700 12px var(--ui);
+  cursor:pointer;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:5px;
+  transition:background .12s;
+}
+.shell-run-btn svg{width:15px;height:15px;flex:none}
+.shell-run-btn:hover{background:var(--acc-hover)}
+.shell-run-btn:disabled{opacity:.45;cursor:not-allowed}
 
 /* ═══ الإشعارات (Toasts) ═══ */
 #toasts{position:fixed;bottom:16px;left:16px;display:flex;flex-direction:column;gap:8px;z-index:200;max-width:min(380px,90vw)}
@@ -987,6 +1122,11 @@ html[data-theme="light"] .cm-s-default .cm-builtin{color:#0369A1!important}
 html[data-theme="light"] .cm-s-default .cm-atom{color:#0E7490!important}
 html[data-theme="light"] .missing-lib{color:#92400E;background:#FFFBEB;border-color:#FCD34D}
 html[data-theme="light"] .missing-lib .ml-name{color:#78350F}
+html[data-theme="light"] #shellLog{color:#1E293B}
+html[data-theme="light"] #shellLog .sh-out{color:#1E293B}
+html[data-theme="light"] #shellLog .sh-err{color:#B91C1C}
+html[data-theme="light"] #shellLog .sh-sys{color:#B45309}
+html[data-theme="light"] .shell-chip{background:#FFFFFF}
 
 /* ═══════════ التجاوب مع الهاتف ══════════ */
 .menu-btn{display:none}
@@ -1028,6 +1168,12 @@ html[data-theme="light"] .missing-lib .ml-name{color:#78350F}
   .dock-actions .icon-mini{width:24px;height:24px}
   .editor-head .meta{gap:2px;padding:0 6px}
   .selbtn span.lbl{display:none}
+  .shell-bar{flex-wrap:wrap;gap:6px;padding:6px 8px}
+  .shell-cwd{max-width:52vw;order:1}
+  .shell-bar-actions{order:2;margin-inline-start:auto}
+  .shell-chips{order:3;flex-basis:100%;padding-bottom:1px}
+  .shell-run-btn span.lbl{display:none}
+  .shell-run-btn{width:36px;padding:0}
 }
 </style>
 </head>
@@ -1220,6 +1366,10 @@ html[data-theme="light"] .missing-lib .ml-name{color:#78350F}
               <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16.5 9.4-9-5.19M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
               <span>الحزم</span>
             </button>
+            <button class="dtab" data-pane="shell">
+              <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><polyline points="7 9 10 12 7 15"/><line x1="12" y1="15" x2="17" y2="15"/></svg>
+              <span>الأوامر</span>
+            </button>
           </div>
           <div class="dock-actions">
             <div class="statusline" id="runStatus"></div>
@@ -1258,6 +1408,10 @@ html[data-theme="light"] .missing-lib .ml-name{color:#78350F}
                     <span class="pip-log-status" id="pipLogStatus"></span>
                   </div>
                   <div class="pip-log-actions">
+                    <button type="button" class="pip-copy-btn" id="btnOpenPipInShell" title="تجربة الأمر في موجه الأوامر" aria-label="فتح في الأوامر">
+                      <svg class="ic-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><polyline points="7 9 10 12 7 15"/><line x1="12" y1="15" x2="17" y2="15"/></svg>
+                      <span>الأوامر</span>
+                    </button>
                     <button type="button" class="pip-copy-btn" id="btnCopyPipLog" title="نسخ سجل التثبيت" aria-label="نسخ سجل التثبيت">
                       <svg class="ic-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
                       <span>نسخ</span>
@@ -1274,13 +1428,47 @@ html[data-theme="light"] .missing-lib .ml-name{color:#78350F}
                 <button class="btn" id="btnPypiSearch">بحث</button>
               </div>
               <div class="pypi-results" id="pypiResults"></div>
-              <div class="pip-note">ابحث في فهرس PyPI أو اكتب اسم الحزمة مباشرة. بعد التثبيت تُضاف أوامرها إلى الإكمال التلقائي.</div>
+              <div class="pip-note">ابحث في فهرس PyPI أو اكتب اسم الحزمة مباشرة. يمكنك أيضًا تنفيذ أوامر pip المخصصة من تبويب «الأوامر».</div>
             </div>
             <div class="pkg-head">
               <span>الحزم المثبتة (<span id="pkgCount">0</span>)</span>
               <input id="pkgSearch" placeholder="تصفية..." spellcheck="false">
             </div>
             <div class="pkg-list" id="pkgList"></div>
+          </div>
+          <div class="pane" id="pane-shell">
+            <div class="shell-bar">
+              <span class="shell-cwd" id="shellCwd" title="المجلد الحالي">my_workspace</span>
+              <div class="shell-chips" aria-label="أوامر سريعة">
+                <button type="button" class="shell-chip" data-cmd="pip --version">pip --version</button>
+                <button type="button" class="shell-chip" data-cmd="python --version">python --version</button>
+                <button type="button" class="shell-chip" data-cmd="pip list">pip list</button>
+                <button type="button" class="shell-chip" data-cmd="python -m pip install --upgrade pip">upgrade pip</button>
+                <button type="button" class="shell-chip" data-cmd="ls -la">ls</button>
+                <button type="button" class="shell-chip" data-cmd="clear">clear</button>
+              </div>
+              <div class="shell-bar-actions">
+                <button type="button" class="shell-stop-btn" id="btnShellStop" title="إيقاف الأمر الجاري" aria-label="إيقاف الأمر">إيقاف</button>
+                <button type="button" class="pip-copy-btn" id="btnCopyShell" title="نسخ مخرجات الأوامر" aria-label="نسخ مخرجات الأوامر">
+                  <svg class="ic-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  <span>نسخ</span>
+                </button>
+                <button type="button" class="icon-mini" id="btnClearShell" title="مسح موجه الأوامر" aria-label="مسح موجه الأوامر">
+                  <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                </button>
+              </div>
+            </div>
+            <pre id="shellLog"><span class="sh-dim">موجه الأوامر جاهز — نفّذ أوامر مثل pip --version أو python -m pip install ... أو ls كما في VS Code.</span></pre>
+            <div class="shell-input-bar">
+              <span class="shell-input-pr" aria-hidden="true">$</span>
+              <input id="shellCmd" type="text" placeholder="pip --version  |  python -m pip install ..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" dir="ltr" aria-label="إدخال أمر">
+              <button type="button" class="shell-hist-btn" id="btnShellPrev" title="الأمر السابق" aria-label="الأمر السابق">▲</button>
+              <button type="button" class="shell-hist-btn" id="btnShellNext" title="الأمر التالي" aria-label="الأمر التالي">▼</button>
+              <button type="button" class="shell-run-btn" id="btnShellRun" aria-label="تنفيذ الأمر">
+                <span class="lbl">تنفيذ</span>
+                <svg class="ic-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 10 4 15 9 20"/><path d="M20 4v7a4 4 0 0 1-4 4H4"/></svg>
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -1423,9 +1611,27 @@ html[data-theme="light"] .missing-lib .ml-name{color:#78350F}
       </div>
 
       <div class="set-toggle">
+        <div><b>التنسيق والمسافة البادئة التلقائية</b><small>إزاحة ذكية بعد (:) وحذف مستوى كامل (4 مسافات) بضغطة واحدة مثل VS Code</small></div>
+        <label class="switch"><input type="checkbox" id="setAutoIndent"><i></i></label>
+      </div>
+
+      <div class="set-toggle">
+        <div><b>تمييز الأخطاء تحت الكلمة</b><small>خط متموّج أحمر للأخطاء النحوية والمسافات وأصفر للأسماء غير المعرّفة</small></div>
+        <label class="switch"><input type="checkbox" id="setLintUnderline"><i></i></label>
+      </div>
+
+      <div class="set-toggle">
         <div><b>الحفظ التلقائي</b><small>كل 20 ثانية عند وجود تعديل غير محفوظ</small></div>
         <label class="switch"><input type="checkbox" id="setAutoSave"><i></i></label>
       </div>
+    </section>
+
+    <section class="set-card" id="setDownloadCard">
+      <h3>تحميل المشروع</h3>
+      <div class="set-row">
+        <a class="btn primary" href="/api/download/pymo.zip" download="PyMo.zip" style="text-decoration:none;display:inline-flex;align-items:center;gap:6px">تحميل النسخة المضغوطة (ZIP)</a>
+      </div>
+      <div class="set-hint">يشمل كامل ملفات PyMo IDE المحدّثة مع محرك pygame المدمج وأمثلة المشاريع.</div>
     </section>
 
     <section class="set-card">
@@ -1462,6 +1668,21 @@ html[data-theme="light"] .missing-lib .ml-name{color:#78350F}
       <div class="waiting" id="winWaiting">
         <div class="spinner"></div>
         <div>جارٍ فتح النافذة...</div>
+      </div>
+    </div>
+  </div>
+  <div id="pygameWrap">
+    <canvas id="pygameCanvas" width="640" height="400" tabindex="0" title="انقر أو استخدم الأسهم أو أزرار اللمس للتفاعل"></canvas>
+    <div class="pg-touch-bar">
+      <div class="pg-dpad" aria-label="أزرار التحكم باللمس">
+        <button type="button" class="pg-btn" data-pgkey="ArrowLeft" aria-label="يسار">◀</button>
+        <button type="button" class="pg-btn" data-pgkey="ArrowUp" aria-label="أعلى">▲</button>
+        <button type="button" class="pg-btn" data-pgkey="ArrowDown" aria-label="أسفل">▼</button>
+        <button type="button" class="pg-btn" data-pgkey="ArrowRight" aria-label="يمين">▶</button>
+      </div>
+      <span class="pg-meta" id="pgMeta">pygame · 0 FPS</span>
+      <div class="pg-dpad">
+        <button type="button" class="pg-btn" data-pgkey="Space" aria-label="مسافة">Space</button>
       </div>
     </div>
   </div>
@@ -1529,12 +1750,14 @@ const SETTINGS_KEY = "pyra_settings_v1";
 const DEFAULT_SETTINGS = {
   theme: "dark", editorFont: "JetBrains Mono", editorSize: 13.5, termSize: 12.8,
   hints: true, pairs: true, wrap: true, lineNumbers: true, indent: 4,
+  autoIndent: true, lintUnderline: true,
   autoSave: true, ws: "my_workspace"
 };
 let S = (() => {
   try{ return Object.assign({}, DEFAULT_SETTINGS, JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}")); }
   catch(e){ return Object.assign({}, DEFAULT_SETTINGS); }
 })();
+let _autoIndentOn = true, _lintOn = true;
 WS = S.ws || "my_workspace";
 let WORKSPACES = [], WORKSPACE_ROOT = "";
 
@@ -1555,6 +1778,8 @@ function applySettings(){
   document.documentElement.style.setProperty("--term-size", (Number(S.termSize) || 12.8) + "px");
   _hintOn = !!S.hints;
   _autoPairOn = !!S.pairs;
+  _autoIndentOn = S.autoIndent !== false;
+  _lintOn = S.lintUnderline !== false;
   INDENT = " ".repeat(Math.max(1, Number(S.indent) || 4));
   try{
     editor.setOption("lineWrapping", !!S.wrap);
@@ -1566,6 +1791,8 @@ function applySettings(){
     window._fontRefreshTimer = setTimeout(() => { try{ editor.refresh(); }catch(e){} }, 90);
   }catch(e){}
   if(!S.hints){ try{ editor.closeHint(); }catch(e){} }
+  if(!_lintOn){ if(typeof clearLint === "function") clearLint(); }
+  else if(typeof runLint === "function"){ _lastLintKey = ""; setTimeout(runLint, 80); }
 }
 
 /* ───────── أدوات واجهة ───────── */
@@ -1605,10 +1832,22 @@ function showPane(name){
   if(name === "preview") name = "terminal";
   $$(".dtab").forEach(b => b.classList.toggle("active", b.dataset.pane === name));
   $$(".pane").forEach(p => p.classList.toggle("active", p.id === "pane-" + name));
+  const copyTerm = $("#btnCopyTerm"), clearTerm = $("#btnClearTerm");
+  const isTerm = name === "terminal";
+  if(copyTerm) copyTerm.style.display = isTerm ? "" : "none";
+  if(clearTerm) clearTerm.style.display = isTerm ? "" : "none";
   if(name === "packages"){
-    // مساحة أوسع للبحث والتثبيت
     try{ $("#dock").classList.add("tall"); }catch(e){}
     if(!pkgLoaded) loadPackages();
+  }
+  if(name === "shell"){
+    try{ $("#dock").classList.add("tall"); }catch(e){}
+    if(typeof window.syncShellCwdLabel === "function") window.syncShellCwdLabel();
+    const inp = $("#shellCmd");
+    if(inp && !_selIsTouch()) setTimeout(() => { try{ inp.focus(); }catch(e){} }, 50);
+  }
+  if(name !== "terminal" && typeof _selHideMenu === "function"){
+    try{ _selHideMenu(); }catch(e){}
   }
 }
 $$(".dtab").forEach(b => b.addEventListener("click", () => showPane(b.dataset.pane)));
@@ -1618,7 +1857,7 @@ $$(".dtab").forEach(b => b.addEventListener("click", () => showPane(b.dataset.pa
    قابلة للسحب والتحجيم والتكبير والتصغير، وتُغلق بـ✕ (يوقف التشغيل). */
 let fwOpen = false, fwZoom = 1, fwForce = null, fwDismissed = false;
 let fwUserSized = false, fwLastSize = null;
-const FW_WRAPS = ["#turtleWrap", "#tkWrap", "#winWrap"];
+const FW_WRAPS = ["#turtleWrap", "#tkWrap", "#winWrap", "#pygameWrap"];
 
 function openFloatWin(kind){
   const fw = $("#floatWin");
@@ -1637,6 +1876,7 @@ function openFloatWin(kind){
   $("#fwDot").classList.toggle("dead", !state.running);
   $("#fwTitle").textContent =
     kind === "tk" ? "نافذة tkinter" :
+    kind === "pygame" ? "نافذة pygame" :
     kind === "window" ? "نافذة حقيقية" : "نافذة turtle";
 }
 
@@ -1668,6 +1908,9 @@ function fwApplyZoom(z){
   $("#fwZoomVal").textContent = Math.round(fwZoom * 100) + "%";
   if(lastPreview.turtle && $("#turtleWrap").classList.contains("show")){
     renderTurtle(lastPreview.turtle);
+  }
+  if(lastPreview.pygame && $("#pygameWrap").classList.contains("show")){
+    renderPygame(lastPreview.pygame);
   }
   _applyContentZoom();
 }
@@ -1703,16 +1946,60 @@ $("#fwFit").addEventListener("click", () => {
   fwZoom = 1; fwForce = null;
   $("#fwZoomVal").textContent = "100%";
   $("#fwSizeSel").value = "fit";
-  if(lastPreview.turtle) renderTurtle(lastPreview.turtle);
+  if(lastPreview.turtle && $("#turtleWrap").classList.contains("show")) renderTurtle(lastPreview.turtle);
+  if(lastPreview.pygame && $("#pygameWrap").classList.contains("show")) renderPygame(lastPreview.pygame);
 });
+window.addEventListener("resize", () => {
+  if(!fwOpen) return;
+  const fw = $("#floatWin");
+  if(!fw || fw.hidden || fw.classList.contains("max")) return;
+  if(lastPreview.pygame && $("#pygameWrap").classList.contains("show")){
+    if(!fwUserSized) _fitFloatToContent(_pgLogicalW, _pgLogicalH, 68);
+    renderPygame(lastPreview.pygame);
+  } else if(lastPreview.turtle && $("#turtleWrap").classList.contains("show")){
+    renderTurtle(lastPreview.turtle);
+  } else {
+    const r = fw.getBoundingClientRect();
+    const w = Math.min(r.width, Math.max(280, window.innerWidth - 12));
+    fw.style.width = Math.round(w) + "px";
+    fw.style.left = Math.max(6, Math.min(r.left, window.innerWidth - w - 6)) + "px";
+    fw.style.top = Math.max(6, Math.min(r.top, window.innerHeight - 120)) + "px";
+  }
+});
+function _refitActivePreview(){
+  if(!fwOpen) return;
+  const fw = $("#floatWin");
+  if(!fw || fw.hidden) return;
+  if(lastPreview.pygame && $("#pygameWrap").classList.contains("show")){
+    renderPygame(lastPreview.pygame);
+  } else if(lastPreview.turtle && $("#turtleWrap").classList.contains("show")){
+    renderTurtle(lastPreview.turtle);
+  } else if(lastPreview.tk && $("#tkWrap").classList.contains("show")){
+    _applyContentZoom();
+  }
+}
+
 $("#fwSizeSel").addEventListener("change", e => {
   const v = e.target.value;
   if(v === "fit"){ fwForce = null; }
-  else { const [w, h] = v.split("x").map(Number); fwForce = { w, h }; fwZoom = 1; $("#fwZoomVal").textContent = "100%"; }
-  if(lastPreview.turtle) renderTurtle(lastPreview.turtle);
+  else {
+    const [w, h] = v.split("x").map(Number);
+    fwForce = { w, h }; fwZoom = 1; $("#fwZoomVal").textContent = "100%";
+    const fw = $("#floatWin");
+    if(fw && !fw.classList.contains("max")){
+      fwUserSized = true;
+      _fitFloatToContent(w, h, $("#pygameWrap").classList.contains("show") ? 68 : 20);
+      fw.style.width = Math.min(window.innerWidth - 12, Math.max(300, w + 28)) + "px";
+      fw.style.height = Math.min(window.innerHeight - 16, Math.max(240, h + 110)) + "px";
+    }
+  }
+  _refitActivePreview();
 });
 $("#fwMin").addEventListener("click", () => $("#floatWin").classList.toggle("min"));
-$("#fwMax").addEventListener("click", () => $("#floatWin").classList.toggle("max"));
+$("#fwMax").addEventListener("click", () => {
+  $("#floatWin").classList.toggle("max");
+  requestAnimationFrame(_refitActivePreview);
+});
 $("#fwClose").addEventListener("click", () => {
   const wasRunning = state.running;
   if(wasRunning) stopRun();
@@ -1720,22 +2007,45 @@ $("#fwClose").addEventListener("click", () => {
   if(wasRunning) toast("warn", "أُغلقت النافذة", "تم إيقاف التشغيل أيضًا", 2600);
 });
 
-/* سحب النافذة من الشريط العلوي */
+/* إعادة ملاءمة المحتوى تلقائيًا عند سحب الحجم أو تدوير الشاشة */
+if(typeof ResizeObserver !== "undefined"){
+  const _fwEl = $("#floatWin");
+  let _fwRoRaf = 0;
+  if(_fwEl){
+    new ResizeObserver(() => {
+      if(!fwOpen || _fwEl.hidden || _fwEl.classList.contains("min")) return;
+      if(_fwRoRaf) cancelAnimationFrame(_fwRoRaf);
+      _fwRoRaf = requestAnimationFrame(() => {
+        _fwRoRaf = 0;
+        _refitActivePreview();
+      });
+    }).observe(_fwEl);
+  }
+}
+
+/* سحب النافذة من الشريط العلوي (+ نقر مزدوج للتكبير/الاستعادة) */
 (function(){
   const fw = $("#floatWin"), head = $("#fwHead");
   if(!fw || !head) return;
   let drag = null;
+  head.addEventListener("dblclick", e => {
+    if(e.target.closest("button,select")) return;
+    fw.classList.toggle("max");
+    requestAnimationFrame(_refitActivePreview);
+  });
   head.addEventListener("pointerdown", e => {
     if(e.target.closest("button,select")) return;
     if(fw.classList.contains("max")) return;
     fwUserSized = true;
     drag = { x: e.clientX, y: e.clientY, left: fw.offsetLeft, top: fw.offsetTop };
-    head.setPointerCapture && head.setPointerCapture(e.pointerId);
+    try{ head.setPointerCapture && head.setPointerCapture(e.pointerId); }catch(_){}
     e.preventDefault();
   });
   head.addEventListener("pointermove", e => {
     if(!drag) return;
-    fw.style.left = Math.max(-fw.offsetWidth + 80, drag.left + e.clientX - drag.x) + "px";
+    const minLeft = -fw.offsetWidth + 90;
+    const maxLeft = innerWidth - 90;
+    fw.style.left = Math.max(minLeft, Math.min(maxLeft, drag.left + e.clientX - drag.x)) + "px";
     fw.style.top  = Math.max(0, Math.min(innerHeight - 44, drag.top + e.clientY - drag.y)) + "px";
   });
   const end = () => { drag = null; };
@@ -1743,7 +2053,7 @@ $("#fwClose").addEventListener("click", () => {
   head.addEventListener("pointercancel", end);
 })();
 
-/* تحجيم النافذة من المقبض السفلي */
+/* تحجيم النافذة من المقبض السفلي مع تحديث فوري للرسم */
 (function(){
   const fw = $("#floatWin"), h = $("#fwResize");
   if(!fw || !h) return;
@@ -1752,19 +2062,19 @@ $("#fwClose").addEventListener("click", () => {
     fwUserSized = true;
     rs = { x: e.clientX, y: e.clientY, w: fw.offsetWidth, hh: fw.offsetHeight,
            left: fw.offsetLeft };
-    h.setPointerCapture && h.setPointerCapture(e.pointerId);
+    try{ h.setPointerCapture && h.setPointerCapture(e.pointerId); }catch(_){}
     fw.classList.remove("max", "min");
     e.preventDefault();
   });
   h.addEventListener("pointermove", e => {
     if(!rs) return;
     const dx = e.clientX - rs.x, dy = e.clientY - rs.y;
-    const w = Math.max(300, Math.min(innerWidth - 8, rs.w - dx));
+    const w = Math.max(290, Math.min(innerWidth - 8, rs.w - dx));
     fw.style.width = w + "px";
-    fw.style.left = Math.max(0, Math.min(innerWidth - 120, rs.left + (rs.w - w))) + "px";
+    fw.style.left = Math.max(0, Math.min(innerWidth - 110, rs.left + (rs.w - w))) + "px";
     fw.style.height = Math.max(220, Math.min(innerHeight - 8, rs.hh + dy)) + "px";
   });
-  const end = () => { rs = null; };
+  const end = () => { rs = null; _refitActivePreview(); };
   h.addEventListener("pointerup", end);
   h.addEventListener("pointercancel", end);
 })();
@@ -1772,7 +2082,7 @@ $("#fwClose").addEventListener("click", () => {
 /* ───────── المحرر ───────── */
 /* ═══════ mode: تلوين المكتبات القياسية وأعضائها ═══════ */
 const PYRA_LIBS = {
-  turtle: "turtle", tkinter: "tkinter", tk: "tkinter", json: "json", random: "random",
+  turtle: "turtle", tkinter: "tkinter", tk: "tkinter", pygame: "pygame", json: "json", random: "random",
   math: "math", os: "os", sys: "sys", time: "time", datetime: "time", re: "re",
   collections: "collections", itertools: "itertools", functools: "functools",
   threading: "threading", pip: "pip", subprocess: "os", pathlib: "os", shutil: "os",
@@ -1795,6 +2105,11 @@ const PYRA_LIB_ATTRS = {
     "DoubleVar","BooleanVar","Menu","PhotoImage","Message","Spinbox","PanedWindow",
     "mainloop","destroy","geometry","title","config","configure","pack","grid","place",
     "bind","after","update","quit","protocol","resizable","minsize","iconify","deiconify","withdraw"],
+  pygame: ["init","quit","get_init","display","draw","event","key","mouse","font","time",
+    "image","transform","sprite","mixer","math","Rect","Surface","Color","Vector2",
+    "mask","joystick","gfxdraw","cursors","scrap","version","locals","constants",
+    "QUIT","KEYDOWN","KEYUP","MOUSEBUTTONDOWN","MOUSEBUTTONUP","MOUSEMOTION",
+    "K_LEFT","K_RIGHT","K_UP","K_DOWN","K_SPACE","K_RETURN","K_ESCAPE","SRCALPHA"],
   json: ["dumps","loads","dump","load","JSONDecodeError","JSONEncoder"],
   random: ["randint","random","choice","shuffle","uniform","seed","randrange","sample","gauss","random_int"],
   math: ["sqrt","pi","e","sin","cos","tan","asin","acos","atan","atan2","floor","ceil","pow",
@@ -1887,10 +2202,16 @@ const editor = CodeMirror.fromTextArea($("#code"), {
     // بلا «محاذاة داخل الأقواس» التي كانت تضيف مسافات غريبة (10 مثلًا).
     "Enter": cm => {
       const cur = cm.getCursor();
+      if(!_autoIndentOn){
+        cm.replaceSelection("\n", "end", "+pyraEnter");
+        return;
+      }
       const line = cm.getLine(cur.line) || "";
-      // سطر فارغ مُزاح = خروج من الكتلة
+      // سطر فارغ مُزاح = خروج من الكتلة مستوى واحدًا (أو مسح المسافات)
       if(cur.line > 0 && cur.ch === line.length && /^[ \t]*$/.test(line)){
-        cm.replaceRange("\n", {line:cur.line, ch:0}, {line:cur.line, ch:line.length}, "+pyraEnter");
+        const step = INDENT.length || 4;
+        const remain = line.length > step ? line.slice(0, line.length - step) : "";
+        cm.replaceRange("\n" + remain, {line:cur.line, ch:0}, {line:cur.line, ch:line.length}, "+pyraEnter");
         return;
       }
       const before = line.slice(0, cur.ch);
@@ -1907,12 +2228,20 @@ const editor = CodeMirror.fromTextArea($("#code"), {
     },
     "Backspace": cm => {
       const sels = cm.listSelections();
-      if(sels.length === 1 && sels[0].empty()){
+      if(_autoIndentOn && sels.length === 1 && sels[0].empty()){
         const cur = cm.getCursor();
+        const line = cm.getLine(cur.line) || "";
+        const before = line.slice(0, cur.ch);
+        const step = INDENT.length || 4;
+        // حذف مستوى كامل (4 مسافات تلقائيًا) عند التواجد داخل المسافة البادئة فقط
+        if(cur.ch > 0 && /^[ ]+$/.test(before)){
+          const rem = cur.ch % step;
+          const cut = rem === 0 ? step : rem;
+          cm.replaceRange("", {line:cur.line, ch:Math.max(0, cur.ch - cut)}, {line:cur.line, ch:cur.ch});
+          return;
+        }
         if(cur.ch === 0 && cur.line > 0){
-          const line = cm.getLine(cur.line);
           if(line.length && /^[ \t]+$/.test(line)){
-            // سطر فارغ فيه مسافات فقط: احذفه كاملًا مع الفاصل
             const prev = cm.getLine(cur.line - 1);
             cm.replaceRange("", {line:cur.line - 1, ch:prev.length},
                                 {line:cur.line, ch:line.length});
@@ -1920,8 +2249,7 @@ const editor = CodeMirror.fromTextArea($("#code"), {
           }
           const ind = line.match(/^[ \t]+/);
           if(ind){
-            // إزالة مستوى إزاحة واحد (حتى 4) دون لصق مسافات بالسطر السابق
-            const cut = Math.min(ind[0].length, INDENT.length || 4);
+            const cut = Math.min(ind[0].length, step);
             cm.replaceRange("", {line:cur.line, ch:0}, {line:cur.line, ch:cut});
             return;
           }
@@ -1955,14 +2283,22 @@ document.body.appendChild(_selMenu);
 const _selHandleStart = document.createElement("div");
 _selHandleStart.className = "sel-handle start";
 _selHandleStart.hidden = true;
+_selHandleStart.dataset.handle = "start";
 _selHandleStart.setAttribute("aria-label", "مقبض بداية التحديد");
 _selHandleStart.setAttribute("role", "slider");
 const _selHandleEnd = document.createElement("div");
 _selHandleEnd.className = "sel-handle end";
 _selHandleEnd.hidden = true;
+_selHandleEnd.dataset.handle = "end";
 _selHandleEnd.setAttribute("aria-label", "مقبض نهاية التحديد");
 _selHandleEnd.setAttribute("role", "slider");
-document.body.append(_selHandleStart, _selHandleEnd);
+const _selDragCaret = document.createElement("div");
+_selDragCaret.className = "sel-drag-caret";
+_selDragCaret.hidden = true;
+const _selDragTip = document.createElement("div");
+_selDragTip.className = "sel-drag-tip";
+_selDragTip.hidden = true;
+document.body.append(_selDragCaret, _selHandleStart, _selHandleEnd, _selDragTip);
 let _selDraggingHandle = null;
 
 const _selIsTouch = () => (matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0);
@@ -2030,6 +2366,35 @@ function _selHideMenu(){ _selMenu.hidden = true; }
 function _selHideHandles(){
   _selHandleStart.hidden = true;
   _selHandleEnd.hidden = true;
+  _selDragCaret.hidden = true;
+  _selDragTip.hidden = true;
+}
+function _selPlaceHandle(el, role, coords){
+  el.classList.toggle("start", role === "start");
+  el.classList.toggle("end", role === "end");
+  el.hidden = false;
+  // عرض المقبض 44px؛ الحافة الداخلية على بعد 2px من موضع المؤشر تمامًا
+  el.style.left = Math.round(role === "start" ? coords.left - 41 : coords.left - 3) + "px";
+  el.style.top = Math.round(coords.bottom) + "px";
+}
+function _selUpdateDragFeedback(targetPos){
+  try{
+    if(!targetPos){ _selDragCaret.hidden = true; _selDragTip.hidden = true; return; }
+    const c = editor.charCoords(targetPos, "window");
+    const h = Math.max(16, Math.round(c.bottom - c.top));
+    _selDragCaret.hidden = false;
+    _selDragCaret.style.left = Math.round(c.left - 1) + "px";
+    _selDragCaret.style.top = Math.round(c.top) + "px";
+    _selDragCaret.style.height = h + "px";
+    const len = (editor.getSelection() || "").length;
+    _selDragTip.textContent = `Ln ${targetPos.line + 1}:${targetPos.ch + 1} · ${len}c`;
+    _selDragTip.hidden = false;
+    const tr = _selDragTip.getBoundingClientRect();
+    const lx = Math.min(Math.max(8, c.left - tr.width / 2), Math.max(8, innerWidth - tr.width - 8));
+    const ty = Math.max(8, c.top - tr.height - 10);
+    _selDragTip.style.left = Math.round(lx) + "px";
+    _selDragTip.style.top = Math.round(ty) + "px";
+  }catch(e){}
 }
 function _selUpdateHandles(){
   try{
@@ -2047,19 +2412,13 @@ function _selUpdateHandles(){
     const cStart = editor.charCoords(from, "window");
     const cEnd = editor.charCoords(to, "window");
     const inView = c => c && c.bottom >= wrapRect.top + 4 && c.top <= wrapRect.bottom - 2 && c.left >= wrapRect.left - 8 && c.left <= wrapRect.right + 8;
-    if(inView(cStart)){
-      _selHandleStart.hidden = false;
-      _selHandleStart.style.left = Math.round(cStart.left - 35) + "px";
-      _selHandleStart.style.top = Math.round(cStart.bottom + 2) + "px";
-    } else {
-      _selHandleStart.hidden = true;
-    }
-    if(inView(cEnd)){
-      _selHandleEnd.hidden = false;
-      _selHandleEnd.style.left = Math.round(cEnd.left - 1) + "px";
-      _selHandleEnd.style.top = Math.round(cEnd.bottom + 2) + "px";
-    } else {
-      _selHandleEnd.hidden = true;
+    if(!_selDraggingHandle){
+      if(inView(cStart)) _selPlaceHandle(_selHandleStart, "start", cStart);
+      else _selHandleStart.hidden = true;
+      if(inView(cEnd)) _selPlaceHandle(_selHandleEnd, "end", cEnd);
+      else _selHandleEnd.hidden = true;
+      _selDragCaret.hidden = true;
+      _selDragTip.hidden = true;
     }
     if(!_selMenu.hidden && _selMenuMode === "editor"){
       const badge = _selMenu.querySelector("#selCountBadge");
@@ -2330,21 +2689,54 @@ document.addEventListener("pointerdown", e => {
     }, true);
   });
 
-  /* مقابض التحديد القابلة للسحب (تمديد/تقليص مثل أندرويد — باللمس أو الماوس) */
+  /* مقابض التحديد القابلة للسحب بدقة أندرويد (مع تعويض موضع الإصبع أسفل السطر حتى لا يقفز التحديد للسطر التالي!) */
   function bindDragHandle(handleEl, which){
-    let fixedAnchor = null, autoScrollTimer = null, lastClientX = 0, lastClientY = 0;
+    const otherEl = which === "start" ? _selHandleEnd : _selHandleStart;
+    let fixedAnchor = null, autoScrollTimer = null;
+    let grabOffsetX = 0, grabOffsetY = 0;
+    let lastClientX = 0, lastClientY = 0, lastLine = null;
     const stopAutoScroll = () => { if(autoScrollTimer){ clearInterval(autoScrollTimer); autoScrollTimer = null; } };
-    function updateToPointer(clientX, clientY){
+    const cmpPos = (a, b) => (a.line - b.line) || (a.ch - b.ch);
+    function updateToPointer(clientX, clientY, forceEdgeY){
       if(!fixedAnchor) return;
       const r = wrap.getBoundingClientRect();
-      const x = Math.min(Math.max(clientX, r.left + 2), r.right - 2);
-      const y = Math.min(Math.max(clientY, r.top + 2), r.bottom - 2);
+      // نحسب موضع المؤشر الفعلي على السطر بطرح إزاحة لمس المقبض أسفل النص
+      let tx = clientX - grabOffsetX;
+      let ty = forceEdgeY !== undefined ? forceEdgeY : (clientY - grabOffsetY);
+      tx = Math.min(Math.max(tx, r.left + 2), r.right - 2);
+      ty = Math.min(Math.max(ty, r.top + 4), r.bottom - 4);
+      // تدرّج/تثبيت خفيف للسطر لتجنب القفز العشوائي أثناء السحب الأفقي
+      if(lastLine !== null && forceEdgeY === undefined){
+        try{
+          const lc = editor.charCoords({ line: lastLine, ch: 0 }, "window");
+          const pad = Math.max(4, (lc.bottom - lc.top) * 0.2);
+          if(ty >= lc.top - pad && ty <= lc.bottom + pad){
+            ty = (lc.top + lc.bottom) / 2;
+          }
+        }catch(e){}
+      }
       try{
-        const target = editor.coordsChar({ left: x, top: y }, "window");
-        editor.setSelection(fixedAnchor, target);
+        const target = editor.coordsChar({ left: tx, top: ty }, "window");
+        // لا نسمح بتحديد فارغ أثناء السحب
+        let effTarget = target;
+        if(cmpPos(target, fixedAnchor) === 0){
+          const lineLen = (editor.getLine(target.line) || "").length;
+          if(target.ch < lineLen) effTarget = { line: target.line, ch: target.ch + 1 };
+          else if(target.ch > 0) effTarget = { line: target.line, ch: target.ch - 1 };
+        }
+        lastLine = effTarget.line;
+        editor.setSelection(fixedAnchor, effTarget);
+        const movingIsStart = cmpPos(effTarget, fixedAnchor) < 0;
+        const cTarget = editor.charCoords(effTarget, "window");
+        const cAnchor = editor.charCoords(fixedAnchor, "window");
+        _selPlaceHandle(handleEl, movingIsStart ? "start" : "end", cTarget);
+        const anchorVisible = cAnchor && cAnchor.bottom >= r.top + 4 && cAnchor.top <= r.bottom - 2;
+        if(anchorVisible) _selPlaceHandle(otherEl, movingIsStart ? "end" : "start", cAnchor);
+        else otherEl.hidden = true;
+        _selUpdateDragFeedback(effTarget);
       }catch(e){}
-      _selUpdateHandles();
     }
+    handleEl.addEventListener("touchstart", e => { e.stopPropagation(); }, { passive:true });
     handleEl.addEventListener("pointerdown", e => {
       if(!editor.somethingSelected()) return;
       e.preventDefault();
@@ -2354,7 +2746,21 @@ document.addEventListener("pointerdown", e => {
       try{ handleEl.setPointerCapture(e.pointerId); }catch(err){}
       const from = editor.getCursor("from");
       const to = editor.getCursor("to");
-      fixedAnchor = which === "start" ? { line: to.line, ch: to.ch } : { line: from.line, ch: from.ch };
+      const isStart = handleEl.classList.contains("start");
+      const activePos = isStart ? { line: from.line, ch: from.ch } : { line: to.line, ch: to.ch };
+      fixedAnchor = isStart ? { line: to.line, ch: to.ch } : { line: from.line, ch: from.ch };
+      lastLine = activePos.line;
+      // حفظ الفرق الدقيق بين موضع الإصبع (على المقبض) وبين وسط السطر وموضع الحرف الحقيقي
+      try{
+        const cActive = editor.charCoords(activePos, "window");
+        const caretMidY = (cActive.top + cActive.bottom) / 2;
+        grabOffsetX = e.clientX - cActive.left;
+        grabOffsetY = e.clientY - caretMidY;
+        _selUpdateDragFeedback(activePos);
+      }catch(err){
+        grabOffsetX = isStart ? -14 : 14;
+        grabOffsetY = 26;
+      }
       lastClientX = e.clientX;
       lastClientY = e.clientY;
       _selHideMenu();
@@ -2363,12 +2769,13 @@ document.addEventListener("pointerdown", e => {
         if(_selDraggingHandle !== which){ stopAutoScroll(); return; }
         const r = wrap.getBoundingClientRect();
         const sc = editor.getScrollInfo();
-        if(lastClientY < r.top + 28){
+        const adjY = lastClientY - grabOffsetY;
+        if(adjY < r.top + 24){
           editor.scrollTo(null, Math.max(0, sc.top - 16));
-          updateToPointer(lastClientX, r.top + 6);
-        } else if(lastClientY > r.bottom - 28){
+          updateToPointer(lastClientX, lastClientY, r.top + 8);
+        } else if(adjY > r.bottom - 24){
           editor.scrollTo(null, sc.top + 16);
-          updateToPointer(lastClientX, r.bottom - 6);
+          updateToPointer(lastClientX, lastClientY, r.bottom - 8);
         }
       }, 45);
     });
@@ -2386,6 +2793,9 @@ document.addEventListener("pointerdown", e => {
       handleEl.classList.remove("dragging");
       _selDraggingHandle = null;
       fixedAnchor = null;
+      lastLine = null;
+      _selDragCaret.hidden = true;
+      _selDragTip.hidden = true;
       try{ if(e && e.pointerId != null) handleEl.releasePointerCapture(e.pointerId); }catch(err){}
       try{ editor.focus(); }catch(err){}
       _selUpdateHandles();
@@ -2515,6 +2925,7 @@ function bindReadSelection(el){
 bindReadSelection(document.getElementById("term"));
 bindReadSelection(document.getElementById("tkWrap"));
 bindReadSelection(document.getElementById("pipLog"));
+bindReadSelection(document.getElementById("shellLog"));
 
 /* تراجع/إعادة للهاتف (لا يوجد Ctrl+Z على لوحة المفاتيح) */
 $("#btnUndo").addEventListener("click", () => { try{ editor.undo(); editor.focus(); }catch(e){} });
@@ -2566,56 +2977,84 @@ editor.on("focus", () => {
   setTimeout(() => { try{ editor.scrollIntoView(editor.getCursor(), 40); }catch(e){} }, 280);
 });
 
-/* ═════ تلوين الأخطاء النحوية أثناء الكتابة ═════ */
-let _lintMarks = [], _lintTimer = null, _lastLintKey = "";
+/* ═════ تلوين الأخطاء النحوية والمسافات والأسماء غير المعرّفة أثناء الكتابة ═════ */
+let _lintMarks = [], _lintLines = [], _lintTimer = null, _lastLintKey = "";
 function clearLint(){
-  _lintMarks.forEach(m => { try{m.clear();}catch(e){} });
+  _lintMarks.forEach(m => { try{ m.clear(); }catch(e){} });
   _lintMarks = [];
-  document.querySelectorAll(".cm-lint-line").forEach(el => el.classList.remove("cm-lint-line"));
+  _lintLines.forEach(({lh, cls}) => { try{ editor.removeLineClass(lh, "background", cls); }catch(e){} });
+  _lintLines = [];
 }
 async function runLint(){
   if(!editor) return;
+  if(!_lintOn){ clearLint(); return; }
   const code = editor.getValue();
-  // لا نرسل طلبًا إن لم يتغير شيء
-  const key = code.split("\n").length + ":" + code.length;
-  if(key === _lastLintKey) return;
-  _lastLintKey = key;
+  // مقارنة المحتوى نفسه حتى لا تُتجاهل الأخطاء التي لها نفس طول الكلمة السابقة
+  if(code === _lastLintKey) return;
+  _lastLintKey = code;
   try{
     const r = await fetch("/api/lint", {
       method:"POST", headers:{"Content-Type":"application/json"},
       body: JSON.stringify({code})
     });
     const d = await r.json();
-    if(!d.ok) return;
+    if(!d.ok || !_lintOn) return;
     clearLint();
-    (d.errors || []).forEach(e => {
+    const errs = d.errors || [];
+    errs.forEach(e => {
       try{
-        const ln = Math.max(0, Math.min(e.line, editor.lineCount()-1));
+        const ln = Math.max(0, Math.min(e.line, editor.lineCount() - 1));
         const lineText = editor.getLine(ln) || "";
-        const from = Math.min(e.col, lineText.length);
-        const to = Math.min(from + Math.max(1, (e.msg||"").includes("expected") ? 3 : lineText.length - from), lineText.length);
+        const isWarn = e.kind === "warning";
+        const from = Math.max(0, Math.min(e.col || 0, lineText.length));
+        const endHint = (typeof e.endCol === "number" && e.endCol > from) ? e.endCol : (from + 1);
+        const to = Math.max(from + (lineText.length ? 1 : 0), Math.min(endHint, lineText.length));
         if(to > from){
           _lintMarks.push(editor.markText(
             {line:ln, ch:from},
-            {line:ln, ch:to || lineText.length || 1},
-            {className:"cm-lint-mark", title: e.msg}
+            {line:ln, ch:to},
+            {className: isWarn ? "cm-lint-warn" : "cm-lint-mark", title: e.msg || "خطأ"}
           ));
         }
-        const lnEl = editor.getLineHandle(ln) && editor.display && null;
+        const cls = isWarn ? "cm-lint-line-warn" : "cm-lint-line";
+        const lh = editor.addLineClass(ln, "background", cls);
+        if(lh) _lintLines.push({lh, cls});
       }catch(err){}
     });
-    // نقطة حمراء في هامش السطر
-    editor.eachLine(lh => editor.removeGutterMarker && 0);
-    if((d.errors||[]).length){
-      setState((d.errors.length === 1 ? "خطأ نحوي" : d.errors.length + " أخطاء") + " — السطر " + ((d.errors[0].line||0)+1), "err");
+    if(!state.running){
+      const hard = errs.filter(x => x.kind !== "warning");
+      if(hard.length){
+        const e0 = hard[0];
+        setState(`${e0.msg} — سطر ${(e0.line || 0) + 1}`, "err");
+      } else if(errs.length){
+        setState(`${errs.length} تنبيه — سطر ${(errs[0].line || 0) + 1}`, "warn");
+      } else {
+        setState("جاهز", "");
+      }
     }
   }catch(e){ /* صامت: الخادم قد يكون مشغولًا */ }
 }
-editor.on("change", () => {
+editor.on("change", (cm, chg) => {
   clearTimeout(_lintTimer);
-  _lintTimer = setTimeout(runLint, 550);
+  _lintTimer = setTimeout(runLint, 380);
+  // تقليص تلقائي ذكي عند كتابة else/elif/except/finally/case بعد مسافة بادئة
+  if(_autoIndentOn && chg && chg.origin === "+input" && chg.text && chg.text.length === 1 && /^[a-z:]$/.test(chg.text[0])){
+    const cur = cm.getCursor();
+    const line = cm.getLine(cur.line) || "";
+    const m = line.match(/^([ ]+)(elif|else|except|finally):$/);
+    if(m && cur.line > 0 && cur.ch === line.length){
+      const step = INDENT.length || 4;
+      const curInd = m[1].length;
+      const prev = cm.getLine(cur.line - 1) || "";
+      const prevInd = (prev.match(/^[ ]*/) || [""])[0].length;
+      if(curInd >= step && curInd >= prevInd){
+        const newInd = " ".repeat(Math.max(0, curInd - step));
+        cm.replaceRange(newInd, {line:cur.line, ch:0}, {line:cur.line, ch:curInd}, "+pyraDedent");
+      }
+    }
+  }
 });
-setTimeout(runLint, 1200);
+setTimeout(runLint, 1000);
 
 /* إبراز كل تكرارات الكلمة تحت المؤشر (مثل VS Code) */
 let _hlMarks = [];
@@ -2735,7 +3174,7 @@ const DUNDERS = ["__init__","__str__","__repr__","__len__","__getitem__","__seti
 const BASE_WORD_SET = new Set(PY_WORDS.concat(DUNDERS));
 let PY_WORD_SET = new Set(BASE_WORD_SET);
 
-const COMPLETE_BASE = ["builtins","turtle","tkinter","math","random","time","datetime","os",
+const COMPLETE_BASE = ["builtins","turtle","tkinter","pygame","math","random","time","datetime","os",
   "sys","json","re","collections","itertools","functools","string","typing","statistics",
   "pathlib","sqlite3","csv","hashlib","base64","subprocess","threading","socket","urllib","webbrowser"];
 
@@ -2763,7 +3202,7 @@ function fetchMembers(module, attr, onReady){
     });
 }
 
-/* تحميل قائمة المكتبات القياسية مرة واحدة + أوامر turtle/tkinter كاملة */
+/* تحميل قائمة المكتبات القياسية مرة واحدة + أوامر turtle/tkinter/pygame كاملة */
 function preloadCompletions(){
   fetch("/api/modules").then(r => r.json()).then(d => {
     if(d.ok) MODULE_NAMES = d.modules || [];
@@ -2777,14 +3216,22 @@ function preloadCompletions(){
         (d.modules[m] || []).forEach(x => PY_WORD_SET.add(x));
       }
     }
-    const t = MOD_CACHE["turtle"] || [], tk = MOD_CACHE["tkinter"] || [];
+    const t = MOD_CACHE["turtle"] || [], tk = MOD_CACHE["tkinter"] || [], pg = MOD_CACHE["pygame"] || [];
     if(t.length){ PY_ATTRS["turtle"] = t; }
     if(tk.length){ PY_ATTRS["tkinter"] = tk; PY_ATTRS["tk"] = tk; }
+    if(pg.length){ PY_ATTRS["pygame"] = pg; PY_ATTRS["pg"] = pg; }
     fetchMembers("turtle", "Turtle", m => { if(m.length) PY_ATTRS["t"] = m; });
     fetchMembers("turtle", "TurtleScreen", m => {
       if(m.length){ PY_ATTRS["s"] = m; PY_ATTRS["screen"] = m; PY_ATTRS["scr"] = m; }
     });
     fetchMembers("tkinter", "Tk", m => { if(m.length){ PY_ATTRS["root"] = m; PY_ATTRS["win"] = m; } });
+    // تحميل مسبق لوحدات pygame الأساسية لظهور أوامرها فورًا مثل VS Code
+    ["display","draw","event","key","mouse","font","time","sprite","transform","image","mixer","math","mask","gfxdraw"].forEach(sub => {
+      fetchMembers("pygame", sub);
+    });
+    fetchMembers("pygame", "Surface");
+    fetchMembers("pygame", "Rect");
+    fetchMembers("pygame", "Vector2");
   }).catch(() => {});
 }
 
@@ -4388,9 +4835,18 @@ $("#btnNewFile").addEventListener("click", async () => {
     : n.endsWith(".json") ? "{\n  \n}\n"
     : n.endsWith(".md") ? `# ${n.replace(/\.md$/,"")}\n\n`
     : "";
-  await fetch("/api/file", {method:"POST", headers:{"Content-Type":"application/json"},
-    body: JSON.stringify({ws:WS, name:n, content:starter})});
-  await openFile(n);
+  try{
+    const r = await fetch("/api/file", {method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({ws:WS, name:n, content:starter})});
+    const d = await r.json().catch(() => ({}));
+    if(!r.ok || d.ok === false){
+      toast("err","تعذّر إنشاء الملف", d.error || "حاول مجددًا");
+      return;
+    }
+    await openFile(n);
+  }catch(err){
+    toast("err","تعذّر الاتصال بالخادم","تأكد من الاتصال وحاول إنشاء الملف مجددًا");
+  }
 });
 
 $("#btnRefreshFiles").addEventListener("click", async () => {
@@ -4593,11 +5049,20 @@ $$(".tpl").forEach(el => el.addEventListener("click", async () => {
     const exist = new Set((d.files||[]).map(f=>f.name));
     while(exist.has(n)){ n = n.replace(/(_\d+)?\.py$/, `_${i++}.py`); }
   }catch(e){}
-  await fetch("/api/file", {method:"POST", headers:{"Content-Type":"application/json"},
-    body: JSON.stringify({ws:WS, name:n, content:code})});
-  await openFile(n);
-  showPane("terminal");
-  toast("ok","تم إنشاء القالب", `${n} — اضغط تشغيل`, 2200);
+  try{
+    const r = await fetch("/api/file", {method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({ws:WS, name:n, content:code})});
+    const d = await r.json().catch(() => ({}));
+    if(!r.ok || d.ok === false){
+      toast("err","تعذّر إنشاء القالب", d.error || "حاول مجددًا");
+      return;
+    }
+    await openFile(n);
+    showPane("terminal");
+    toast("ok","تم إنشاء القالب", `${n} — اضغط تشغيل`, 2200);
+  }catch(err){
+    toast("err","تعذّر الاتصال بالخادم","تأكد من الاتصال وحاول إنشاء القالب مجددًا");
+  }
 }));
 
 /* رفع الملفات: زر الاختيار + السحب والإفلات */
@@ -4787,6 +5252,10 @@ function openStream(rid){
         renderTurtle(p);
       }
     }
+    if(p.type === "pygame" && currentRun && currentRun.mode !== "window"){
+      lastPreview.pygame = p;
+      renderPygame(p);
+    }
   });
   es.addEventListener("input", () => showInputRow());
   es.addEventListener("exit", () => {});
@@ -4805,6 +5274,8 @@ function handleUI(p){
     }
   } else if(p.type === "tk"){
     lastPreview.tk = p;
+  } else if(p.type === "pygame"){
+    lastPreview.pygame = p;
   } else if(p.type === "msgbox"){
     renderTKMessageBox(p);
   } else if(p.type === "turtle_clear"){
@@ -4833,8 +5304,11 @@ function finalizeRun(d){
   termAppend(`\n—— ${statusTxt} ——\n`, "sys");
   if(wasStopped){
     closeFloatWin(true);
-    lastPreview.turtle = null; lastPreview.tk = null;
+    lastPreview.turtle = null; lastPreview.tk = null; lastPreview.pygame = null;
     clearTurtleCanvas();
+  } else if(d.pygame && d.pygame.ops){
+    lastPreview.pygame = d.pygame;
+    renderPygame(d.pygame);
   } else if(d.turtle && d.turtle.turtles && d.turtle.turtles.length){
     lastPreview.turtle = d.turtle;
     renderTurtle(d.turtle);
@@ -5047,6 +5521,7 @@ function renderTurtle(p){
   if(state.running) showFloatingStop();
   $("#tkWrap").classList.remove("show");
   $("#winWrap").classList.remove("show");
+  const pgw = $("#pygameWrap"); if(pgw) pgw.classList.remove("show");
 
   // أبعاد "شاشة" الرسم: من turtle.setup() أو من قائمة الأحجام في النافذة
   const srcW = Math.min(p.w || 640, 1600), srcH = Math.min(p.h || 480, 1200);
@@ -5614,6 +6089,7 @@ function renderTK(p){
   if(state.running) showFloatingStop();
   $("#turtleWrap").classList.remove("show");
   $("#winWrap").classList.remove("show");
+  const pgw = $("#pygameWrap"); if(pgw) pgw.classList.remove("show");
   const wins=p.windows||[];
   if(!wins.length) return;
   const ttl=$("#fwTitle"); if(ttl) ttl.textContent=(wins[0]&&wins[0].title)||"tkinter";
@@ -5721,6 +6197,7 @@ async function startWindowPreview(rid){
   $("#fwSize").textContent = "مباشر";
   $("#turtleWrap").classList.remove("show");
   $("#tkWrap").classList.remove("show");
+  const pgw = $("#pygameWrap"); if(pgw) pgw.classList.remove("show");
   $("#winWrap").classList.add("show");
   $("#winWaiting").style.display = "flex";
   try{
@@ -5751,6 +6228,294 @@ async function startWindowPreview(rid){
 function stopWindowPolling(reset){
   if(screenTimer){ clearInterval(screenTimer); screenTimer = null; }
   if(reset && !state.running){ /* أبقِ آخر صورة */ }
+}
+
+/* ───────── pygame: محرك قماش HTML5 خفيف داخل الصفحة ───────── */
+const _pgImgCache = new Map();
+let _pgLastFpsTs = 0, _pgFrameCount = 0, _pgFpsVal = 0;
+let _pgLastFrameNum = -1, _pgLogicalW = 640, _pgLogicalH = 400;
+let _pgInputsBound = false;
+const _pgPressedKeys = new Set();
+
+function _pgSendEvent(payload){
+  if(!currentRun || !currentRun.id) return;
+  fetch(`/api/run/${currentRun.id}/event`, {
+    method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify(payload)
+  }).catch(()=>{});
+}
+
+function _pgRoundRectPath(ctx, x, y, w, h, r){
+  const rr = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rr);
+  ctx.arcTo(x + w, y + h, x, y + h, rr);
+  ctx.arcTo(x, y + h, x, y, rr);
+  ctx.arcTo(x, y, x + w, y, rr);
+  ctx.closePath();
+}
+
+function renderPygame(p){
+  if(!p) return;
+  bindPygameInputs();
+  lastPreview.pygame = p;
+  const wrap = $("#pygameWrap"), cv = $("#pygameCanvas");
+  if(!wrap || !cv) return;
+
+  const wasShown = wrap.classList.contains("show");
+  const W = Math.max(1, Math.round(p.w || 640));
+  const H = Math.max(1, Math.round(p.h || 400));
+  const sizeChanged = (W !== _pgLogicalW || H !== _pgLogicalH);
+  _pgLogicalW = W; _pgLogicalH = H;
+
+  openFloatWin("pygame");
+  if(p.title) $("#fwTitle").textContent = p.title;
+  $("#turtleWrap").classList.remove("show");
+  $("#tkWrap").classList.remove("show");
+  $("#winWrap").classList.remove("show");
+  wrap.classList.add("show");
+  $("#fwSize").textContent = `${W}×${H}`;
+
+  if(!wasShown || sizeChanged){
+    _fitFloatToContent(W, H, 68);
+  }
+
+  // قياس العرض الفعلي مع احترام التكبير ودقة الشاشة
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const availW = Math.max(180, (wrap.clientWidth || W) - 20);
+  const barH = 54;
+  const availH = Math.max(120, (wrap.clientHeight || (H + barH)) - barH - 20);
+  const fitScale = Math.min(1, availW / W, availH / H);
+  const cssScale = Math.max(0.25, Math.min(3, fitScale * (fwZoom || 1)));
+  const cssW = Math.round(W * cssScale), cssH = Math.round(H * cssScale);
+
+  const backingW = Math.round(W * dpr), backingH = Math.round(H * dpr);
+  if(cv.width !== backingW || cv.height !== backingH){
+    cv.width = backingW; cv.height = backingH;
+  }
+  cv.style.width = cssW + "px";
+  cv.style.height = cssH + "px";
+
+  const ctx = cv.getContext("2d");
+  if(!ctx) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const ops = Array.isArray(p.ops) ? p.ops : [];
+  if(!ops.length || ops[0][0] !== "f"){
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  for(let i = 0; i < ops.length; i++){
+    const op = ops[i];
+    const k = op[0];
+    if(k === "f"){
+      ctx.fillStyle = op[1] || "#000";
+      ctx.fillRect(0, 0, W, H);
+    } else if(k === "c"){
+      const [, col, cx, cy, r, lw] = op;
+      ctx.beginPath();
+      ctx.arc(cx, cy, Math.max(0, r), 0, Math.PI * 2);
+      if(lw > 0){
+        ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.stroke();
+      } else {
+        ctx.fillStyle = col; ctx.fill();
+      }
+    } else if(k === "r"){
+      const [, col, x, y, w, h, lw, br] = op;
+      if(br > 0){
+        _pgRoundRectPath(ctx, x, y, w, h, br);
+        if(lw > 0){ ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.stroke(); }
+        else { ctx.fillStyle = col; ctx.fill(); }
+      } else {
+        if(lw > 0){ ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.strokeRect(x, y, w, h); }
+        else { ctx.fillStyle = col; ctx.fillRect(x, y, w, h); }
+      }
+    } else if(k === "l"){
+      const [, col, x1, y1, x2, y2, lw] = op;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+      ctx.strokeStyle = col; ctx.lineWidth = lw || 1; ctx.stroke();
+    } else if(k === "ls"){
+      const [, col, closed, pts, lw] = op;
+      if(pts && pts.length >= 2){
+        ctx.beginPath();
+        ctx.moveTo(pts[0][0], pts[0][1]);
+        for(let j = 1; j < pts.length; j++) ctx.lineTo(pts[j][0], pts[j][1]);
+        if(closed) ctx.closePath();
+        ctx.strokeStyle = col; ctx.lineWidth = lw || 1; ctx.stroke();
+      }
+    } else if(k === "p"){
+      const [, col, pts, lw] = op;
+      if(pts && pts.length >= 3){
+        ctx.beginPath();
+        ctx.moveTo(pts[0][0], pts[0][1]);
+        for(let j = 1; j < pts.length; j++) ctx.lineTo(pts[j][0], pts[j][1]);
+        ctx.closePath();
+        if(lw > 0){ ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.stroke(); }
+        else { ctx.fillStyle = col; ctx.fill(); }
+      }
+    } else if(k === "e"){
+      const [, col, x, y, w, h, lw] = op;
+      ctx.beginPath();
+      ctx.ellipse(x + w / 2, y + h / 2, Math.abs(w) / 2, Math.abs(h) / 2, 0, 0, Math.PI * 2);
+      if(lw > 0){ ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.stroke(); }
+      else { ctx.fillStyle = col; ctx.fill(); }
+    } else if(k === "a"){
+      const [, col, x, y, w, h, sa, ea, lw] = op;
+      ctx.beginPath();
+      ctx.ellipse(x + w / 2, y + h / 2, Math.abs(w) / 2, Math.abs(h) / 2, 0, -ea, -sa);
+      ctx.strokeStyle = col; ctx.lineWidth = lw || 1; ctx.stroke();
+    } else if(k === "t"){
+      const [, col, txt, x, y, sz, bg, bold] = op;
+      const fs = Math.max(8, sz || 18);
+      ctx.font = `${bold ? "700" : "400"} ${fs}px system-ui, -apple-system, sans-serif`;
+      ctx.textBaseline = "top";
+      ctx.textAlign = "left";
+      if(bg){
+        const tw = ctx.measureText(String(txt)).width;
+        ctx.fillStyle = bg;
+        ctx.fillRect(x, y, tw + 2, fs * 1.2);
+      }
+      ctx.fillStyle = col || "#fff";
+      ctx.fillText(String(txt), x, y);
+    } else if(k === "img"){
+      const [, uri, x, y, w, h, alpha] = op;
+      if(uri){
+        let im = _pgImgCache.get(uri);
+        if(!im){
+          im = new Image();
+          im.src = uri;
+          _pgImgCache.set(uri, im);
+        }
+        if(im.complete && im.naturalWidth > 0){
+          const prevAlpha = ctx.globalAlpha;
+          ctx.globalAlpha = (alpha == null) ? 1 : alpha;
+          ctx.drawImage(im, x, y, w, h);
+          ctx.globalAlpha = prevAlpha;
+        }
+      }
+    }
+  }
+
+  // حساب معدل الإطارات الحي
+  const fnum = typeof p.frame === "number" ? p.frame : -1;
+  const now = performance.now();
+  if(fnum >= 0 && fnum < _pgLastFrameNum){
+    _pgLastFpsTs = now; _pgFrameCount = 0; _pgFpsVal = 0;
+  }
+  if(fnum !== _pgLastFrameNum){
+    _pgLastFrameNum = fnum;
+    if(!_pgLastFpsTs) _pgLastFpsTs = now;
+    _pgFrameCount++;
+    const elapsed = now - _pgLastFpsTs;
+    if(elapsed >= 500){
+      _pgFpsVal = Math.round((_pgFrameCount * 1000) / elapsed);
+      _pgLastFpsTs = now;
+      _pgFrameCount = 0;
+    }
+  }
+  const meta = $("#pgMeta");
+  if(meta){
+    meta.textContent = `pygame · ${_pgFpsVal || 0} FPS`;
+  }
+}
+
+function bindPygameInputs(){
+  if(_pgInputsBound) return;
+  _pgInputsBound = true;
+  const cv = $("#pygameCanvas");
+  if(!cv) return;
+
+  const toLogical = (e) => {
+    const r = cv.getBoundingClientRect();
+    const x = Math.max(0, Math.min(_pgLogicalW, ((e.clientX - r.left) / (r.width || 1)) * _pgLogicalW));
+    const y = Math.max(0, Math.min(_pgLogicalH, ((e.clientY - r.top) / (r.height || 1)) * _pgLogicalH));
+    return [Math.round(x), Math.round(y)];
+  };
+
+  let lastMoveTs = 0;
+  cv.addEventListener("pointerdown", e => {
+    const wrap = $("#pygameWrap");
+    if(!wrap || !wrap.classList.contains("show")) return;
+    cv.focus({preventScroll:true});
+    try{ cv.setPointerCapture(e.pointerId); }catch(_){}
+    const [x, y] = toLogical(e);
+    const btn = e.button === 2 ? 3 : (e.button === 1 ? 2 : 1);
+    _pgSendEvent({type:"pg_mouse", action:"down", x, y, btn});
+  });
+  cv.addEventListener("pointermove", e => {
+    const wrap = $("#pygameWrap");
+    if(!wrap || !wrap.classList.contains("show")) return;
+    const now = performance.now();
+    if(now - lastMoveTs < 24) return;
+    lastMoveTs = now;
+    const [x, y] = toLogical(e);
+    _pgSendEvent({type:"pg_mouse", action:"move", x, y, btn: e.buttons ? 1 : 0});
+  });
+  const endPointer = e => {
+    const wrap = $("#pygameWrap");
+    if(!wrap || !wrap.classList.contains("show")) return;
+    const [x, y] = toLogical(e);
+    const btn = e.button === 2 ? 3 : (e.button === 1 ? 2 : 1);
+    _pgSendEvent({type:"pg_mouse", action:"up", x, y, btn});
+  };
+  cv.addEventListener("pointerup", endPointer);
+  cv.addEventListener("pointercancel", endPointer);
+
+  // لوحة المفاتيح (تعمل طالما نافذة pygame معروضة وليس المستخدم يكتب داخل حقل)
+  const isTypingTarget = (t) => t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+  window.addEventListener("keydown", e => {
+    const wrap = $("#pygameWrap");
+    if(!wrap || !wrap.classList.contains("show") || !state.running) return;
+    if(isTypingTarget(e.target)) return;
+    const code = e.code || e.key;
+    if(["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Space"," "].includes(e.key) || ["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Space"].includes(e.code)){
+      e.preventDefault();
+    }
+    if(_pgPressedKeys.has(code)) return;
+    _pgPressedKeys.add(code);
+    _pgSendEvent({type:"pg_key", code: code === " " ? "Space" : code, down:true});
+  });
+  window.addEventListener("keyup", e => {
+    const code = e.code || e.key;
+    if(!_pgPressedKeys.has(code)) return;
+    _pgPressedKeys.delete(code);
+    _pgSendEvent({type:"pg_key", code: code === " " ? "Space" : code, down:false});
+  });
+
+  // أزرار اللمس على الشاشة (مناسبة للهاتف 32-bit / 64-bit)
+  document.querySelectorAll(".pg-btn[data-pgkey]").forEach(btn => {
+    const key = btn.dataset.pgkey;
+    const press = (e) => {
+      e.preventDefault();
+      btn.classList.add("pressed");
+      try{ btn.setPointerCapture(e.pointerId); }catch(_){}
+      _pgSendEvent({type:"pg_key", code: key, down:true});
+    };
+    const release = (e) => {
+      if(!btn.classList.contains("pressed")) return;
+      e.preventDefault();
+      btn.classList.remove("pressed");
+      _pgSendEvent({type:"pg_key", code: key, down:false});
+    };
+    btn.addEventListener("pointerdown", press);
+    btn.addEventListener("pointerup", release);
+    btn.addEventListener("pointercancel", release);
+    btn.addEventListener("lostpointercapture", release);
+  });
+
+  window.addEventListener("blur", () => {
+    _pgPressedKeys.forEach(code => {
+      _pgSendEvent({type:"pg_key", code: code === " " ? "Space" : code, down:false});
+    });
+    _pgPressedKeys.clear();
+    document.querySelectorAll(".pg-btn.pressed").forEach(btn => {
+      btn.classList.remove("pressed");
+      _pgSendEvent({type:"pg_key", code: btn.dataset.pgkey, down:false});
+    });
+  });
 }
 
 /* نقر داخل النافذة الحقيقية → إحداثيات الصورة الأصلية */
@@ -5927,8 +6692,15 @@ $("#btnClearPipLog").addEventListener("click", () => {
   if(log) log.textContent = "";
   _setPipLogStatus("", "");
 });
+$("#btnOpenPipInShell").addEventListener("click", () => {
+  const raw = ($("#pipName").value || "").trim();
+  const cmd = window._lastPipInstallCmd ||
+    (raw ? `python -m pip install ${raw} --index-url https://pypi.org/simple` : "pip --version");
+  if(typeof window.openShellWithCommand === "function") window.openShellWithCommand(cmd, false);
+});
 async function installPipPackages(pkgs, onDone){
   if(!pkgs || !pkgs.length) return;
+  window._lastPipInstallCmd = `python -m pip install ${pkgs.join(" ")} --index-url https://pypi.org/simple`;
   const wrap = $("#pipLogWrap");
   const log = $("#pipLog");
   if(wrap){
@@ -6031,6 +6803,217 @@ $("#btnPipInstall").addEventListener("click", () => {
   installPipPackages(raw.split(/[,\s]+/).filter(Boolean));
 });
 
+/* ───────── موجه الأوامر التفاعلي (تبويب «الأوامر») ───────── */
+(function initShellTerminal(){
+  const logEl = $("#shellLog");
+  const inp = $("#shellCmd");
+  const cwdEl = $("#shellCwd");
+  const runBtn = $("#btnShellRun");
+  const stopBtn = $("#btnShellStop");
+  const copyBtn = $("#btnCopyShell");
+  const clearBtn = $("#btnClearShell");
+  const prevBtn = $("#btnShellPrev");
+  const nextBtn = $("#btnShellNext");
+  if(!logEl || !inp) return;
+
+  let shellCwd = ".";
+  let shellCwdLabel = "";
+  let shellJob = null;
+  let shellPollTimer = null;
+  let shellRunning = false;
+  let hist = [];
+  let histIdx = 0;
+  try{
+    const saved = JSON.parse(localStorage.getItem("pymo_shell_hist") || "[]");
+    if(Array.isArray(saved)) hist = saved.slice(-60);
+    histIdx = hist.length;
+  }catch(e){}
+
+  function saveHist(){
+    try{ localStorage.setItem("pymo_shell_hist", JSON.stringify(hist.slice(-60))); }catch(e){}
+  }
+  let lastShellWs = WS || "my_workspace";
+  window.syncShellCwdLabel = function(){
+    if(WS && WS !== lastShellWs){
+      lastShellWs = WS;
+      shellCwd = ".";
+      shellCwdLabel = WS;
+    }
+    if(!cwdEl) return;
+    cwdEl.textContent = shellCwdLabel || WS || "my_workspace";
+    cwdEl.title = cwdEl.textContent;
+  };
+  function appendSpan(cls, txt){
+    const s = document.createElement("span");
+    s.className = cls;
+    s.textContent = txt;
+    logEl.appendChild(s);
+    if(logEl.textContent.length > 260000){
+      logEl.textContent = logEl.textContent.slice(-180000);
+    }
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+  function setRunning(on){
+    shellRunning = !!on;
+    if(runBtn) runBtn.disabled = shellRunning;
+    if(stopBtn) stopBtn.classList.toggle("show", shellRunning);
+  }
+  function clearShell(){
+    logEl.innerHTML = "";
+    appendSpan("sh-dim", "تم مسح موجه الأوامر — اكتب أمرًا للبدء.");
+  }
+  async function execShell(rawCmd){
+    const cmd = String(rawCmd || "").trim();
+    if(!cmd){ return; }
+    if(shellRunning){
+      toast("warn", "أمر قيد التشغيل", "انتظر انتهاء الأمر الحالي أو اضغط «إيقاف»", 2200);
+      return;
+    }
+    if(hist[hist.length - 1] !== cmd){ hist.push(cmd); if(hist.length > 60) hist.shift(); saveHist(); }
+    histIdx = hist.length;
+    inp.value = "";
+    if(/^(clear|cls)$/i.test(cmd)){ clearShell(); return; }
+
+    // إزالة رسالة الترحيب عند أول أمر
+    const firstDim = logEl.querySelector(".sh-dim");
+    if(firstDim && logEl.children.length === 1) logEl.innerHTML = "";
+
+    const echo = document.createElement("span");
+    echo.className = "sh-cmd";
+    const pr = document.createElement("span");
+    pr.className = "sh-prompt";
+    pr.textContent = "$";
+    echo.appendChild(pr);
+    echo.appendChild(document.createTextNode(cmd + "\n"));
+    logEl.appendChild(echo);
+    logEl.scrollTop = logEl.scrollHeight;
+
+    setRunning(true);
+    try{
+      const r = await fetch("/api/shell/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ws: WS, cwd: shellCwd, cmd })
+      });
+      const d = await r.json();
+      if(!d.ok){
+        appendSpan("sh-err", "✗ " + (d.error || "تعذّر تنفيذ الأمر") + "\n");
+        setRunning(false);
+        return;
+      }
+      if(d.cwd !== undefined) shellCwd = d.cwd;
+      if(d.cwdLabel) shellCwdLabel = d.cwdLabel;
+      window.syncShellCwdLabel();
+      if(d.builtin === "clear"){ clearShell(); setRunning(false); return; }
+      if(d.builtin === "cd"){
+        appendSpan("sh-sys", "المجلد الحالي: " + (shellCwdLabel || WS));
+        setRunning(false);
+        return;
+      }
+      if(!d.job){ setRunning(false); return; }
+      const myJob = d.job;
+      shellJob = myJob;
+      let start = 0;
+      if(shellPollTimer){ clearTimeout(shellPollTimer); shellPollTimer = null; }
+      const poll = async () => {
+        if(shellJob !== myJob) return;
+        try{
+          const rr = await fetch(`/api/shell/log/${myJob}?start=${start}`);
+          const dd = await rr.json();
+          if(shellJob !== myJob) return;
+          if(!dd.ok){
+            shellPollTimer = setTimeout(poll, 500);
+            return;
+          }
+          const entries = dd.entries || [];
+          entries.forEach(en => {
+            const cls = en.stream === "err" ? "sh-err" : en.stream === "sys" ? "sh-sys" : "sh-out";
+            appendSpan(cls, en.text);
+          });
+          if(typeof dd.next === "number") start = dd.next;
+          if(dd.done){
+            shellJob = null;
+            shellPollTimer = null;
+            setRunning(false);
+            if(dd.code !== 0 && dd.code !== null){
+              appendSpan("sh-exit-err", `[exit code: ${dd.code}]\n`);
+            }
+            if(/\bpip3?\s+(install|uninstall)\b/i.test(cmd) && dd.code === 0){
+              loadPackages();
+              refreshCompletions();
+              checkMissingImports();
+            }
+            return;
+          }
+        }catch(err){}
+        if(shellJob === myJob){
+          shellPollTimer = setTimeout(poll, 260);
+        }
+      };
+      shellPollTimer = setTimeout(poll, 120);
+    }catch(e){
+      appendSpan("sh-err", "✗ خطأ اتصال: " + String(e) + "\n");
+      setRunning(false);
+    }
+  }
+
+  function stepHistory(delta){
+    if(!hist.length) return;
+    histIdx = Math.max(0, Math.min(hist.length, histIdx + delta));
+    inp.value = histIdx < hist.length ? hist[histIdx] : "";
+    try{ inp.setSelectionRange(inp.value.length, inp.value.length); }catch(e){}
+  }
+
+  window.openShellWithCommand = function(cmd, autoRun){
+    if(typeof window.setDockHidden === "function") window.setDockHidden(false);
+    showPane("shell");
+    if(cmd){
+      inp.value = cmd;
+      if(autoRun) execShell(cmd);
+      else setTimeout(() => { try{ inp.focus(); inp.setSelectionRange(cmd.length, cmd.length); }catch(e){} }, 80);
+    }
+  };
+
+  inp.addEventListener("focus", () => {
+    try{ _selHideMenu(); _selHideHandles(); }catch(e){}
+  });
+  inp.addEventListener("keydown", e => {
+    if(e.key === "Enter"){ e.preventDefault(); execShell(inp.value); }
+    else if(e.key === "ArrowUp"){ e.preventDefault(); stepHistory(-1); }
+    else if(e.key === "ArrowDown"){ e.preventDefault(); stepHistory(1); }
+    else if(e.key === "c" && e.ctrlKey && shellRunning){ e.preventDefault(); stopBtn.click(); }
+  });
+  if(runBtn) runBtn.addEventListener("click", () => execShell(inp.value));
+  if(prevBtn) prevBtn.addEventListener("click", () => stepHistory(-1));
+  if(nextBtn) nextBtn.addEventListener("click", () => stepHistory(1));
+  if(clearBtn) clearBtn.addEventListener("click", clearShell);
+  if(stopBtn) stopBtn.addEventListener("click", async () => {
+    if(!shellJob) return;
+    try{ await fetch(`/api/shell/stop/${shellJob}`, { method: "POST" }); }catch(e){}
+  });
+  if(copyBtn) copyBtn.addEventListener("click", async () => {
+    const sel = (window.getSelection ? String(window.getSelection()) : "").trim();
+    const txt = sel || (logEl.textContent || "").trim();
+    if(!txt){ toast("warn", "لا يوجد نص", "السجل فارغ حاليًا", 1800); return; }
+    const ok = await _copyToClipboard(txt);
+    if(ok){
+      copyBtn.classList.add("copied");
+      const lbl = copyBtn.querySelector("span");
+      if(lbl) lbl.textContent = "تم النسخ ✓";
+      setTimeout(() => { copyBtn.classList.remove("copied"); if(lbl) lbl.textContent = "نسخ"; }, 1800);
+    }
+    _selMsg(ok, ok ? "تم نسخ مخرجات الأوامر (" + txt.length + " حرفًا)" : "تعذّر النسخ");
+  });
+  $$("#pane-shell .shell-chip").forEach(ch => {
+    ch.addEventListener("click", () => {
+      const cmd = ch.dataset.cmd || "";
+      if(!cmd) return;
+      execShell(cmd);
+    });
+  });
+  window.syncShellCwdLabel();
+})();
+
 /* ═══════════ شاشة الإعدادات: المنطق ═══════════ */
 function syncSettingsUI(){
   $$("#setTheme button").forEach(b => b.classList.toggle("active", b.dataset.v === S.theme));
@@ -6043,6 +7026,8 @@ function syncSettingsUI(){
   $("#setPairs").checked = !!S.pairs;
   $("#setWrap").checked = !!S.wrap;
   $("#setLines").checked = !!S.lineNumbers;
+  $("#setAutoIndent").checked = S.autoIndent !== false;
+  $("#setLintUnderline").checked = S.lintUnderline !== false;
   $("#setAutoSave").checked = !!S.autoSave;
   $$("#setIndent button").forEach(b => b.classList.toggle("active", Number(b.dataset.v) === Number(S.indent)));
   $("#setWsPath").value = WS;
@@ -6215,7 +7200,7 @@ window.__pyraHandleNativeBack = function(){
   if(!$("#modal").hidden){$("#modalCancel").click();return true;}
   if(!$("#settingsView").hidden){closeSettings();return true;}
   if($("#sidebar").classList.contains("open")){setSidebar(false);return true;}
-  if($("#pane-packages").classList.contains("active")){showPane("terminal");return true;}
+  if($("#pane-packages").classList.contains("active") || $("#pane-shell").classList.contains("active")){showPane("terminal");return true;}
   return false;
 };
 
@@ -6524,27 +7509,20 @@ root.mainloop()
     cat: "pygame",
     file: "demo_pygame_bounce.py",
     title: "لعبة الكرة المرتدة",
-    desc: "نموذج لعبة pygame كاملة بحركة كرة ومضرب ونقاط (جاهز للنقل إلى جهاز يدعم Xvfb).",
-    requires: "يتطلب تثبيت pygame وبيئة عرض Xvfb (غير متاحين على هذا الخادم السحابي).",
-    code: `# لعبة الكرة المرتدة — pygame
-# ملاحظة: يتطلب تثبيت حزمة pygame وبيئة عرض (Xvfb أو سطح مكتب)
-import sys
-
-try:
-    import pygame
-except ImportError:
-    print("حزمة pygame غير مثبتة في بيئة التشغيل الحالية.")
-    print("يمكنك تشغيل هذا المشروع على جهازك بعد تنفيذ: pip install pygame")
-    sys.exit(0)
+    desc: "لعبة pygame كاملة بحركة كرة ومضرب ونقاط — تعمل مباشرة عبر محرك PyMo المدمج باللمس أو الأسهم.",
+    code: `# لعبة الكرة المرتدة — pygame (تعمل مباشرة عبر محرك PyMo المدمج!)
+import pygame
 
 pygame.init()
 W, H = 640, 400
 screen = pygame.display.set_mode((W, H))
 pygame.display.set_caption("PyMo Bounce")
 clock = pygame.time.Clock()
+font = pygame.font.SysFont("sans-serif", 22, bold=True)
 
-bx, by, vx, vy = W // 2, H // 3, 4, 4
-px = W // 2 - 50
+bx, by, vx, vy = W // 2, H // 3, 4.5, 4.5
+px = W // 2 - 55
+pw, ph = 110, 12
 score = 0
 running = True
 
@@ -6552,23 +7530,29 @@ while running:
     for ev in pygame.event.get():
         if ev.type == pygame.QUIT:
             running = False
+        elif ev.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEMOTION):
+            if ev.type == pygame.MOUSEBUTTONDOWN or pygame.mouse.get_pressed()[0]:
+                px = max(0, min(W - pw, ev.pos[0] - pw // 2))
+
     keys = pygame.key.get_pressed()
-    if keys[pygame.K_LEFT]: px = max(0, px - 6)
-    if keys[pygame.K_RIGHT]: px = min(W - 100, px + 6)
+    if keys[pygame.K_LEFT]: px = max(0, px - 8)
+    if keys[pygame.K_RIGHT]: px = min(W - pw, px + 8)
 
     bx += vx
     by += vy
     if bx <= 12 or bx >= W - 12: vx = -vx
     if by <= 12: vy = -vy
-    if H - 36 <= by <= H - 20 and px <= bx <= px + 100 and vy > 0:
+    if H - 38 <= by <= H - 18 and px <= bx <= px + pw and vy > 0:
         vy = -vy
         score += 1
     if by > H:
-        bx, by, vy, score = W // 2, H // 3, 4, 0
+        bx, by, vy, score = W // 2, H // 3, 4.5, 0
 
     screen.fill((14, 17, 23))
-    pygame.draw.circle(screen, (16, 185, 129), (bx, by), 12)
-    pygame.draw.rect(screen, (56, 189, 248), (px, H - 28, 100, 12), border_radius=6)
+    pygame.draw.circle(screen, (16, 185, 129), (int(bx), int(by)), 12)
+    pygame.draw.rect(screen, (56, 189, 248), (int(px), H - 28, pw, ph), border_radius=6)
+    label = font.render(f"Score: {score}", True, (226, 232, 240))
+    screen.blit(label, (16, 14))
     pygame.display.flip()
     clock.tick(60)
 
@@ -6580,17 +7564,10 @@ pygame.quit()
     cat: "pygame",
     file: "demo_pygame_starfield.py",
     title: "حقل النجوم المتحرك",
-    desc: "مؤثر بصري ثلاثي الأبعاد للنجوم المندفعة باستخدام pygame.",
-    requires: "يتطلب تثبيت pygame وبيئة عرض Xvfb (غير متاحين على هذا الخادم السحابي).",
-    code: `# حقل النجوم — pygame
-import random, sys
-
-try:
-    import pygame
-except ImportError:
-    print("حزمة pygame غير مثبتة في بيئة التشغيل الحالية.")
-    print("يمكنك تشغيل هذا المشروع محليًا بعد: pip install pygame")
-    sys.exit(0)
+    desc: "مؤثر بصري ثلاثي الأبعاد للنجوم المندفعة يعمل مباشرة عبر محرك pygame المدمج في PyMo.",
+    code: `# حقل النجوم — pygame (يعمل مباشرة عبر محرك PyMo المدمج!)
+import random
+import pygame
 
 pygame.init()
 W, H = 640, 420
@@ -6819,6 +7796,8 @@ function bindSettings(){
   bindToggle("setPairs", "pairs");
   bindToggle("setWrap", "wrap");
   bindToggle("setLines", "lineNumbers");
+  bindToggle("setAutoIndent", "autoIndent");
+  bindToggle("setLintUnderline", "lintUnderline");
   bindToggle("setAutoSave", "autoSave");
   $$("#setIndent button").forEach(b => b.addEventListener("click", () => {
     S.indent = Number(b.dataset.v); saveSettings(); applySettings(); syncSettingsUI();
@@ -6849,6 +7828,10 @@ async function init(){
     if(d.ok){
       $("#envText").textContent = "Python " + d.python;
       $("#envChip").title = d.executable;
+      if(d.embedded){
+        const dlCard = $("#setDownloadCard");
+        if(dlCard) dlCard.hidden = true;
+      }
       if(!d.has_xvfb){
         const opt = document.querySelector('#runMode option[value="window"]');
         opt.textContent += " — غير متاح هنا";
@@ -6924,7 +7907,7 @@ async function init(){
   window.addEventListener("beforeunload", () => { if(dirty){
     navigator.sendBeacon && fetch("/api/file", {method:"POST", keepalive:true,
       headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({ws:WS, name: currentFile, content: editor.getValue()})});
+      body: JSON.stringify({ws:WS, name: currentFile, content: editor.getValue()})}).catch(()=>{});
   }});
 }
 init();

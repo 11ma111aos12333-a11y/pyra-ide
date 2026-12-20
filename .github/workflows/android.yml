@@ -68,20 +68,30 @@ jobs:
           echo "✓ lib/<abi> layout OK"
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify "$APK"
 
+      - name: ضغط ملف APK لتقليل الحجم
+        run: |
+          mkdir -p dist_zip
+          (cd android/build && zip -9 ../../dist_zip/PyMo-APK.zip PyMo.apk)
+          ls -lh android/build/PyMo.apk dist_zip/PyMo-APK.zip
       - name: رفع APK
         uses: actions/upload-artifact@v4
         with:
           name: PyMo.apk
           path: android/build/PyMo.apk
+      - name: رفع APK المضغوط
+        uses: actions/upload-artifact@v4
+        with:
+          name: PyMo-APK.zip
+          path: dist_zip/PyMo-APK.zip
       - name: نشر رابط تحميل مباشر (GitHub Release)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v5.2-build.${{ github.run_number }}"
-          gh release create "$TAG" android/build/PyMo.apk \
-            --title "PyMo v5.2 (#${{ github.run_number }})" \
-            --notes "أيقونة PyMo الجديدة، واجهة UI/UX محسّنة، مقابض سحب لتحديد النص، فتح الطرفية تلقائيًا عند التشغيل، معرض مشاريع تجربة، زر نسخ سجل الحزم، وإيقاف وضع debuggable." \
-            --latest || true
+          TAG="v5.3-build.${{ github.run_number }}"
+          gh release create "$TAG" dist_zip/PyMo-APK.zip \
+            --title "PyMo v5.3 (#${{ github.run_number }})" \
+            --notes "نسخة PyMo v5.3 مضغوطة (PyMo-APK.zip) لتوفير البيانات: محرك pygame مدمج بالكامل (32-bit & 64-bit)، فحص الأخطاء الفوري بسطر متموج، التنسيق والحذف الذكي للمسافات مع إعدادات التحكم، نافذة معاينة متجاوبة، وطرفية الأوامر التفاعلية." \
+            --latest
 
   emulator-test:
     needs: build

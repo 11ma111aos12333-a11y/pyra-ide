@@ -13,8 +13,10 @@ pyra_server.py — خادم PyMo المدمج داخل تطبيق أندرويد
 يستمع على 127.0.0.1:8000 فقط. أي طلب POST يتحقق من رأس X-Pyra (حماية CSRF بسيطة).
 """
 
+import ast
 import json
 import os
+import shlex
 import re
 import secrets
 import shutil
@@ -69,7 +71,19 @@ MODULES_CACHE = {"names": None}
 
 
 def _complete_members(mod, attr=""):
-    """أعضاء وحدة/صنف. turtle/tkinter من الشيم حتى لو لم يكن tkinter مثبتًا."""
+    """أعضاء وحدة/صنف. turtle/tkinter/pygame من الشيم حتى لو لم تكن مثبتة."""
+    if mod == "pygame" or mod.startswith("pygame."):
+        try:
+            import shim_pygame
+            o = shim_pygame.install()
+            parts = [x for x in mod.split(".")[1:] if x] + [x for x in (attr or "").split(".") if x]
+            for part in parts:
+                o = getattr(o, part)
+            return sorted([n for n in dir(o)
+                           if not n.startswith("_") or (n.startswith("__") and n.endswith("__"))],
+                          key=str.lower)
+        except Exception:
+            return []
     if mod in ("turtle", "tkinter", "Tkinter"):
         try:
             import shim_tk
@@ -310,6 +324,8 @@ class OutWriter:
     def _emit(self, line):
         if line.startswith("@@PYRA-UI@@"):
             try:
+                if self.st.stop_flag.is_set():
+                    return
                 payload = json.loads(line[len("@@PYRA-UI@@"):])
                 # Tk snapshots stay on the latest-ui channel (polling coalesces
                 # rapid config/pack calls). Before a modal dialog replaces that
@@ -458,6 +474,12 @@ def run_python(st, path):
             shim_tk.install()
         except Exception as e:
             sys.stderr.write("[PyMo] تعذر تحميل شيم tkinter: %s\n" % e)
+        try:
+            import shim_pygame
+            shim_pygame.reset()
+            shim_pygame.install()
+        except Exception as e:
+            sys.stderr.write("[PyMo] تعذر تحميل محرك pygame: %s\n" % e)
         g = {"__name__": "__main__", "__file__": path, "__builtins__": builtins}
         try:
             with open(path, "r", encoding="utf-8", errors="replace") as f:
@@ -495,7 +517,7 @@ def run_python(st, path):
                 pass
             # أرسل الحمولة الأخيرة للواجهة (turtle/tk)
             try:
-                if "shim_tk" in sys.modules:
+                if "shim_tk" in sys.modules and not st.stop_flag.is_set():
                     sys.modules["shim_tk"]._flush_turtle_now()
             except Exception:
                 pass
@@ -633,6 +655,13 @@ def pip_install(pkgs, uninstall=False):
                 except Exception as e:
                     PIP_RUN["lines"].append(
                         "⚠ تم التثبيت لكن الاستيراد فشل: %s — قد لا تعمل هذه الحزمة على أندرويد\n" % e)
+            if rc != 0 and not uninstall and any(
+                re.split(r"[<>=!~ ]", str(p), 1)[0].strip().lower() == "pygame"
+                for p in pkgs
+            ):
+                PIP_RUN["lines"].append(
+                    "💡 ملاحظة: مكتبة pygame مدمجة بالفعل داخل PyMo وتعمل مباشرة بدون تثبيت عبر pip (بما فيها الهواتف 32-bit و64-bit)!\n"
+                )
         finally:
             OUT_ROUTER.set_writer(None)
             ERR_ROUTER.set_writer(None)
@@ -641,10 +670,599 @@ def pip_install(pkgs, uninstall=False):
             PIP_RUN["code"] = rc
             PIP_RUN["active"] = False
             PIP_RUN["done"] = True
-            pass  # نهاية العملية تُعرَف من done
 
     threading.Thread(target=work, daemon=True).start()
     return "job-embedded"
+
+
+# ───────────────────────── فحص الأخطاء الفوري (Lint) ─────────────────────────
+def _lint_translate_msg(msg, is_indent):
+    m = (msg or "").strip()
+    low = m.lower()
+    if "expected ':'" in low:
+        return "ينقص نقطتان رأسيتان (:) في نهاية السطر"
+    if "unexpected indent" in low:
+        return "مسافة بادئة غير متوقعة في بداية السطر"
+    if "expected an indented block" in low:
+        return "مطلوب مسافة بادئة (4 مسافات) بعد هذا السطر"
+    if "unindent does not match" in low:
+        return "المسافة البادئة لا تطابق أي مستوى سابق"
+    if "inconsistent use of tabs and spaces" in low:
+        return "خلط بين Tab والمسافات في المسافة البادئة"
+    if "unterminated string" in low:
+        return "نص غير مغلق (علامة تنصيص ناقصة)"
+    if "was never closed" in low:
+        return "قوس غير مغلق"
+    if "unmatched" in low:
+        return "قوس إغلاق زائد لا يقابله فتح"
+    if "invalid syntax" in low:
+        return "صياغة غير صحيحة في الكود"
+    if is_indent:
+        return "خطأ في المسافة البادئة: " + m
+    return m or "خطأ في الصياغة"
+
+
+def _lint_error_span(line_text, col, end_col, is_indent):
+    n = len(line_text)
+    if is_indent:
+        ws = len(line_text) - len(line_text.lstrip(" \t"))
+        if ws > 0:
+            return (0, ws)
+        return (0, max(1, min(n, 4)))
+    c = max(0, min(col, max(0, n - 1))) if n > 0 else 0
+    if end_col is not None and end_col > c:
+        return (c, min(n, end_col))
+    if n > 0:
+        m = re.match(r"[A-Za-z_]\w*|\S+", line_text[c:])
+        if m:
+            return (c, min(n, c + len(m.group(0))))
+    return (c, min(max(n, 1), c + 1))
+
+
+def _lint_collect_targets(node, target_set):
+    if isinstance(node, ast.Name):
+        target_set.add(node.id)
+    elif isinstance(node, (ast.Tuple, ast.List)):
+        for elt in node.elts:
+            _lint_collect_targets(elt, target_set)
+    elif isinstance(node, ast.Starred):
+        _lint_collect_targets(node.value, target_set)
+
+
+def _lint_find_undefined(tree):
+    import builtins as _bi
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            if any(a.name == "*" for a in node.names):
+                return []
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in ("exec", "eval"):
+            return []
+
+    builtin_names = set(dir(_bi)) | {
+        "__name__", "__file__", "__doc__", "__package__", "__spec__",
+        "__loader__", "__cached__", "__builtins__",
+    }
+    warnings = []
+
+    def gather_locals(stmts):
+        names = set()
+        for st in stmts:
+            if isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                names.add(st.name)
+            elif isinstance(st, ast.Import):
+                for a in st.names:
+                    names.add(a.asname or a.name.split(".")[0])
+            elif isinstance(st, ast.ImportFrom):
+                for a in st.names:
+                    names.add(a.asname or a.name)
+            elif isinstance(st, ast.Assign):
+                for t in st.targets:
+                    _lint_collect_targets(t, names)
+            elif isinstance(st, ast.AnnAssign):
+                _lint_collect_targets(st.target, names)
+            elif isinstance(st, ast.AugAssign):
+                _lint_collect_targets(st.target, names)
+            elif isinstance(st, (ast.For, ast.AsyncFor)):
+                _lint_collect_targets(st.target, names)
+                names |= gather_locals(st.body) | gather_locals(st.orelse)
+            elif isinstance(st, (ast.While, ast.If)):
+                names |= gather_locals(st.body) | gather_locals(st.orelse)
+            elif isinstance(st, (ast.With, ast.AsyncWith)):
+                for item in st.items:
+                    if item.optional_vars:
+                        _lint_collect_targets(item.optional_vars, names)
+                names |= gather_locals(st.body)
+            elif isinstance(st, ast.Try):
+                names |= gather_locals(st.body) | gather_locals(st.orelse) | gather_locals(st.finalbody)
+                for h in st.handlers:
+                    if h.name:
+                        names.add(h.name)
+                    names |= gather_locals(h.body)
+            elif isinstance(st, (ast.Global, ast.Nonlocal)):
+                names.update(st.names)
+            elif isinstance(st, ast.NamedExpr):
+                _lint_collect_targets(st.target, names)
+            elif hasattr(ast, "Match") and isinstance(st, ast.Match):
+                for case in st.cases:
+                    for sub in ast.walk(case.pattern):
+                        if hasattr(ast, "MatchAs") and isinstance(sub, ast.MatchAs) and sub.name:
+                            names.add(sub.name)
+                        elif hasattr(ast, "MatchStar") and isinstance(sub, ast.MatchStar) and sub.name:
+                            names.add(sub.name)
+                        elif hasattr(ast, "MatchMapping") and isinstance(sub, ast.MatchMapping) and sub.rest:
+                            names.add(sub.rest)
+                    names |= gather_locals(case.body)
+            for sub in ast.walk(st):
+                if isinstance(sub, ast.NamedExpr):
+                    _lint_collect_targets(sub.target, names)
+        return names
+
+    def check_expr(node, visible):
+        if node is None or len(warnings) >= 12:
+            return
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+            if node.id not in visible and node.id not in builtin_names:
+                line_idx = max(0, (node.lineno or 1) - 1)
+                col_idx = max(0, node.col_offset or 0)
+                end_idx = getattr(node, "end_col_offset", None) or (col_idx + len(node.id))
+                warnings.append({
+                    "line": line_idx,
+                    "col": col_idx,
+                    "endCol": end_idx,
+                    "kind": "warning",
+                    "msg": f"الاسم «{node.id}» غير معرّف",
+                    "text": node.id,
+                })
+            return
+        if isinstance(node, (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)):
+            comp_scope = set(visible)
+            for gen in node.generators:
+                check_expr(gen.iter, comp_scope)
+                _lint_collect_targets(gen.target, comp_scope)
+                for ifc in gen.ifs:
+                    check_expr(ifc, comp_scope)
+            if isinstance(node, ast.DictComp):
+                check_expr(node.key, comp_scope)
+                check_expr(node.value, comp_scope)
+            else:
+                check_expr(node.elt, comp_scope)
+            return
+        if isinstance(node, ast.Lambda):
+            lscope = set(visible)
+            for dv in node.args.defaults:
+                check_expr(dv, visible)
+            for dv in node.args.kw_defaults:
+                check_expr(dv, visible)
+            for a in (getattr(node.args, "posonlyargs", []) + node.args.args + node.args.kwonlyargs):
+                lscope.add(a.arg)
+            if node.args.vararg:
+                lscope.add(node.args.vararg.arg)
+            if node.args.kwarg:
+                lscope.add(node.args.kwarg.arg)
+            check_expr(node.body, lscope)
+            return
+        for child in ast.iter_child_nodes(node):
+            check_expr(child, visible)
+
+    def check_stmts(stmts, outer_visible):
+        local = gather_locals(stmts)
+        visible = outer_visible | local
+        for st in stmts:
+            if len(warnings) >= 12:
+                return
+            if isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                for dec in st.decorator_list:
+                    check_expr(dec, visible)
+                for dv in st.args.defaults:
+                    check_expr(dv, visible)
+                for dv in st.args.kw_defaults:
+                    check_expr(dv, visible)
+                fscope = set(visible)
+                for a in (getattr(st.args, "posonlyargs", []) + st.args.args + st.args.kwonlyargs):
+                    fscope.add(a.arg)
+                if st.args.vararg:
+                    fscope.add(st.args.vararg.arg)
+                if st.args.kwarg:
+                    fscope.add(st.args.kwarg.arg)
+                check_stmts(st.body, fscope)
+            elif isinstance(st, ast.ClassDef):
+                for dec in st.decorator_list:
+                    check_expr(dec, visible)
+                for b in st.bases:
+                    check_expr(b, visible)
+                for kw in st.keywords:
+                    check_expr(kw.value, visible)
+                check_stmts(st.body, visible)
+            elif isinstance(st, (ast.Import, ast.ImportFrom, ast.Global, ast.Nonlocal, ast.Pass, ast.Break, ast.Continue)):
+                continue
+            elif isinstance(st, (ast.For, ast.AsyncFor)):
+                check_expr(st.iter, visible)
+                check_stmts(st.body, visible)
+                check_stmts(st.orelse, visible)
+            elif isinstance(st, ast.While):
+                check_expr(st.test, visible)
+                check_stmts(st.body, visible)
+                check_stmts(st.orelse, visible)
+            elif isinstance(st, ast.If):
+                check_expr(st.test, visible)
+                check_stmts(st.body, visible)
+                check_stmts(st.orelse, visible)
+            elif isinstance(st, (ast.With, ast.AsyncWith)):
+                for item in st.items:
+                    check_expr(item.context_expr, visible)
+                check_stmts(st.body, visible)
+            elif isinstance(st, ast.Try):
+                check_stmts(st.body, visible)
+                for h in st.handlers:
+                    check_expr(h.type, visible)
+                    hscope = set(visible)
+                    if h.name:
+                        hscope.add(h.name)
+                    check_stmts(h.body, hscope)
+                check_stmts(st.orelse, visible)
+                check_stmts(st.finalbody, visible)
+            else:
+                for child in ast.iter_child_nodes(st):
+                    check_expr(child, visible)
+
+    check_stmts(tree.body, set())
+    return warnings
+
+
+# ───────────────────────── الطرفية التفاعلية (الأوامر) ─────────────────────────
+SHELL_JOBS = {}
+SHELL_JOBS_LK = threading.Lock()
+
+
+class _ShellWriter:
+    def __init__(self, job, stream="out"):
+        self.job = job
+        self.stream = stream
+        self.buf = ""
+
+    def write(self, s):
+        txt = str(s)
+        if not txt:
+            return 0
+        self.buf += txt
+        if "\n" in self.buf or len(self.buf) >= 256:
+            self.flush()
+        return len(txt)
+
+    def flush(self):
+        if self.buf:
+            with SHELL_JOBS_LK:
+                self.job["entries"].append({"stream": self.stream, "text": self.buf})
+            self.buf = ""
+
+
+def _shell_resolve_cwd(ws_root, current_cwd, raw_target):
+    ws_real = os.path.realpath(ws_root)
+    cur_real = os.path.realpath(current_cwd)
+    if not (cur_real == ws_real or cur_real.startswith(ws_real + os.sep)):
+        cur_real = ws_real
+    t = (raw_target or ".").strip()
+    if t in ("", "."):
+        return cur_real
+    if t in ("~", "/"):
+        return ws_real
+    cand = os.path.realpath(os.path.join(cur_real, t))
+    if not (cand == ws_real or cand.startswith(ws_real + os.sep)):
+        raise ValueError("لا يمكن الخروج خارج مجلد المشروع")
+    return cand
+
+
+def _shell_cwd_label(ws_root, cwd_dir):
+    ws_real = os.path.realpath(ws_root)
+    cur_real = os.path.realpath(cwd_dir)
+    base = _ws_rel(ws_real)
+    rel = os.path.relpath(cur_real, ws_real).replace(os.sep, "/")
+    return base if rel in (".", "") else f"{base}/{rel}"
+
+
+def _shell_exec_pip(args, push):
+    import importlib
+    sitepkg = os.path.join(BASE, "sitepkg")
+    os.makedirs(sitepkg, exist_ok=True)
+    os.makedirs(TMP_DIR, exist_ok=True)
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    os.environ["TMPDIR"] = TMP_DIR
+    os.environ["TEMP"] = TMP_DIR
+    os.environ["TMP"] = TMP_DIR
+    os.environ["XDG_CACHE_HOME"] = CACHE_DIR
+    try:
+        from pip._internal.cli.main import main as pip_main
+    except ImportError:
+        push("err", "أداة pip غير مضمّنة في هذه النسخة\n")
+        return 1
+    sub = args[0].lower() if args else ""
+    if sub in ("--version", "-V"):
+        try:
+            import pip as _pip_mod
+            ver = getattr(_pip_mod, "__version__", "?")
+        except Exception:
+            ver = "?"
+        push("out", f"pip {ver} (PyMo embedded Python {sys.version.split()[0]})\n")
+        return 0
+    if sub == "install":
+        final_args = list(args)
+        if "--target" not in final_args and "-t" not in final_args:
+            final_args.extend(["--target", sitepkg])
+        if "--no-input" not in final_args:
+            final_args.append("--no-input")
+        if "--disable-pip-version-check" not in final_args:
+            final_args.append("--disable-pip-version-check")
+        if "--no-cache-dir" not in final_args:
+            final_args.append("--no-cache-dir")
+        if "--only-binary" not in " ".join(final_args) and "--only-binary=:all:" not in final_args:
+            final_args.append("--only-binary=:all:")
+        if "--extra-index-url" not in final_args:
+            final_args.extend(["--extra-index-url", "https://ririv.github.io/py-extra-wheels/"])
+    else:
+        final_args = list(args)
+    rc = 1
+    try:
+        rc = pip_main(final_args) or 0
+    except SystemExit as e:
+        rc = int(e.code or 0)
+    except Exception as e:
+        push("err", f"خطأ pip: {e}\n")
+        rc = 1
+    if sitepkg not in sys.path:
+        sys.path.insert(0, sitepkg)
+    importlib.invalidate_caches()
+    COMPLETE_CACHE.clear()
+    MODULES_CACHE["names"] = None
+    if rc != 0 and any(a.lower().split("==")[0] == "pygame" for a in args):
+        push("sys", "💡 ملاحظة: مكتبة pygame مدمجة بالفعل داخل PyMo وتعمل مباشرة بدون تثبيت عبر pip (بما فيها الهواتف 32-bit و64-bit)!\n")
+    return rc
+
+
+def _shell_run(ws_root, cwd_dir, raw_cmd):
+    cmd = (raw_cmd or "").strip()
+    rel = os.path.relpath(cwd_dir, ws_root).replace(os.sep, "/")
+    if rel in ("", "."):
+        rel = "."
+    label = _shell_cwd_label(ws_root, cwd_dir)
+    if not cmd:
+        return {"ok": True, "builtin": "empty", "cwd": rel, "cwdLabel": label}
+    if cmd in ("clear", "cls"):
+        return {"ok": True, "builtin": "clear", "cwd": rel, "cwdLabel": label}
+    if cmd == "cd" or cmd.startswith("cd "):
+        arg = cmd[2:].strip()
+        if (arg.startswith('"') and arg.endswith('"')) or (arg.startswith("'") and arg.endswith("'")):
+            arg = arg[1:-1]
+        next_cwd = _shell_resolve_cwd(ws_root, cwd_dir, arg or "~")
+        if not os.path.isdir(next_cwd):
+            raise ValueError(f"المجلد غير موجود: {arg}")
+        nrel = os.path.relpath(next_cwd, ws_root).replace(os.sep, "/")
+        if nrel in ("", "."):
+            nrel = "."
+        return {"ok": True, "builtin": "cd", "cwd": nrel, "cwdLabel": _shell_cwd_label(ws_root, next_cwd)}
+
+    job_id = secrets.token_hex(8)
+    job = {
+        "entries": [],
+        "done": False,
+        "code": None,
+        "stopped": False,
+        "cwd": cwd_dir,
+        "thread_id": None,
+    }
+    with SHELL_JOBS_LK:
+        if len(SHELL_JOBS) > 40:
+            done_keys = [k for k, v in SHELL_JOBS.items() if v.get("done")][:20]
+            for k in done_keys:
+                SHELL_JOBS.pop(k, None)
+        SHELL_JOBS[job_id] = job
+
+    def push(stream, text):
+        if not text:
+            return
+        with SHELL_JOBS_LK:
+            job["entries"].append({"stream": stream, "text": text})
+
+    def work():
+        job["thread_id"] = threading.get_ident()
+        rc = 0
+        try:
+            try:
+                tokens = shlex.split(cmd)
+            except ValueError as e:
+                push("err", f"صياغة أمر غير صالحة: {e}\n")
+                rc = 2
+                return
+            if not tokens:
+                return
+            head = tokens[0]
+            rest = tokens[1:]
+            if head == "pwd":
+                push("out", cwd_dir + "\n")
+            elif head in ("ls", "dir"):
+                target = cwd_dir
+                for a in rest:
+                    if not a.startswith("-"):
+                        target = _shell_resolve_cwd(ws_root, cwd_dir, a)
+                        break
+                items = sorted(os.listdir(target))
+                if not items:
+                    push("out", "(المجلد فارغ)\n")
+                else:
+                    lines = []
+                    for nm in items:
+                        if nm.startswith("."):
+                            continue
+                        fp = os.path.join(target, nm)
+                        lines.append(nm + "/" if os.path.isdir(fp) else nm)
+                    push("out", "\n".join(lines) + "\n" if lines else "(لا ملفات ظاهرة)\n")
+            elif head == "echo":
+                push("out", " ".join(rest) + "\n")
+            elif head == "cat":
+                if not rest:
+                    push("err", "الاستخدام: cat <اسم_الملف>\n")
+                    rc = 1
+                else:
+                    fp = _shell_resolve_cwd(ws_root, cwd_dir, rest[0])
+                    if not os.path.isfile(fp):
+                        push("err", f"الملف غير موجود: {rest[0]}\n")
+                        rc = 1
+                    else:
+                        with open(fp, "r", encoding="utf-8", errors="replace") as f:
+                            push("out", f.read(65536))
+            elif head == "mkdir":
+                if not rest:
+                    push("err", "الاستخدام: mkdir <اسم_المجلد>\n")
+                    rc = 1
+                else:
+                    fp = _shell_resolve_cwd(ws_root, cwd_dir, rest[-1])
+                    os.makedirs(fp, exist_ok=True)
+            elif head == "touch":
+                if not rest:
+                    push("err", "الاستخدام: touch <اسم_الملف>\n")
+                    rc = 1
+                else:
+                    fp = _shell_resolve_cwd(ws_root, cwd_dir, rest[-1])
+                    open(fp, "a", encoding="utf-8").close()
+            elif head == "rm":
+                targets = [a for a in rest if not a.startswith("-")]
+                if not targets:
+                    push("err", "الاستخدام: rm <اسم_الملف>\n")
+                    rc = 1
+                else:
+                    for tg in targets:
+                        fp = _shell_resolve_cwd(ws_root, cwd_dir, tg)
+                        if os.path.isdir(fp):
+                            shutil.rmtree(fp)
+                        elif os.path.isfile(fp):
+                            os.remove(fp)
+                        else:
+                            push("err", f"غير موجود: {tg}\n")
+                            rc = 1
+            elif head in ("help", "?"):
+                push("out",
+                     "الأوامر المتاحة في طرفية PyMo المدمجة:\n"
+                     "  python --version          عرض إصدار بايثون\n"
+                     "  python script.py          تشغيل ملف بايثون\n"
+                     '  python -c "print(1+1)"   تنفيذ كود بايثون سريع\n'
+                     "  pip --version             عرض إصدار pip\n"
+                     "  pip list                  عرض الحزم المثبتة\n"
+                     "  pip install <pkg>         تثبيت حزمة (wheels)\n"
+                     "  ls / pwd / cd / cat / mkdir / touch / rm / clear\n")
+            elif head in ("pip", "pip3"):
+                ow = _ShellWriter(job, "out")
+                ew = _ShellWriter(job, "err")
+                OUT_ROUTER.set_writer(ow)
+                ERR_ROUTER.set_writer(ew)
+                try:
+                    rc = _shell_exec_pip(rest, push)
+                finally:
+                    ow.flush()
+                    ew.flush()
+                    OUT_ROUTER.set_writer(None)
+                    ERR_ROUTER.set_writer(None)
+            elif head in ("python", "python3"):
+                if not rest or rest[0] in ("--version", "-V"):
+                    push("out", f"Python {sys.version.split()[0]} (PyMo Android)\n")
+                elif rest[0] == "-m" and len(rest) >= 2 and rest[1] == "pip":
+                    ow = _ShellWriter(job, "out")
+                    ew = _ShellWriter(job, "err")
+                    OUT_ROUTER.set_writer(ow)
+                    ERR_ROUTER.set_writer(ew)
+                    try:
+                        rc = _shell_exec_pip(rest[2:], push)
+                    finally:
+                        ow.flush()
+                        ew.flush()
+                        OUT_ROUTER.set_writer(None)
+                        ERR_ROUTER.set_writer(None)
+                elif rest[0] == "-c" and len(rest) >= 2:
+                    ow = _ShellWriter(job, "out")
+                    ew = _ShellWriter(job, "err")
+                    OUT_ROUTER.set_writer(ow)
+                    ERR_ROUTER.set_writer(ew)
+                    old_cwd = None
+                    acq = RUN_CWD_LOCK.acquire(timeout=30)
+                    try:
+                        if acq:
+                            old_cwd = os.getcwd()
+                            os.chdir(cwd_dir)
+                        if cwd_dir not in sys.path:
+                            sys.path.insert(0, cwd_dir)
+                        exec(compile(rest[1], "<terminal>", "exec"), {"__name__": "__main__"})
+                    except SystemExit as e:
+                        rc = int(e.code) if isinstance(e.code, int) else 0
+                    except Exception:
+                        push("err", traceback.format_exc())
+                        rc = 1
+                    finally:
+                        ow.flush()
+                        ew.flush()
+                        OUT_ROUTER.set_writer(None)
+                        ERR_ROUTER.set_writer(None)
+                        if acq:
+                            if old_cwd:
+                                try:
+                                    os.chdir(old_cwd)
+                                except Exception:
+                                    pass
+                            RUN_CWD_LOCK.release()
+                else:
+                    script_fp = _shell_resolve_cwd(ws_root, cwd_dir, rest[0])
+                    if not os.path.isfile(script_fp):
+                        push("err", f"الملف غير موجود: {rest[0]}\n")
+                        rc = 2
+                    else:
+                        ow = _ShellWriter(job, "out")
+                        ew = _ShellWriter(job, "err")
+                        OUT_ROUTER.set_writer(ow)
+                        ERR_ROUTER.set_writer(ew)
+                        old_cwd = None
+                        old_argv = sys.argv[:]
+                        acq = RUN_CWD_LOCK.acquire(timeout=30)
+                        try:
+                            if acq:
+                                old_cwd = os.getcwd()
+                                os.chdir(cwd_dir)
+                            if cwd_dir not in sys.path:
+                                sys.path.insert(0, cwd_dir)
+                            sys.argv = [script_fp] + rest[1:]
+                            with open(script_fp, "r", encoding="utf-8", errors="replace") as f:
+                                code_s = f.read()
+                            exec(compile(code_s, script_fp, "exec"), {"__name__": "__main__", "__file__": script_fp})
+                        except SystemExit as e:
+                            rc = int(e.code) if isinstance(e.code, int) else 0
+                        except Exception:
+                            push("err", traceback.format_exc())
+                            rc = 1
+                        finally:
+                            sys.argv = old_argv
+                            ow.flush()
+                            ew.flush()
+                            OUT_ROUTER.set_writer(None)
+                            ERR_ROUTER.set_writer(None)
+                            if acq:
+                                if old_cwd:
+                                    try:
+                                        os.chdir(old_cwd)
+                                    except Exception:
+                                        pass
+                                RUN_CWD_LOCK.release()
+            else:
+                push("err", f"الأمر «{head}» غير مدعوم هنا — اكتب help لعرض الأوامر المتاحة\n")
+                rc = 127
+        except ValueError as e:
+            push("err", str(e) + "\n")
+            rc = 1
+        except Exception:
+            push("err", traceback.format_exc())
+            rc = 1
+        finally:
+            job["code"] = rc
+            job["done"] = True
+            job["thread_id"] = None
+
+    threading.Thread(target=work, daemon=True).start()
+    return {"ok": True, "job": job_id, "cwd": rel, "cwdLabel": label}
 
 
 # ───────────────────────── HTTP ─────────────────────────
@@ -793,7 +1411,14 @@ class Handler(BaseHTTPRequestHandler):
                             names.add(mm.name)
                     except Exception:
                         pass
-                    for extra in ("turtle", "tkinter"):
+                    for extra in (
+                        "turtle", "tkinter", "pygame",
+                        "pygame.display", "pygame.draw", "pygame.event", "pygame.key",
+                        "pygame.mouse", "pygame.font", "pygame.time", "pygame.image",
+                        "pygame.transform", "pygame.sprite", "pygame.mixer", "pygame.math",
+                        "pygame.mask", "pygame.gfxdraw", "pygame.locals", "pygame.constants",
+                        "pygame.version", "pygame.joystick", "pygame.cursors", "pygame.scrap",
+                    ):
                         names.add(extra)
                     MODULES_CACHE["names"] = sorted(names, key=str.lower)
                 return self.send_json({"ok": True, "modules": MODULES_CACHE["names"]})
@@ -804,7 +1429,7 @@ class Handler(BaseHTTPRequestHandler):
                     if not re.fullmatch(r"[A-Za-z_][\w.]*", raw):
                         continue
                     top = raw.split(".")[0]
-                    if top in ("turtle", "tkinter", "Tkinter", "builtins", "__future__"):
+                    if top in ("turtle", "tkinter", "Tkinter", "pygame", "builtins", "__future__"):
                         out[raw] = {"installed": True, "stdlib": True, "error": None}
                         continue
                     stdlib = top in getattr(sys, "stdlib_module_names", ())
@@ -832,6 +1457,11 @@ class Handler(BaseHTTPRequestHandler):
                         import builtins as o
                     elif mod in ("turtle", "tkinter", "Tkinter"):
                         import shim_tk as o
+                    elif mod == "pygame" or mod.startswith("pygame."):
+                        import shim_pygame
+                        o = shim_pygame.install()
+                        for sp in mod.split(".")[1:]:
+                            o = getattr(o, sp)
                     else:
                         import importlib
                         o = importlib.import_module(mod)
@@ -945,6 +1575,24 @@ class Handler(BaseHTTPRequestHandler):
                     pass
                 pk.sort(key=lambda x: x["name"].lower())
                 return self.send_json({"ok": True, "count": len(pk), "packages": pk})
+            if p.startswith("/api/shell/log/"):
+                jid = p[len("/api/shell/log/"):].strip("/")
+                with SHELL_JOBS_LK:
+                    job = SHELL_JOBS.get(jid)
+                if not job:
+                    return self.send_json({"ok": False, "error": "unknown job"}, 404)
+                start = max(0, int((q.get("start") or ["0"])[0] or 0))
+                with SHELL_JOBS_LK:
+                    entries = list(job["entries"][start:])
+                    done = job["done"]
+                    code = job["code"]
+                return self.send_json({
+                    "ok": True,
+                    "entries": entries,
+                    "next": start + len(entries),
+                    "done": done,
+                    "code": code,
+                })
             if p.startswith("/api/pip/log"):
                 start = int((q.get("start") or ["0"])[0] or 0)
                 lines = PIP_RUN["lines"]
@@ -1038,19 +1686,38 @@ class Handler(BaseHTTPRequestHandler):
                     fo.write(fi.read())
                 return self.send_json({"ok": True, "name": cand})
             if p == "/api/lint":
-                code = str(d.get("code", ""))
+                code = str(d.get("code", ""))[:200000]
                 errs = []
                 try:
                     compile(code, "<editor>", "exec")
                 except SyntaxError as e:
+                    is_indent = isinstance(e, (IndentationError, TabError))
+                    ln = max(0, (e.lineno or 1) - 1)
+                    lines_src = code.splitlines()
+                    line_text = lines_src[ln] if ln < len(lines_src) else (e.text or "").rstrip("\r\n")
+                    raw_col = max(0, (e.offset or 1) - 1)
+                    raw_end = getattr(e, "end_offset", None)
+                    end_col = (raw_end - 1) if isinstance(raw_end, int) and raw_end > (e.offset or 1) else None
+                    fc, tc = _lint_error_span(line_text, raw_col, end_col, is_indent)
                     errs.append({
-                        "line": (e.lineno or 1) - 1,
-                        "col": (e.offset or 1) - 1,
-                        "msg": e.msg or "خطأ في الصياغة",
+                        "line": ln,
+                        "col": fc,
+                        "endCol": tc,
+                        "kind": "indent" if is_indent else "syntax",
+                        "msg": _lint_translate_msg(e.msg or "", is_indent),
                         "text": (e.text or "").rstrip()
                     })
-                except Exception as e:
-                    errs.append({"line": 0, "col": 0, "msg": str(e), "text": ""})
+                    return self.send_json({"ok": True, "errors": errs})
+                except (ValueError, OverflowError) as e:
+                    errs.append({"line": 0, "col": 0, "endCol": 1, "kind": "syntax", "msg": str(e), "text": ""})
+                    return self.send_json({"ok": True, "errors": errs})
+                except Exception:
+                    return self.send_json({"ok": True, "errors": errs})
+                try:
+                    tree = ast.parse(code, "<editor>")
+                    errs.extend(_lint_find_undefined(tree))
+                except Exception:
+                    pass
                 return self.send_json({"ok": True, "errors": errs})
             if p == "/api/run":
                 name = str(d.get("name", "main.py")) or "main.py"
@@ -1121,6 +1788,37 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send_json({"ok": True})
                     except Exception as e:
                         return self.send_json({"ok": False, "error": str(e)}, 500)
+                if t == "pg_key":
+                    try:
+                        with open(st.ui_events, "a", encoding="utf-8") as f:
+                            f.write(json.dumps({
+                                "kind": "pg_key",
+                                "code": str(d.get("code", ""))[:40],
+                                "down": bool(d.get("down")),
+                            }) + "\n")
+                        return self.send_json({"ok": True})
+                    except Exception as e:
+                        return self.send_json({"ok": False, "error": str(e)}, 500)
+                if t == "pg_mouse":
+                    try:
+                        with open(st.ui_events, "a", encoding="utf-8") as f:
+                            f.write(json.dumps({
+                                "kind": "pg_mouse",
+                                "action": str(d.get("action", "move"))[:16],
+                                "x": int(d.get("x") or 0),
+                                "y": int(d.get("y") or 0),
+                                "btn": int(d.get("btn") or 0),
+                            }) + "\n")
+                        return self.send_json({"ok": True})
+                    except Exception as e:
+                        return self.send_json({"ok": False, "error": str(e)}, 500)
+                if t == "close":
+                    try:
+                        with open(st.ui_events, "a", encoding="utf-8") as f:
+                            f.write(json.dumps({"kind": "close"}) + "\n")
+                        return self.send_json({"ok": True})
+                    except Exception as e:
+                        return self.send_json({"ok": False, "error": str(e)}, 500)
                 return self.send_json({"ok": True, "ignored": True})
             if p == "/api/upload":
                 import base64
@@ -1168,6 +1866,34 @@ class Handler(BaseHTTPRequestHandler):
                 if job is None:
                     return self.send_json({"ok": False, "error": "عملية pip جارية."})
                 return self.send_json({"ok": True, "job": job})
+            if p == "/api/shell/run":
+                ws_arg = str(d.get("ws") or "").strip()
+                ws_root = _ws_path(ws_arg) if ws_arg else WS
+                _seed_ws(ws_root)
+                cwd_arg = str(d.get("cwd") or ".").strip()
+                cur_cwd = _shell_resolve_cwd(ws_root, ws_root, cwd_arg)
+                if not os.path.isdir(cur_cwd):
+                    cur_cwd = ws_root
+                res = _shell_run(ws_root, cur_cwd, str(d.get("cmd") or ""))
+                return self.send_json(res)
+            if p.startswith("/api/shell/stop/"):
+                jid = p[len("/api/shell/stop/"):].strip("/")
+                with SHELL_JOBS_LK:
+                    job = SHELL_JOBS.get(jid)
+                if not job:
+                    return self.send_json({"ok": False, "error": "unknown job"}, 404)
+                if not job["done"]:
+                    job["stopped"] = True
+                    tid = job.get("thread_id")
+                    if tid:
+                        try:
+                            import ctypes
+                            ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(tid), ctypes.py_object(SystemExit))
+                        except Exception:
+                            pass
+                    with SHELL_JOBS_LK:
+                        job["entries"].append({"stream": "sys", "text": "[تم إيقاف الأمر]\n"})
+                return self.send_json({"ok": True})
             if p == "/api/pip/install":
                 pkgs = d.get("packages") or []
                 if isinstance(pkgs, (str, bytes)):

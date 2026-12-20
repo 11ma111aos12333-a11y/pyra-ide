@@ -43,9 +43,11 @@
       const rid = m[1];
       const tick = async () => {
         if (this.closed) return;
+        let nextMs = 100;
         try{
           const r = await window.fetch(`/api/run/${rid}/poll?pos=${this.pos}`);
           const d = await r.json();
+          if (d && d.ui && d.ui.type === 'pygame') nextMs = 34;
           if (d.ok){
             this.pos = d.pos;
             for (const ln of (d.lines || [])){
@@ -64,13 +66,13 @@
               if (sig !== this._lastUi){ this._lastUi = sig; this._fire('ui', d.ui); }
             }
             if (d.finished){
-              this._fire('eof', {status: d.status, mode: 'embedded', turtle: (d.ui||{}).type==='turtle' ? d.ui : null, tk: (d.ui||{}).type==='tk' ? d.ui : null});
+              this._fire('eof', {status: d.status, mode: 'embedded', turtle: (d.ui||{}).type==='turtle' ? d.ui : null, tk: (d.ui||{}).type==='tk' ? d.ui : null, pygame: (d.ui||{}).type==='pygame' ? d.ui : null});
               this._fire('end', {});
               return;
             }
           }
         }catch(e){}
-        setTimeout(tick, 100);
+        setTimeout(tick, nextMs);
       };
       tick();
     }
