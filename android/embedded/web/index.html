@@ -137,11 +137,11 @@ svg.ic-sm{width:13.5px;height:13.5px;flex:none;display:block}
 .btn.ghost:hover{background:var(--panel2);color:var(--text);border-color:transparent}
 .btn.ghost.active{background:var(--acc-soft);color:var(--acc)}
 
-.btn-run{
+.btn-run,.btn.primary{
   background:var(--acc);border-color:var(--acc);color:var(--acc-ink);font-weight:800;
   padding:0 14px;
 }
-.btn-run:hover{background:var(--acc-hover);border-color:var(--acc-hover)}
+.btn-run:hover,.btn.primary:hover{background:var(--acc-hover);border-color:var(--acc-hover)}
 .btn-stop{color:var(--danger);border-color:rgba(239,68,68,.28);background:transparent}
 .btn-stop:hover:not(:disabled){background:var(--danger-soft);border-color:rgba(239,68,68,.5)}
 .btn-stop:disabled{color:var(--dim);border-color:var(--line);background:transparent}
@@ -691,12 +691,12 @@ li.CodeMirror-hint-active{background:var(--acc-soft)!important;color:var(--acc)!
 .tk-title .tdots i:nth-child(3){background:#34D399}
 .tk-body{padding:16px;display:flex;flex-direction:column;gap:10px;flex:1;min-width:0;min-height:90px}
 .tk-row{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;min-width:0}
-.tk-row.tk-grid,.tk-body.tk-grid,.tk-framebody.tk-grid{display:grid;grid-template-columns:repeat(var(--tk-cols,2),minmax(0,1fr));align-items:stretch}
+.tk-row.tk-grid,.tk-body.tk-grid,.tk-framebody.tk-grid{display:grid;grid-template-columns:repeat(var(--tk-cols,2),minmax(0,1fr));gap:6px;align-items:stretch}
 .tk-frame{display:flex;flex-direction:column;gap:8px;min-width:0;width:100%;border:1px solid #CBD5E1;border-radius:7px;padding:10px}
 .tk-framebody{display:flex;flex-direction:column;gap:8px;min-width:0}
 .tkw{font-size:13px;color:#0F172A;white-space:pre-wrap;box-sizing:border-box;max-width:100%;unicode-bidi:plaintext}
-.tk-body>.tkw:not(.entryw):not(.textw):not(.scaleinput):not(.tk-frame),
-.tk-framebody>.tkw:not(.entryw):not(.textw):not(.scaleinput):not(.tk-frame){align-self:center;text-align:center}
+.tk-body>.tkw:not(.entryw):not(.textw):not(.scaleinput):not(.tk-frame):not(.tk-nb):not(.tk-tree-wrap):not(.progw):not(.tk-sep),
+.tk-framebody>.tkw:not(.entryw):not(.textw):not(.scaleinput):not(.tk-frame):not(.tk-nb):not(.tk-tree-wrap):not(.progw):not(.tk-sep){align-self:center;text-align:center}
 .tkw.btnw{
   background:#FFFFFF;border:1px solid #CBD5E1;border-radius:6px;
   padding:8px 16px;width:max-content;min-width:110px;text-align:center;font-weight:600;cursor:pointer;
@@ -710,6 +710,23 @@ li.CodeMirror-hint-active{background:var(--acc-soft)!important;color:var(--acc)!
 .tkw.checkw,.tkw.radiow{display:flex;align-items:center;gap:8px;cursor:pointer;min-height:30px}
 .tkw.checkw input,.tkw.radiow input{accent-color:#2563EB;width:16px;height:16px;margin:0}
 .tkw.scaleinput{width:100%;accent-color:#2563EB}
+.tkw.progw{width:100%;height:14px;accent-color:#2563EB}
+.tkw.tk-sep{border:0;border-top:1px solid #CBD5E1;width:100%;margin:4px 0}
+.tkw.tk-sep.vert{border-top:0;border-inline-start:1px solid #CBD5E1;width:1px;min-height:20px;height:100%;margin:0 4px}
+.tkw.tk-nb{display:flex;flex-direction:column;width:100%;border:1px solid #CBD5E1;border-radius:7px;background:#FFFFFF;overflow:hidden}
+.tk-nb-tabs{display:flex;gap:2px;background:#E2E8F0;padding:6px 6px 0;border-bottom:1px solid #CBD5E1;flex-wrap:wrap}
+.tk-nb-tab{border:1px solid transparent;border-bottom:0;background:transparent;color:#475569;font-size:12px;font-weight:600;padding:6px 12px;border-radius:6px 6px 0 0;cursor:pointer}
+.tk-nb-tab.active{background:#FFFFFF;color:#0F172A;border-color:#CBD5E1}
+.tk-nb-body{padding:10px;display:flex;flex-direction:column;gap:8px;min-width:0;flex:1}
+.tk-nb-body>.tk-frame{border:0;padding:0;border-radius:0}
+.tkw[hidden],.tk-frame[hidden]{display:none!important}
+.tkw.tk-tree-wrap{width:100%;max-height:260px;overflow:auto;border:1px solid #CBD5E1;border-radius:6px;background:#FFFFFF}
+.tk-tree{width:100%;border-collapse:collapse;font-size:12px;text-align:start;white-space:nowrap}
+.tk-tree th{position:sticky;top:0;background:#F1F5F9;color:#334155;font-weight:700;padding:6px 10px;border-bottom:1px solid #CBD5E1;z-index:1}
+.tk-tree td{padding:6px 10px;border-bottom:1px solid #E2E8F0;color:#0F172A}
+.tk-tree tr{cursor:pointer}
+.tk-tree tr:hover td{background:#F8FAFC}
+.tk-tree tr.sel td{background:#DBEAFE;color:#1E3A8A;font-weight:600}
 
 #winWrap{height:100%;display:none;flex-direction:column;padding:10px;gap:8px}
 #winWrap.show{display:flex}
@@ -1006,7 +1023,7 @@ body.settings-open{overflow:hidden}
 .settings-head .set-title h2{margin:0;font-size:16px;font-weight:800}
 .settings-head .set-title small{display:block;color:var(--muted);font-size:11.5px}
 .settings-body{flex:1;overflow:auto;width:100%;max-width:740px;margin:0 auto;padding:20px 16px;display:flex;flex-direction:column;gap:16px}
-.set-card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);padding:18px;display:flex;flex-direction:column;gap:12px}
+.set-card{flex:none;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);padding:18px;display:flex;flex-direction:column;gap:12px}
 .set-card h3{margin:0;font-size:14.5px;font-weight:700;color:var(--text)}
 .set-card > label{font-size:12px;color:var(--muted);font-weight:600}
 .set-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -1032,28 +1049,53 @@ body.settings-open{overflow:hidden}
 .seg{display:inline-flex;gap:4px;padding:3px;background:var(--bg2);border:1px solid var(--line);border-radius:var(--r-md);width:max-content;flex-wrap:wrap}
 .seg button{border:none;background:transparent;color:var(--muted);border-radius:var(--r-sm);padding:6px 12px;font-size:12px;font-weight:600;cursor:pointer}
 .seg button.active{background:var(--panel2);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.2)}
-.set-toggle{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:4px 0}
+.set-toggle{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:8px 0}
+.set-toggle + .set-toggle{border-top:1px solid var(--line);padding-top:12px}
 .set-toggle b{display:block;font-size:13px;font-weight:600}
-.set-toggle small{display:block;color:var(--dim);font-size:11.5px;margin-top:1px}
-.switch{position:relative;display:inline-block;width:40px;height:22px;flex:none}
+.set-toggle small{display:block;color:var(--dim);font-size:11.5px;margin-top:2px;line-height:1.5}
+.switch{position:relative;display:inline-block;width:42px;height:24px;flex:none}
 .switch input{opacity:0;width:0;height:0;position:absolute}
 .switch i{position:absolute;inset:0;background:var(--bg2);border:1px solid var(--line2);border-radius:99px;transition:.18s;cursor:pointer}
-.switch i::after{content:"";position:absolute;width:14px;height:14px;border-radius:50%;background:var(--muted);top:3px;right:3px;transition:.18s}
+.switch i::after{content:"";position:absolute;width:16px;height:16px;border-radius:50%;background:var(--muted);top:3px;right:3px;transition:.18s}
 .switch input:checked + i{background:var(--acc-soft);border-color:var(--acc)}
 .switch input:checked + i::after{right:21px;background:var(--acc)}
 input[type=range]{width:100%;accent-color:var(--acc);height:24px}
 
-/* ═══ معرض مشاريع التجربة والمعاينة داخل الإعدادات ═══ */
-.settings-body{max-width:860px}
-.demo-head-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+/* ═══ معرض مشاريع التجربة القابل للطي + تحسين الإعدادات ═══ */
+.settings-body{max-width:860px;padding:18px 16px 32px;gap:14px}
+.settings-body .set-card b,.demo-count,.set-zip-meta{font-variant-numeric:tabular-nums}
+.set-collapse-card{padding:0;overflow:hidden;flex:none;gap:0}
+.set-collapse-head{
+  width:100%;border:0;background:transparent;color:inherit;text-align:inherit;
+  display:flex;align-items:center;justify-content:space-between;gap:14px;
+  padding:15px 18px;cursor:pointer;min-height:56px;
+  transition:background .15s var(--ease);
+}
+.set-collapse-head:hover{background:var(--panel2)}
+.set-collapse-title{display:flex;flex-direction:column;gap:3px;min-width:0}
+.set-collapse-title h3{margin:0;font-size:14.5px;font-weight:700;color:var(--text)}
+.set-collapse-meta{font-size:12px;color:var(--muted);line-height:1.45}
+.set-collapse-action{
+  display:inline-flex;align-items:center;gap:6px;flex:none;
+  font-size:12px;font-weight:700;color:var(--acc);white-space:nowrap;
+}
+.set-chevron{transition:transform .2s var(--ease)}
+.set-collapse-head[aria-expanded="true"] .set-chevron{transform:rotate(180deg)}
+.set-collapse-body{
+  padding:4px 18px 18px;border-top:1px solid var(--line);
+  display:flex;flex-direction:column;gap:12px;
+}
+.set-collapse-body[hidden]{display:none!important}
+.demo-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-top:10px}
 .demo-filters{display:flex;gap:6px;flex-wrap:wrap}
 .demo-filter{
   border:1px solid var(--line2);background:var(--bg2);color:var(--muted);
-  border-radius:var(--r-sm);padding:5px 11px;font-size:12px;font-weight:600;
+  border-radius:var(--r-sm);padding:6px 12px;font-size:12px;font-weight:600;min-height:32px;
   cursor:pointer;transition:border-color .14s, color .14s, background .14s;
 }
 .demo-filter:hover{border-color:var(--acc);color:var(--text)}
 .demo-filter.active{background:var(--acc-soft);border-color:var(--acc);color:var(--acc);font-weight:700}
+.demo-count{font-size:12px;color:var(--dim);white-space:nowrap}
 .demo-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px}
 .demo-card{
   display:flex;flex-direction:column;gap:8px;padding:13px 14px;
@@ -1061,21 +1103,20 @@ input[type=range]{width:100%;accent-color:var(--acc);height:24px}
   transition:border-color .14s, background .14s;
 }
 .demo-card:hover{border-color:var(--line2);background:var(--panel2)}
-.demo-card-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.demo-cat{
-  font-family:var(--mono);font-size:10.5px;font-weight:700;direction:ltr;
-  padding:2px 7px;border-radius:4px;border:1px solid var(--line);background:var(--panel);color:var(--muted);
-}
-.demo-cat.cat-turtle{color:#38BDF8;border-color:rgba(56,189,248,.28);background:rgba(56,189,248,.09)}
-.demo-cat.cat-tkinter{color:#A78BFA;border-color:rgba(167,139,250,.28);background:rgba(167,139,250,.09)}
-.demo-cat.cat-pygame{color:#F59E0B;border-color:rgba(245,158,11,.28);background:rgba(245,158,11,.09)}
-.demo-cat.cat-python{color:#10B981;border-color:rgba(16,185,129,.28);background:rgba(16,185,129,.09)}
-.demo-file{font-family:var(--mono);font-size:11px;color:var(--dim);direction:ltr;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.demo-card-top{display:flex;align-items:center;gap:6px;font-size:11.5px;min-width:0}
+.demo-cat{font-family:var(--mono);font-size:11px;font-weight:700;direction:ltr;flex:none}
+.demo-cat.cat-turtle{color:#38BDF8}
+.demo-cat.cat-tkinter{color:#A78BFA}
+.demo-cat.cat-pygame{color:#F59E0B}
+.demo-cat.cat-python{color:#10B981}
+.demo-sep{color:var(--dim);flex:none}
+.demo-file{font-family:var(--mono);font-size:11px;color:var(--dim);direction:ltr;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .demo-card h4{margin:0;font-size:13.5px;font-weight:700;color:var(--text)}
 .demo-card p{margin:0;font-size:12px;line-height:1.55;color:var(--muted);flex:1}
 .demo-req{font-size:11px;color:var(--warn);line-height:1.4}
 .demo-actions{display:flex;gap:6px;margin-top:2px}
-.demo-actions .btn{flex:1;height:30px;font-size:12px;padding:0 8px}
+.demo-actions .btn{flex:1;height:34px;font-size:12px;padding:0 8px}
+.set-zip-meta{font-size:12px;color:var(--muted)}
 
 /* ═══════════ الوضع النهاري النظيف ═══════════ */
 html[data-theme="light"]{
@@ -1517,21 +1558,30 @@ html[data-theme="light"] .shell-chip{background:#FFFFFF}
   </div>
   <div class="settings-body">
 
-    <section class="set-card" id="demoProjectsCard">
-      <div class="demo-head-row">
-        <div>
+    <section class="set-card set-collapse-card" id="demoProjectsCard">
+      <button type="button" class="set-collapse-head" id="demoProjectsToggle" aria-expanded="false" aria-controls="demoProjectsBody">
+        <span class="set-collapse-title">
           <h3>مشاريع تجربة ومعاينة</h3>
-          <div class="set-hint">نماذج جاهزة لاستعراض قدرات المحرر في الرسوم (turtle) والواجهات (tkinter) والألعاب (pygame) والطرفية التفاعلية.</div>
+          <span class="set-collapse-meta" id="demoProjectsMeta">نماذج جاهزة لتجربة turtle و tkinter و pygame و بايثون</span>
+        </span>
+        <span class="set-collapse-action">
+          <span id="demoToggleLabel">عرض النماذج</span>
+          <svg class="ic-sm set-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+        </span>
+      </button>
+      <div class="set-collapse-body" id="demoProjectsBody" hidden>
+        <div class="demo-toolbar">
+          <div class="demo-filters" id="demoFilters" role="tablist" aria-label="تصفية مشاريع التجربة">
+            <button type="button" class="demo-filter active" data-cat="all">الكل</button>
+            <button type="button" class="demo-filter" data-cat="turtle">turtle</button>
+            <button type="button" class="demo-filter" data-cat="tkinter">tkinter</button>
+            <button type="button" class="demo-filter" data-cat="pygame">pygame</button>
+            <button type="button" class="demo-filter" data-cat="python">بايثون</button>
+          </div>
+          <span class="demo-count" id="demoCount"></span>
         </div>
-        <div class="demo-filters" id="demoFilters" role="tablist" aria-label="تصفية مشاريع التجربة">
-          <button type="button" class="demo-filter active" data-cat="all">الكل</button>
-          <button type="button" class="demo-filter" data-cat="turtle">turtle</button>
-          <button type="button" class="demo-filter" data-cat="tkinter">tkinter</button>
-          <button type="button" class="demo-filter" data-cat="pygame">pygame</button>
-          <button type="button" class="demo-filter" data-cat="python">بايثون</button>
-        </div>
+        <div class="demo-grid" id="demoGrid"></div>
       </div>
-      <div class="demo-grid" id="demoGrid"></div>
     </section>
 
     <section class="set-card">
@@ -1627,11 +1677,13 @@ html[data-theme="light"] .shell-chip{background:#FFFFFF}
     </section>
 
     <section class="set-card" id="setDownloadCard">
-      <h3>تحميل المشروع</h3>
+      <h3>تحميل النسخة المضغوطة</h3>
       <div class="set-row">
-        <a class="btn primary" href="/api/download/pymo.zip" download="PyMo.zip" style="text-decoration:none;display:inline-flex;align-items:center;gap:6px">تحميل النسخة المضغوطة (ZIP)</a>
+        <a class="btn primary" id="btnDownloadZip" href="/api/download/pymo.zip" download="PyMo.zip" style="text-decoration:none;height:36px">تحميل PyMo.zip</a>
+        <button type="button" class="btn" id="btnCopyZipLink" style="height:36px">نسخ رابط التحميل</button>
+        <span class="set-zip-meta" id="setZipMeta">جاهز للتحميل</span>
       </div>
-      <div class="set-hint">يشمل كامل ملفات PyMo IDE المحدّثة مع محرك pygame المدمج وأمثلة المشاريع.</div>
+      <div class="set-hint">يشمل كامل ملفات PyMo IDE المحدّثة مع محرك pygame و pip التلقائي وأمثلة المشاريع.</div>
     </section>
 
     <section class="set-card">
@@ -5617,8 +5669,9 @@ function renderTurtle(p){
   ctx.fillRect(0, 0, W, H);
   const cx = W / 2, cy = H / 2;
 
-  (p.turtles || []).forEach(t => {
-    // التعبئات
+  const turtles = p.turtles || [];
+  // الطبقة 1: التعبئات والمسارات أولاً
+  turtles.forEach(t => {
     (t.fills || []).forEach(f => {
       if(!f.path || f.path.length < 2) return;
       ctx.beginPath();
@@ -5630,7 +5683,6 @@ function renderTurtle(p){
       ctx.fillStyle = f.fill || "#000";
       ctx.fill();
     });
-    // المسارات
     ctx.strokeStyle = t.color || "#000";
     ctx.lineWidth = Math.max(0.6, t.w || 1);
     ctx.lineCap = "round"; ctx.lineJoin = "round";
@@ -5640,7 +5692,15 @@ function renderTurtle(p){
       ctx.lineTo(cx + x2, cy - y2);
     });
     ctx.stroke();
-    // النصوص — بالحجم والنمط والخط المحدد في turtle.write()
+  });
+
+  // الطبقة 2: مؤشر السلحفاة تحت النصوص دائمًا حتى لا يغطي الكتابة
+  turtles.forEach(t => {
+    if(t.shown !== false) _drawTurtleShape(ctx, t, cx + t.x, cy - t.y);
+  });
+
+  // الطبقة 3: النصوص أعلى السلحفاة وبإزاحة علوية مريحة تمنع التداخل معها
+  turtles.forEach(t => {
     (t.texts || []).forEach(tx => {
       const f = tx.font || {};
       const size = Math.max(1, Number(f.size) || 15);
@@ -5648,7 +5708,6 @@ function renderTurtle(p){
       const wantItalic = /italic/i.test(f.style || "");
       const stack = _fontStack(f.family);
       const mono = /courier|monospace/i.test(String(f.family || ""));
-      // Amiri عنده وجه إيطاليك حقيقي؛ باقي الخطوط نميلها يدويًا حتى تظهر دائمًا
       const hasItalicFace = /Amiri|Arimo|Tinos|Cousine/.test(stack);
       const stylePart = wantItalic && hasItalicFace ? "italic" : "normal";
       const weight = wantBold ? "700" : "400";
@@ -5656,15 +5715,18 @@ function renderTurtle(p){
       try{ ctx.letterSpacing = mono ? Math.max(1, Math.round(size * 0.08)) + "px" : "0px"; }catch(e){}
       ctx.fillStyle = tx.color || t.color || "#000";
       ctx.textAlign = tx.align === "center" ? "center" : tx.align === "right" ? "right" : "left";
-      ctx.textBaseline = "alphabetic";
+      ctx.textBaseline = "bottom";
       const px = cx + tx.x, py = cy - tx.y;
-      // دعم الأسطر المتعددة في turtle.write ("سطر\nسطر")
       const lines = String(tx.text == null ? "" : tx.text).replace(/\t/g, "    ").split("\n");
-      const lineH = size * 1.22;
+      const lineH = size * 1.24;
+      const turtleGap = Math.max(10, Math.round(9 * (Number(t.scale) || 1) + 3));
+      const pyAnchor = py - turtleGap;
+      const topLineBase = pyAnchor - (lines.length - 1) * lineH;
+      const safeShift = (py > 0 && topLineBase < size + 2) ? Math.min(turtleGap, (size + 2) - topLineBase) : 0;
+      const bottomBase = pyAnchor + safeShift;
       lines.forEach((line, idx) => {
-        const yy = py + idx * lineH;
+        const yy = bottomBase - (lines.length - 1 - idx) * lineH;
         if(wantItalic && !hasItalicFace){
-          // ميل صناعي مضمون (بعض محركات الرسم لا تولّد italic للعربية)
           ctx.save();
           ctx.translate(px, yy);
           ctx.transform(1, 0, -0.2, 1, 0, 0);
@@ -5675,11 +5737,10 @@ function renderTurtle(p){
         }
       });
     });
-    try{ ctx.letterSpacing = "0px"; }catch(e){}
-    ctx.textAlign = "left";
-    // السلحفاة — أشكال turtle الحقيقية + eye
-    if(t.shown !== false) _drawTurtleShape(ctx, t, cx + t.x, cy - t.y);
   });
+  try{ ctx.letterSpacing = "0px"; }catch(e){}
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
 }
 $("#btnTurtleDl").addEventListener("click", () => {
   const cv = $("#turtleCanvas");
@@ -5890,12 +5951,19 @@ function _tkApplyStyle(el,w,kind){
   if(o.bg || o.background) el.style.background = o.bg || o.background;
   if(o.justify) el.style.textAlign = String(o.justify).toLowerCase();
   else if(["label","ttk_label","message","button","ttk_button"].includes(kind)) el.style.textAlign="center";
+  const st = String((o._grid && o._grid.sticky) || "").toLowerCase();
   if(o.anchor){
     const a=String(o.anchor).toLowerCase();
     if(a.includes("w")) {el.style.alignSelf="flex-start";el.style.textAlign="left";}
     else if(a.includes("e")) {el.style.alignSelf="flex-end";el.style.textAlign="right";}
     else if(a.includes("center") || a==="n" || a==="s") el.style.alignSelf="center";
     if(a.includes("n")) el.style.verticalAlign="top";
+  } else if(st){
+    if(st.includes("w") && !st.includes("e") && ["label","ttk_label","message"].includes(kind)) el.style.textAlign="left";
+    else if(st.includes("e") && !st.includes("w") && ["label","ttk_label","message"].includes(kind)) el.style.textAlign="right";
+    if(st.includes("n") && st.includes("s")) el.style.alignSelf="stretch";
+    else if(st.includes("n")) el.style.alignSelf="start";
+    else if(st.includes("s")) el.style.alignSelf="end";
   } else if(["label","ttk_label","button","ttk_button"].includes(kind)) el.style.alignSelf="center";
   const padx = Math.max(0,_tkPx(o.padx));
   const pady = Math.max(0,_tkPx(o.pady));
@@ -5907,17 +5975,19 @@ function _tkApplyStyle(el,w,kind){
     else if(pad.length>=2) el.style.padding=`${pad[1]}px ${pad[0]}px`;
     if(pad.length>=4) el.style.padding=`${pad[0]}px ${pad[1]}px ${pad[2]}px ${pad[3]}px`;
   }
-  const width = Number(o.width);
-  if(Number.isFinite(width) && width > 0){
-    const px = Math.max(18, Math.round(width * f.size * 0.62 + 18 + padx*2));
-    el.style.width=px+"px"; el.style.minWidth=px+"px";
-    if(kind.includes("entry") || kind.includes("text") || kind.includes("combobox")) el.style.maxWidth="100%";
-  }
-  const height = Number(o.height);
-  if(Number.isFinite(height) && height > 0){
-    const px = Math.max(24, Math.round(height * f.size * 1.35 + pady*2));
-    el.style.minHeight=px+"px";
-    if(el.tagName==="BUTTON") el.style.height=px+"px";
+  if(!["canvas","progressbar","separator"].includes(kind)){
+    const width = Number(o.width);
+    if(Number.isFinite(width) && width > 0){
+      const px = Math.max(18, Math.round(width * f.size * 0.62 + 18 + padx*2));
+      el.style.width=px+"px"; el.style.minWidth=px+"px";
+      if(kind.includes("entry") || kind.includes("text") || kind.includes("combobox")) el.style.maxWidth="100%";
+    }
+    const height = Number(o.height);
+    if(Number.isFinite(height) && height > 0){
+      const px = Math.max(24, Math.round(height * f.size * 1.35 + pady*2));
+      el.style.minHeight=px+"px";
+      if(el.tagName==="BUTTON") el.style.height=px+"px";
+    }
   }
   if(o.wraplength) el.style.maxWidth=Math.max(100,_tkPx(o.wraplength))+"px";
   if(o.borderwidth || o.bd) el.style.borderWidth=Math.max(0,_tkPx(o.borderwidth || o.bd))+"px";
@@ -5937,6 +6007,107 @@ async function _tkSendCall(ref,args){
       body:JSON.stringify({type:"call",ref,args:args||[]})
     });
   }catch(e){}
+}
+function _tkMarginFromPad(val){
+  if(val == null) return "";
+  if(Array.isArray(val) && val.length >= 2) return `${Math.max(0,_tkPx(val[0]))}px ${Math.max(0,_tkPx(val[1]))}px`;
+  const n = Math.max(0, _tkPx(val));
+  return n ? `${n}px` : "";
+}
+function _tkApplyLayoutPad(el, box){
+  if(!box) return;
+  if(box.padx != null){
+    const mx = Array.isArray(box.padx) ? `${Math.max(0,_tkPx(box.padx[0]))}px` : `${Math.max(0,_tkPx(box.padx))}px`;
+    const mx2 = Array.isArray(box.padx) && box.padx.length>1 ? `${Math.max(0,_tkPx(box.padx[1]))}px` : mx;
+    el.style.marginLeft = mx; el.style.marginRight = mx2;
+  }
+  if(box.pady != null){
+    const my = Array.isArray(box.pady) ? `${Math.max(0,_tkPx(box.pady[0]))}px` : `${Math.max(0,_tkPx(box.pady))}px`;
+    const my2 = Array.isArray(box.pady) && box.pady.length>1 ? `${Math.max(0,_tkPx(box.pady[1]))}px` : my;
+    el.style.marginTop = my; el.style.marginBottom = my2;
+  }
+}
+function _tkGridTemplate(count, cfg){
+  const entries = cfg ? Object.entries(cfg) : [];
+  const hasWeight = entries.some(([, v]) => Number(v && v.weight || 0) > 0);
+  const parts = [];
+  for(let i=0;i<count;i++){
+    const c = cfg ? cfg[String(i)] : null;
+    const w = Number(c && c.weight || 0);
+    const ms = Math.max(0, Number(c && c.minsize || 0));
+    if(w > 0) parts.push(`minmax(${ms}px, ${w}fr)`);
+    else if(hasWeight) parts.push(ms > 0 ? `minmax(${ms}px, auto)` : "auto");
+    else parts.push(ms > 0 ? `minmax(${ms}px, 1fr)` : "minmax(0, 1fr)");
+  }
+  return parts.join(" ");
+}
+function _tkSyncSelectOptions(el, vals, currentText){
+  const list = Array.isArray(vals) ? vals.map(v => String(v)) : [];
+  const cur = String(currentText == null ? "" : currentText);
+  if(cur && !list.includes(cur)) list.unshift(cur);
+  el.innerHTML = "";
+  list.forEach(v => {
+    const o = document.createElement("option");
+    o.value = v; o.textContent = v;
+    if(v === cur) o.selected = true;
+    el.appendChild(o);
+  });
+  if(cur) el.value = cur;
+}
+function _tkSyncTreeRows(wrap, w){
+  const table = wrap.querySelector("table.tk-tree");
+  if(!table) return;
+  const thead = table.querySelector("thead"), tbody = table.querySelector("tbody");
+  const headers = Array.isArray(w.headers) ? w.headers : [];
+  thead.innerHTML = "";
+  if(headers.length){
+    const tr = document.createElement("tr");
+    headers.forEach(h => {
+      const th = document.createElement("th");
+      th.textContent = String(h == null ? "" : h);
+      tr.appendChild(th);
+    });
+    thead.appendChild(tr);
+  }
+  const sel = new Set((w.selection || []).map(String));
+  tbody.innerHTML = "";
+  (w.rows || []).forEach(r => {
+    const tr = document.createElement("tr");
+    if(sel.has(String(r.iid))) tr.classList.add("sel");
+    tr.onclick = () => _tkSendCall(w._set, [r.iid]);
+    const vals = Array.isArray(r.vals) ? r.vals : [];
+    const colCount = Math.max(headers.length, vals.length);
+    for(let i=0;i<colCount;i++){
+      const td = document.createElement("td");
+      td.textContent = String(vals[i] == null ? "" : vals[i]);
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  });
+}
+function _tkSyncNotebookTabs(el, w){
+  const bar = el.querySelector(":scope > .tk-nb-tabs");
+  if(!bar) return;
+  bar.innerHTML = "";
+  const tabs = Array.isArray(w.tabs) ? w.tabs : [];
+  const activeId = w.activeTab != null ? String(w.activeTab) : (tabs[0] ? String(tabs[0].wid) : "");
+  tabs.forEach(t => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "tk-nb-tab" + (String(t.wid) === activeId ? " active" : "");
+    btn.textContent = String(t.text || "تبويب");
+    btn.onclick = () => _tkSendCall(w._tab_cmd, [t.wid]);
+    bar.appendChild(btn);
+  });
+  const body = el.querySelector(":scope > .tk-nb-body");
+  if(body && tabs.length){
+    [...body.children].forEach(ch => {
+      const chWid = ch.dataset ? String(ch.dataset.wid || "") : "";
+      if(tabs.some(t => String(t.wid) === chWid)){
+        ch.hidden = chWid !== activeId;
+      }
+    });
+  }
 }
 function _tkCreateWidget(w){
   let el=null, childBox=null;
@@ -5962,22 +6133,57 @@ function _tkCreateWidget(w){
     });
     const label=document.createElement("span"); label.textContent=text;
     el.append(input,label);
+  } else if(kind==="combobox" && ((Array.isArray(w.values) && w.values.length) || String(w.state||"").toLowerCase()==="readonly")){
+    el=document.createElement("select"); el.className="tkw entryw"; el.setAttribute("dir","auto");
+    _tkSyncSelectOptions(el, w.values||[], text);
+    el.onchange=()=>_tkSendCall(w._set,[el.value]);
+  } else if(kind==="spinbox" && Array.isArray(w.values) && w.values.length){
+    el=document.createElement("select"); el.className="tkw entryw"; el.setAttribute("dir","auto");
+    _tkSyncSelectOptions(el, w.values, text);
+    el.onchange=()=>_tkSendCall(w._set,[el.value]);
   } else if(["entry","ttk_entry","combobox","spinbox"].includes(kind)){
     el=document.createElement("input"); el.className="tkw entryw";
     el.value=text; el.setAttribute("dir","auto");
     if(kind==="spinbox"){
-      el.type="number"; if(w.from_!=null) el.min=w.from_; if(w.to!=null) el.max=w.to;
+      el.type="number";
+      if(w.from_!=null) el.min=w.from_;
+      if(w.to!=null) el.max=w.to;
+      el.step=Number(w.increment)||1;
     } else el.type="text";
     _tkBindTextSync(el, w);
   } else if(kind==="text"){
     el=document.createElement("textarea"); el.className="tkw textw"; el.value=text; el.setAttribute("dir","auto");
     _tkBindTextSync(el, w);
   } else if(kind==="listbox"){
-    el=document.createElement("select"); el.className="tkw entryw"; el.multiple=!!w.selectmode && w.selectmode!=="browse";
-    (w.items||[]).forEach(v=>{const o=document.createElement("option");o.textContent=String(v);el.appendChild(o);});
+    el=document.createElement("select"); el.className="tkw entryw"; el.size=Math.max(3,Math.min(8,Number(w.height)||4));
+    el.multiple=!!w.selectmode && !["browse","single"].includes(String(w.selectmode).toLowerCase());
+    const selSet=new Set((w.selection||[]).map(Number));
+    (w.items||[]).forEach((v,idx)=>{const o=document.createElement("option");o.textContent=String(v);if(selSet.has(idx))o.selected=true;el.appendChild(o);});
+    el.onchange=()=>{
+      const idxs=[...el.options].map((o,idx)=>o.selected?idx:-1).filter(idx=>idx>=0);
+      _tkSendCall(w._set,[el.multiple?idxs:(idxs[0]??0)]);
+    };
+  } else if(kind==="progressbar"){
+    el=document.createElement("progress"); el.className="tkw progw";
+    el.max=Math.max(1,Number(w.maximum||100));
+    el.value=Math.max(0,Number(w.value||0));
+  } else if(kind==="separator"){
+    el=document.createElement("hr"); el.className="tkw tk-sep"+(String(w.orient||"").toLowerCase()==="vertical"?" vert":"");
+  } else if(kind==="notebook"){
+    el=document.createElement("div"); el.className="tkw tk-nb";
+    const bar=document.createElement("div"); bar.className="tk-nb-tabs";
+    childBox=document.createElement("div"); childBox.className="tk-nb-body";
+    el.append(bar,childBox);
+    _tkSyncNotebookTabs(el,w);
+  } else if(kind==="treeview"){
+    el=document.createElement("div"); el.className="tkw tk-tree-wrap";
+    const table=document.createElement("table"); table.className="tk-tree";
+    table.innerHTML="<thead></thead><tbody></tbody>";
+    el.appendChild(table);
+    _tkSyncTreeRows(el,w);
   } else if(kind==="canvas"){
     el=renderTKCanvas(w);
-  } else if(["frame","labelframe","ttk_frame","ttk_labelframe"].includes(kind)){
+  } else if(["frame","labelframe","ttk_frame","ttk_labelframe","panedwindow"].includes(kind)){
     el=document.createElement(kind.includes("labelframe")?"fieldset":"div");
     el.className="tkw tk-frame";
     if(kind.includes("labelframe")){
@@ -5990,7 +6196,7 @@ function _tkCreateWidget(w){
     el.min=Math.min(from,to); el.max=Math.max(from,to); el.step=Number(w.resolution)||1; el.value=w.value==null?from:w.value;
     el.disabled=String(w.state||"").toLowerCase()==="disabled";
     el.addEventListener("input",()=>{const v=Number(el.value);_tkSendCall(w._set,[v]);if(w._command)_tkSendCall(w._command,[v]);});
-  } else if(kind==="title" || kind==="geometry") return null;
+  } else if(["title","geometry","scrollbar","menu"].includes(kind)) return null;
   else {
     el=document.createElement("div"); el.className="tkw"; el.textContent=text||("["+kind+"]");
   }
@@ -5999,29 +6205,54 @@ function _tkCreateWidget(w){
     _tkApplyStyle(el,w,kind);
     const pack=w._pack||{};
     if(pack.expand) el.style.flexGrow="1";
-    if(pack.fill==="x" || pack.fill==="both") el.style.width="100%";
+    if(pack.fill==="x" || pack.fill==="both"){
+      if(kind==="canvas"){ el.style.maxWidth="100%"; el.style.height="auto"; el.style.alignSelf="stretch"; }
+      else if(!pack.side || pack.side==="top" || pack.side==="bottom") el.style.alignSelf="stretch";
+      else el.style.width="100%";
+    }
     if(pack.fill==="y" || pack.fill==="both") el.style.alignSelf="stretch";
-    if(pack.side==="left" || pack.side==="right") el.style.flex="0 0 auto";
-    if(pack._hidden || (w._grid||{})._hidden || (w._place||{})._hidden) el.hidden=true;
+    if(pack.side==="left" || pack.side==="right") el.style.flex=pack.expand?"1 1 0":"0 0 auto";
+    _tkApplyLayoutPad(el, pack);
+    _tkApplyLayoutPad(el, w._grid);
+    if(pack._hidden || (w._grid||{})._hidden || (w._place||{})._hidden || w._hidden) el.hidden=true;
   }
-  return {el,childBox,kind};
+  return {el,childBox,kind,spec:w};
 }
-function _tkLayoutChildren(container,records,byParent,map){
+function _tkLayoutChildren(container,records,byParent,map,parentSpec){
   if(!container) return;
-  const grid=records.length>0 && records.every(w=>w._grid && Object.keys(w._grid).length && !w._grid._hidden);
-  if(grid){
-    const cols=Math.max(1,...records.map(w=>Number((w._grid||{}).column||0)+Number((w._grid||{}).columnspan||1)));
-    container.classList.add("tk-grid"); container.style.setProperty("--tk-cols",cols);
-    records.forEach(w=>{
+  const gridKids=records.filter(w=>w._grid && Object.keys(w._grid).length && !w._grid._hidden);
+  const placeKids=records.filter(w=>w._place && Object.keys(w._place).length && !w._place._hidden);
+  const packKids=records.filter(w=>!(w._grid && Object.keys(w._grid).length && !w._grid._hidden) && !(w._place && Object.keys(w._place).length && !w._place._hidden));
+  if(gridKids.length>0 && packKids.length===0){
+    const cols=Math.max(1,...gridKids.map(w=>Number((w._grid||{}).column||0)+Number((w._grid||{}).columnspan||1)));
+    const rows=Math.max(1,...gridKids.map(w=>Number((w._grid||{}).row||0)+Number((w._grid||{}).rowspan||1)));
+    container.classList.add("tk-grid");
+    container.style.setProperty("--tk-cols",cols);
+    container.style.gridTemplateColumns=_tkGridTemplate(cols, parentSpec && parentSpec._col_cfg);
+    if(parentSpec && parentSpec._row_cfg && Object.keys(parentSpec._row_cfg).length){
+      container.style.gridTemplateRows=_tkGridTemplate(rows, parentSpec._row_cfg);
+    }
+    gridKids.forEach(w=>{
       const rec=map.get(String(w.wid)); if(!rec||!rec.el) return;
-      const g=w._grid||{}; rec.el.style.gridRow=(Number(g.row||0)+1)+"/span "+Math.max(1,Number(g.rowspan||1));
+      const g=w._grid||{};
+      rec.el.style.gridRow=(Number(g.row||0)+1)+"/span "+Math.max(1,Number(g.rowspan||1));
       rec.el.style.gridColumn=(Number(g.column||0)+1)+"/span "+Math.max(1,Number(g.columnspan||1));
-      if(g.sticky && String(g.sticky).match(/[ew]/i)) rec.el.style.width="100%";
+      const st=String(g.sticky||"").toLowerCase();
+      if(/[ew]/.test(st)){
+        if(st.includes("e") && st.includes("w")){ rec.el.style.justifySelf="stretch"; rec.el.style.width="100%"; }
+        else if(st.includes("e")) rec.el.style.justifySelf="end";
+        else rec.el.style.justifySelf="start";
+      }
+      if(/[ns]/.test(st)){
+        if(st.includes("n") && st.includes("s")) rec.el.style.alignSelf="stretch";
+        else if(st.includes("n")) rec.el.style.alignSelf="start";
+        else rec.el.style.alignSelf="end";
+      }
       container.appendChild(rec.el);
     });
   } else {
     let row=null, rowSide="";
-    records.forEach(w=>{
+    [...packKids, ...gridKids].forEach(w=>{
       const rec=map.get(String(w.wid)); if(!rec||!rec.el || rec.el.hidden) return;
       const side=String((w._pack||{}).side||"top").toLowerCase();
       if(side==="left" || side==="right"){
@@ -6035,11 +6266,35 @@ function _tkLayoutChildren(container,records,byParent,map){
       }
     });
   }
+  if(placeKids.length>0){
+    container.style.position="relative";
+    if(!container.style.minHeight) container.style.minHeight="160px";
+    placeKids.forEach(w=>{
+      const rec=map.get(String(w.wid)); if(!rec||!rec.el) return;
+      const pl=w._place||{};
+      rec.el.style.position="absolute";
+      rec.el.style.left=pl.relx!=null?(Number(pl.relx)*100)+"%":(_tkPx(pl.x)+"px");
+      rec.el.style.top=pl.rely!=null?(Number(pl.rely)*100)+"%":(_tkPx(pl.y)+"px");
+      if(pl.relwidth!=null) rec.el.style.width=(Number(pl.relwidth)*100)+"%";
+      else if(pl.width!=null) rec.el.style.width=_tkPx(pl.width)+"px";
+      if(pl.relheight!=null) rec.el.style.height=(Number(pl.relheight)*100)+"%";
+      else if(pl.height!=null) rec.el.style.height=_tkPx(pl.height)+"px";
+      const anc=String(pl.anchor||"nw").toLowerCase();
+      const tx=anc.includes("e")?"-100%":(anc==="center"||anc==="n"||anc==="s")?"-50%":"0";
+      const ty=anc.includes("s")?"-100%":(anc==="center"||anc==="e"||anc==="w")?"-50%":"0";
+      if(tx!=="0" || ty!=="0") rec.el.style.transform=`translate(${tx}, ${ty})`;
+      container.appendChild(rec.el);
+    });
+  }
+  if(parentSpec && String(parentSpec.kind||"").toLowerCase()==="notebook"){
+    const nbEl = container.parentElement;
+    if(nbEl) _tkSyncNotebookTabs(nbEl, parentSpec);
+  }
   records.forEach(w=>{
     const rec=map.get(String(w.wid));
     if(rec && rec.childBox){
       const kids=byParent.get(String(w.wid))||[];
-      _tkLayoutChildren(rec.childBox,kids,byParent,map);
+      _tkLayoutChildren(rec.childBox,kids,byParent,map,w);
     }
   });
 }
@@ -6077,15 +6332,23 @@ function renderTKMessageBox(p){
   const first=actions.querySelector("button"); if(first) setTimeout(()=>first.focus(),20);
 }
 function _tkStructure(win){
-  return JSON.stringify((win.widgets||[]).map(w=>[String(w.wid),String(w.kind),String(w._parent),w._pack||{},w._grid||{},w._place||{}]));
+  return JSON.stringify({
+    rootCols: (win.options&&win.options._col_cfg)||null,
+    rootRows: (win.options&&win.options._row_cfg)||null,
+    widgets: (win.widgets||[]).map(w=>[String(w.wid),String(w.kind),String(w._parent),w._pack||{},w._grid||{},w._place||{},w._col_cfg||null,w._row_cfg||null])
+  });
 }
-function _tkExpectedTag(kind){
+function _tkExpectedTag(kind, w){
   kind=String(kind||"").toLowerCase();
   if(["button","ttk_button"].includes(kind)) return "BUTTON";
   if(kind==="checkbutton"||kind==="radiobutton") return "LABEL";
-  if(["entry","ttk_entry","combobox","spinbox","scale"].includes(kind)) return "INPUT";
+  if(kind==="combobox") return ((Array.isArray(w&&w.values)&&w.values.length) || String(w&&w.state||"").toLowerCase()==="readonly") ? "SELECT" : "INPUT";
+  if(kind==="spinbox") return (Array.isArray(w&&w.values)&&w.values.length) ? "SELECT" : "INPUT";
+  if(["entry","ttk_entry","scale"].includes(kind)) return "INPUT";
   if(kind==="text") return "TEXTAREA";
   if(kind==="listbox") return "SELECT";
+  if(kind==="progressbar") return "PROGRESS";
+  if(kind==="separator") return "HR";
   if(kind==="labelframe"||kind==="ttk_labelframe") return "FIELDSET";
   if(kind==="canvas") return "CANVAS";
   return "DIV";
@@ -6108,8 +6371,9 @@ function _tkPatchExisting(p,wrap){
     div.style.color=ro.fg||ro.foreground||"";
     for(const w of win.widgets||[]){
       const el=[...div.querySelectorAll("[data-wid]")].find(x=>x.dataset.wid===String(w.wid));
-      if(!el||el.tagName!==_tkExpectedTag(w.kind)) return false;
       const kind=String(w.kind||"").toLowerCase();
+      if(["title","geometry","scrollbar","menu"].includes(kind)) continue;
+      if(!el||el.tagName!==_tkExpectedTag(kind, w)) return false;
       _tkApplyStyle(el,w,kind);
       if(["button","ttk_button","label","ttk_label","message"].includes(kind)){
         const text=String(w.text==null?(kind.includes("button")?"Button":""):w.text);
@@ -6126,9 +6390,35 @@ function _tkPatchExisting(p,wrap){
             : (w.value_on!=null&&String(w.value)===String(w.value_on));
           input.onchange=()=>{const value=kind==="checkbutton"?(input.checked?(w.onvalue==null?1:w.onvalue):(w.offvalue==null?0:w.offvalue)):w.value_on;_tkSendCall(w._set,[value]);_tkSendCall(w._click,[]);};
         }
+      } else if(kind==="combobox" && el.tagName==="SELECT"){
+        if(el!==document.activeElement){
+          _tkSyncSelectOptions(el, w.values||[], w.text||"");
+        }
+        el.onchange=()=>_tkSendCall(w._set,[el.value]);
+      } else if(kind==="spinbox" && el.tagName==="SELECT"){
+        if(el!==document.activeElement) _tkSyncSelectOptions(el, w.values||[], w.text||"");
+        el.onchange=()=>_tkSendCall(w._set,[el.value]);
       } else if(["entry","ttk_entry","combobox","spinbox"].includes(kind)){
+        if(kind==="spinbox"){
+          if(w.from_!=null) el.min=w.from_;
+          if(w.to!=null) el.max=w.to;
+          el.step=Number(w.increment)||1;
+        }
         if(el!==document.activeElement && String(el.value)!==String(w.text||"")) el.value=w.text||"";
         if(el.dataset.tkRef !== String(w._set || "")) _tkBindTextSync(el, w);
+      } else if(kind==="listbox"){
+        const selSet=new Set((w.selection||[]).map(Number));
+        if(el!==document.activeElement){
+          el.innerHTML="";
+          (w.items||[]).forEach((v,idx)=>{const o=document.createElement("option");o.textContent=String(v);if(selSet.has(idx))o.selected=true;el.appendChild(o);});
+        }
+      } else if(kind==="progressbar"){
+        el.max=Math.max(1,Number(w.maximum||100));
+        el.value=Math.max(0,Number(w.value||0));
+      } else if(kind==="notebook"){
+        _tkSyncNotebookTabs(el, w);
+      } else if(kind==="treeview"){
+        _tkSyncTreeRows(el, w);
       } else if(kind==="text"){
         if(el!==document.activeElement && String(el.value)!==String(w.text||"")) el.value=w.text||"";
         if(el.dataset.tkRef !== String(w._set || "")) _tkBindTextSync(el, w);
@@ -6197,7 +6487,7 @@ function renderTK(p){
       if(!byParent.has(parent)) byParent.set(parent,[]);
       byParent.get(parent).push(w);
     });
-    _tkLayoutChildren(body,byParent.get(String(win.wid||""))||specs.filter(w=>w._parent==null||String(w._parent)===String(win.wid||"")),byParent,map);
+    _tkLayoutChildren(body,byParent.get(String(win.wid||""))||specs.filter(w=>w._parent==null||String(w._parent)===String(win.wid||"")),byParent,map,win.options);
     if(!body.children.length) body.innerHTML=`<div class="tkw" style="color:#64748b">— نافذة فارغة —</div>`;
     // حافظ على أبعاد geometry منطقيًا، وصغّر محتوى النافذة ككتلة واحدة فقط
     // عند ضيق شاشة الهاتف بدل قصّ العناصر أو إظهار نافذة صغيرة داخل فراغ كبير.
@@ -6227,7 +6517,8 @@ function renderTKCanvas(w){
   (w.items || []).forEach(it => {
     ctx.strokeStyle = it.c || "#000";
     ctx.fillStyle = it.fill || "transparent";
-    ctx.lineWidth = it.w || 1;
+    ctx.lineWidth = Number(it.w || 1);
+    ctx.setLineDash(Array.isArray(it.dash) ? it.dash.map(Number) : []);
     if(it.t === "p" && it.pts && it.pts.length){
       ctx.beginPath();
       it.pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
@@ -6237,23 +6528,40 @@ function renderTKCanvas(w){
       ctx.beginPath();
       ctx.ellipse((x1+x2)/2, (y1+y2)/2, Math.abs(x2-x1)/2, Math.abs(y2-y1)/2, 0, 0, Math.PI*2);
       if(it.fill) ctx.fill();
-      ctx.stroke();
+      if(it.c) ctx.stroke();
     } else if(it.t === "r" && it.b){
       const [x1, y1, x2, y2] = it.b;
-      if(it.fill){ ctx.fillRect(x1, y1, x2-x1, y2-y1); }
-      ctx.strokeRect(x1, y1, x2-x1, y2-y1);
+      if(it.fill) ctx.fillRect(x1, y1, x2-x1, y2-y1);
+      if(it.c) ctx.strokeRect(x1, y1, x2-x1, y2-y1);
+    } else if(it.t === "a" && it.b){
+      const [x1, y1, x2, y2] = it.b;
+      const cx=(x1+x2)/2, cy=(y1+y2)/2, rx=Math.abs(x2-x1)/2, ry=Math.abs(y2-y1)/2;
+      const st=Number(it.start||0), ext=Number(it.extent==null?90:it.extent);
+      const a0=-st*Math.PI/180, a1=-(st+ext)*Math.PI/180;
+      ctx.beginPath();
+      if(it.style==="pieslice") ctx.moveTo(cx, cy);
+      ctx.ellipse(cx, cy, rx, ry, 0, a0, a1, ext>0);
+      if(it.style==="pieslice" || it.style==="chord") ctx.closePath();
+      if(it.fill && it.style!=="arc") ctx.fill();
+      if(it.c) ctx.stroke();
     } else if(it.t === "t"){
       ctx.fillStyle = it.c || "#000";
       const f=_tkFontInfo(it.font||["Arial",12,"normal"]);
       ctx.font=`${/italic/i.test(f.style)?"italic":"normal"} ${/bold/i.test(f.style)?"700":"400"} ${f.size}px ${_fontStack(f.family)}, sans-serif`;
+      const anc=String(it.anchor||"center").toLowerCase();
+      ctx.textAlign=anc.includes("w")?"left":anc.includes("e")?"right":"center";
+      ctx.textBaseline=anc.includes("n")?"top":anc.includes("s")?"bottom":"middle";
       ctx.fillText(it.s || "", it.x, it.y);
+      ctx.textAlign="left";
+      ctx.textBaseline="alphabetic";
     } else if(it.t === "g" && it.pts){
       ctx.beginPath();
       it.pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
       ctx.closePath();
-      if(it.fill){ ctx.fill(); }
-      ctx.stroke();
+      if(it.fill) ctx.fill();
+      if(it.c) ctx.stroke();
     }
+    ctx.setLineDash([]);
   });
   return cv;
 }
@@ -7264,11 +7572,25 @@ async function createWorkspace(name){
   }catch(e){ toast("err", "خطأ اتصال", String(e)); }
 }
 
+async function refreshZipMeta(){
+  const meta = $("#setZipMeta");
+  if(!meta) return;
+  try{
+    const r = await fetch("/api/download/pymo.zip", { method: "HEAD" });
+    if(!r.ok){ meta.textContent = "غير متاح حاليًا"; return; }
+    const len = Number(r.headers.get("content-length") || 0);
+    meta.textContent = len > 0 ? `${(len / (1024 * 1024)).toFixed(1)} MB · جاهز للتحميل` : "جاهز للتحميل";
+  }catch(e){
+    meta.textContent = "جاهز للتحميل";
+  }
+}
+
 function openSettings(){
   _selHideMenu();
   _selHideHandles();
   syncSettingsUI();
   loadWorkspaces();
+  refreshZipMeta();
   const sv = $("#settingsView");
   sv.hidden = false;
   document.body.classList.add("settings-open");
@@ -7756,10 +8078,28 @@ for i in range(1, 5):
 ];
 
 let DEMO_FILTER = "all";
+let DEMOS_EXPANDED = localStorage.getItem("pyra_demos_open") === "1";
+
+function syncDemoCollapse(){
+  const btn = $("#demoProjectsToggle");
+  const body = $("#demoProjectsBody");
+  const lbl = $("#demoToggleLabel");
+  const meta = $("#demoProjectsMeta");
+  if(meta){
+    meta.textContent = `${DEMO_PROJECTS.length} نماذج جاهزة · turtle / tkinter / pygame / بايثون`;
+  }
+  if(!btn || !body) return;
+  btn.setAttribute("aria-expanded", DEMOS_EXPANDED ? "true" : "false");
+  body.hidden = !DEMOS_EXPANDED;
+  if(lbl) lbl.textContent = DEMOS_EXPANDED ? "طي النماذج" : "عرض النماذج";
+}
+
 function renderDemoProjects(){
   const grid = $("#demoGrid");
+  const cnt = $("#demoCount");
   if(!grid) return;
   const items = DEMO_FILTER === "all" ? DEMO_PROJECTS : DEMO_PROJECTS.filter(d => d.cat === DEMO_FILTER);
+  if(cnt) cnt.textContent = `${items.length} من ${DEMO_PROJECTS.length}`;
   grid.innerHTML = "";
   const catNames = { turtle: "turtle", tkinter: "tkinter", pygame: "pygame", python: "بايثون" };
   items.forEach(d => {
@@ -7768,6 +8108,7 @@ function renderDemoProjects(){
     card.innerHTML = `
       <div class="demo-card-top">
         <span class="demo-cat cat-${d.cat}">${catNames[d.cat] || d.cat}</span>
+        <span class="demo-sep" aria-hidden="true">·</span>
         <span class="demo-file"></span>
       </div>
       <h4></h4>
@@ -7819,7 +8160,28 @@ async function openDemoProject(demo, runNow){
 }
 
 function bindSettings(){
+  syncDemoCollapse();
   renderDemoProjects();
+  const demoToggle = $("#demoProjectsToggle");
+  if(demoToggle){
+    demoToggle.addEventListener("click", () => {
+      DEMOS_EXPANDED = !DEMOS_EXPANDED;
+      localStorage.setItem("pyra_demos_open", DEMOS_EXPANDED ? "1" : "0");
+      syncDemoCollapse();
+    });
+  }
+  const copyZipBtn = $("#btnCopyZipLink");
+  if(copyZipBtn){
+    copyZipBtn.addEventListener("click", async () => {
+      const fullUrl = new URL("/api/download/pymo.zip", location.origin).href;
+      try{
+        await navigator.clipboard.writeText(fullUrl);
+        toast("ok", "تم نسخ الرابط", fullUrl, 2600);
+      }catch(e){
+        toast("ok", "رابط التحميل", fullUrl, 4000);
+      }
+    });
+  }
   $$("#demoFilters .demo-filter").forEach(btn => {
     btn.addEventListener("click", () => {
       DEMO_FILTER = btn.dataset.cat || "all";
@@ -8003,5 +8365,5 @@ async function init(){
 }
 init();
 </script>
-<script src="/static/embedded-shim.js"></script></body>
+</body>
 </html>

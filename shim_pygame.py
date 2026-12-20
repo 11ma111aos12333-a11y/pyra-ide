@@ -203,8 +203,9 @@ _SCREEN = None
 _CAPTION = "PyMo Pygame"
 _FRAME_NUM = 0
 _LAST_EMIT = 0.0
-_MIN_EMIT_INTERVAL = 0.032  # ~30 FPS سلسة بدون إغراق SSE
+_MIN_EMIT_INTERVAL = 0.008  # يسمح بثبات 60+ FPS دون إسقاط إطارات Clock.tick(60)
 _CLOSED = False
+_LAST_DRAIN_CHECK = 0.0
 
 _EVENTS_FILE = os.environ.get("PYRA_UI_EVENTS", "")
 _EVENTS_OFFSET = 0
@@ -235,7 +236,7 @@ def _emit(obj):
 def reset():
     global _START_TIME, _INITIALIZED, _FONT_INIT, _SCREEN, _CAPTION
     global _FRAME_NUM, _LAST_EMIT, _CLOSED, _EVENTS_FILE, _EVENTS_OFFSET
-    global _MOUSE_VISIBLE, _KEY_REPEAT
+    global _MOUSE_VISIBLE, _KEY_REPEAT, _LAST_DRAIN_CHECK
     _START_TIME = time.monotonic()
     _INITIALIZED = False
     _FONT_INIT = False
@@ -244,6 +245,7 @@ def reset():
     _FRAME_NUM = 0
     _LAST_EMIT = 0.0
     _CLOSED = False
+    _LAST_DRAIN_CHECK = 0.0
     _EVENTS_FILE = os.environ.get("PYRA_UI_EVENTS", "")
     _EVENTS_OFFSET = 0
     _EVENT_QUEUE.clear()
@@ -259,76 +261,84 @@ def reset():
     _IMG_CACHE.clear()
 
 
-def _check_stop_and_drain():
-    """قراءة أحداث لوحة المفاتيح والماوس واللمس وإغلاق النافذة من الواجهة."""
-    global _EVENTS_OFFSET, _CLOSED
+def _check_stop_and_drain(force=False):
+    """قراءة أحداث لوحة المفاتيح والماوس واللمس وإغلاق النافذة من الواجهة بأقل كلفة."""
+    global _EVENTS_OFFSET, _CLOSED, _LAST_DRAIN_CHECK
+    now = time.monotonic()
+    if not force and (now - _LAST_DRAIN_CHECK) < 0.005:
+        return
+    _LAST_DRAIN_CHECK = now
+
     if _EVENTS_FILE and os.path.exists(_EVENTS_FILE + ".stop"):
         if not _CLOSED:
             _CLOSED = True
             _EVENT_QUEUE.append(Event(QUIT))
         return
-    if not _EVENTS_FILE:
-        return
-    try:
-        if not os.path.exists(_EVENTS_FILE):
-            return
-        with open(_EVENTS_FILE, "r", encoding="utf-8", errors="replace") as f:
-            f.seek(_EVENTS_OFFSET)
-            chunk = f.read()
-            _EVENTS_OFFSET = f.tell()
-    except OSError:
-        return
-    if not chunk:
-        return
-    for raw in chunk.splitlines():
-        raw = raw.strip()
-        if not raw:
-            continue
+
+    chunk = ""
+    if _EVENTS_FILE:
         try:
-            ev = json.loads(raw)
-        except Exception:
-            continue
-        kind = ev.get("kind")
-        if kind == "close":
-            if not _CLOSED:
-                _CLOSED = True
-                _EVENT_QUEUE.append(Event(QUIT))
-        elif kind == "pg_key":
-            code = ev.get("code", "")
-            down = bool(ev.get("down", False))
-            k, uni = _map_browser_key(code)
-            if k == K_UNKNOWN:
+            st = os.stat(_EVENTS_FILE)
+            sz = st.st_size
+            if sz < _EVENTS_OFFSET:
+                _EVENTS_OFFSET = 0
+            if sz > _EVENTS_OFFSET:
+                with open(_EVENTS_FILE, "r", encoding="utf-8", errors="replace") as f:
+                    f.seek(_EVENTS_OFFSET)
+                    chunk = f.read()
+                    _EVENTS_OFFSET = f.tell()
+        except OSError:
+            pass
+
+    if chunk:
+        for raw in chunk.splitlines():
+            raw = raw.strip()
+            if not raw:
                 continue
-            if down:
-                if k not in _PRESSED_KEYS:
-                    _PRESSED_KEYS.add(k)
-                    _EVENT_QUEUE.append(Event(KEYDOWN, key=k, unicode=uni, mod=_get_mods()))
-            else:
-                _PRESSED_KEYS.discard(k)
-                _EVENT_QUEUE.append(Event(KEYUP, key=k, unicode="", mod=_get_mods()))
-        elif kind == "pg_mouse":
-            action = ev.get("action", "")
-            x = int(round(float(ev.get("x", 0))))
-            y = int(round(float(ev.get("y", 0))))
-            btn = int(ev.get("btn", 1) or 1)
-            rel = (x - _MOUSE_LAST_POS[0], y - _MOUSE_LAST_POS[1])
-            _MOUSE_REL[0] += rel[0]
-            _MOUSE_REL[1] += rel[1]
-            _MOUSE_LAST_POS[0], _MOUSE_LAST_POS[1] = x, y
-            _MOUSE_POS[0], _MOUSE_POS[1] = x, y
-            bi = max(0, min(2, btn - 1))
-            if action == "down":
-                _MOUSE_BUTTONS[bi] = True
-                _EVENT_QUEUE.append(Event(MOUSEBUTTONDOWN, pos=(x, y), button=btn))
-            elif action == "up":
-                _MOUSE_BUTTONS[bi] = False
-                _EVENT_QUEUE.append(Event(MOUSEBUTTONUP, pos=(x, y), button=btn))
-            elif action == "move":
-                _EVENT_QUEUE.append(
-                    Event(MOUSEMOTION, pos=(x, y), rel=rel, buttons=tuple(1 if b else 0 for b in _MOUSE_BUTTONS))
-                )
+            try:
+                ev = json.loads(raw)
+            except Exception:
+                continue
+            kind = ev.get("kind")
+            if kind == "close":
+                if not _CLOSED:
+                    _CLOSED = True
+                    _EVENT_QUEUE.append(Event(QUIT))
+            elif kind == "pg_key":
+                code = ev.get("code", "")
+                down = bool(ev.get("down", False))
+                k, uni = _map_browser_key(code)
+                if k == K_UNKNOWN:
+                    continue
+                if down:
+                    if k not in _PRESSED_KEYS:
+                        _PRESSED_KEYS.add(k)
+                        _EVENT_QUEUE.append(Event(KEYDOWN, key=k, unicode=uni, mod=_get_mods()))
+                else:
+                    _PRESSED_KEYS.discard(k)
+                    _EVENT_QUEUE.append(Event(KEYUP, key=k, unicode="", mod=_get_mods()))
+            elif kind == "pg_mouse":
+                action = ev.get("action", "")
+                x = int(round(float(ev.get("x", 0))))
+                y = int(round(float(ev.get("y", 0))))
+                btn = int(ev.get("btn", 1) or 1)
+                rel = (x - _MOUSE_LAST_POS[0], y - _MOUSE_LAST_POS[1])
+                _MOUSE_REL[0] += rel[0]
+                _MOUSE_REL[1] += rel[1]
+                _MOUSE_LAST_POS[0], _MOUSE_LAST_POS[1] = x, y
+                _MOUSE_POS[0], _MOUSE_POS[1] = x, y
+                bi = max(0, min(2, btn - 1))
+                if action == "down":
+                    _MOUSE_BUTTONS[bi] = True
+                    _EVENT_QUEUE.append(Event(MOUSEBUTTONDOWN, pos=(x, y), button=btn))
+                elif action == "up":
+                    _MOUSE_BUTTONS[bi] = False
+                    _EVENT_QUEUE.append(Event(MOUSEBUTTONUP, pos=(x, y), button=btn))
+                elif action == "move":
+                    _EVENT_QUEUE.append(
+                        Event(MOUSEMOTION, pos=(x, y), rel=rel, buttons=tuple(1 if b else 0 for b in _MOUSE_BUTTONS))
+                    )
     # مؤقتات المستخدم
-    now = time.monotonic()
     for etype, spec in list(_TIMERS.items()):
         interval_s, nxt = spec
         if now >= nxt:
@@ -1120,7 +1130,7 @@ def _build_event_module():
     mod = _make_module("pygame.event")
     def get(eventtype=None, pump=True, exclude=None):
         if pump:
-            _check_stop_and_drain()
+            _check_stop_and_drain(force=True)
         if not _EVENT_QUEUE:
             return []
         if eventtype is None:
@@ -1145,13 +1155,13 @@ def _build_event_module():
             evs = get()
             if evs:
                 return evs[0]
-            time.sleep(0.02)
+            time.sleep(0.015)
         return Event(0)
-    def pump(): _check_stop_and_drain()
+    def pump(): _check_stop_and_drain(force=True)
     def post(ev): _EVENT_QUEUE.append(ev)
     def clear(eventtype=None): get(eventtype)
     def peek(eventtype=None):
-        _check_stop_and_drain()
+        _check_stop_and_drain(force=True)
         if eventtype is None:
             return bool(_EVENT_QUEUE)
         want = set(eventtype) if isinstance(eventtype, (list, tuple, set)) else {eventtype}
@@ -1206,6 +1216,7 @@ def _build_time_module():
     class Clock:
         def __init__(self):
             self._last = time.monotonic()
+            self._target_t = None
             self._dt_ms = 16
             self._samples = []
 
@@ -1213,21 +1224,25 @@ def _build_time_module():
             now = time.monotonic()
             if framerate and framerate > 0:
                 target = 1.0 / float(framerate)
-                elapsed = now - self._last
-                remain = target - elapsed
+                if self._target_t is None or (now - self._target_t) > max(0.05, target * 2.0):
+                    self._target_t = now + target
+                else:
+                    self._target_t += target
+                remain = self._target_t - now
                 if remain > 0:
-                    # نوم متقطع لملاحظة إشارة الإيقاف فورًا
-                    end = time.monotonic() + remain
-                    while time.monotonic() < end:
-                        if _EVENTS_FILE and os.path.exists(_EVENTS_FILE + ".stop"):
+                    while True:
+                        rem = self._target_t - time.monotonic()
+                        if rem <= 0:
                             break
-                        time.sleep(min(0.015, max(0.0, end - time.monotonic())))
+                        if rem >= 0.025 and _EVENTS_FILE and os.path.exists(_EVENTS_FILE + ".stop"):
+                            break
+                        time.sleep(min(0.02, rem))
                 now = time.monotonic()
             dt = max(0.0001, now - self._last)
             self._last = now
             self._dt_ms = int(round(dt * 1000))
             self._samples.append(dt)
-            if len(self._samples) > 10:
+            if len(self._samples) > 15:
                 self._samples.pop(0)
             return self._dt_ms
 
