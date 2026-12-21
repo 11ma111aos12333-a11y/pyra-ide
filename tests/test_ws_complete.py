@@ -226,6 +226,43 @@ class TestWsComplete(unittest.TestCase):
         self.assertEqual(m_sig["signatures"][0]["text"], "attack(target, power=10)")
         self.assertEqual(m_sig["signatures"][0]["params"], ["target", "power"])
 
+    def test_server_fallback_and_resolve_ws_readonly(self):
+        self._write("snake_classes.py", "class Game:\n    def run(self):\n        pass\n")
+        import pyra_server as srv
+        orig_ws = srv.WS
+        try:
+            srv.WS = self.ws
+            self.assertTrue(srv._fallback_is_ws_module(self.ws, "snake_classes"))
+            self.assertFalse(srv._fallback_is_ws_module(self.ws, "nonexistent_mod"))
+            self.assertIn("snake_classes", srv._fallback_list_ws_modules(self.ws))
+            # Passing the active absolute path should return WS without creating .pyra_write_test
+            self.assertEqual(srv._resolve_req_ws({"ws": [self.ws]}), self.ws)
+            self.assertFalse(os.path.exists(os.path.join(self.ws, ".pyra_write_test")))
+            # Invalid non-traversal ws string falls back to active WS instead of None
+            self.assertEqual(srv._resolve_req_ws({"ws": ["bad..name/!@#"]}), self.ws)
+            # Traversal attempt must be rejected
+            self.assertIsNone(srv._resolve_req_ws({"ws": ["../secret"]}))
+            # Verify realpath symlink check works in safe_ws
+            self.assertTrue(srv.safe_ws("snake_classes.py").endswith("snake_classes.py"))
+        finally:
+            srv.WS = orig_ws
+
+    def test_pygame_partial_blit_and_compact_coords(self):
+        import shim_pygame
+        shim_pygame.reset()
+        pg = shim_pygame.install()
+        screen = pg.display.set_mode((200, 150))
+        overlay = pg.Surface((80, 60), pg.SRCALPHA)
+        overlay.fill((0, 0, 0, 160))
+        screen.blit(overlay, (10, 20))
+        pg.draw.rect(screen, (70, 200, 90), pg.Rect(4, 8, 26, 26).inflate(-4, -4), border_radius=8)
+        last_fill = screen._ops[1]
+        self.assertEqual(last_fill[0], "r")
+        self.assertEqual(last_fill[2:6], [10, 20, 80, 60])
+        self.assertEqual(screen._ops[2], ["r", "rgb(70,200,90)", 6, 10, 22, 22, 0, 8])
+        # Verify ints (not floats like 6.0) for compact JSON frames
+        self.assertIsInstance(screen._ops[2][2], int)
+
 
 if __name__ == "__main__":
     unittest.main()

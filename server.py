@@ -1058,6 +1058,46 @@ def _get_ws_complete():
         return None
 
 
+def _fallback_is_ws_module(ws_dir, mod_name):
+    if not ws_dir or not mod_name:
+        return False
+    parts = [p for p in str(mod_name).split(".") if p]
+    if not parts or not all(p.isidentifier() for p in parts):
+        return False
+    try:
+        real_root = os.path.realpath(ws_dir)
+        base = os.path.join(real_root, *parts)
+        for cand in (base + ".py", os.path.join(base, "__init__.py")):
+            rc = os.path.realpath(cand)
+            if rc.startswith(real_root + os.sep) and os.path.isfile(rc):
+                return True
+    except Exception:
+        return False
+    return False
+
+
+def _fallback_list_ws_modules(ws_dir):
+    if not ws_dir:
+        return []
+    out = []
+    try:
+        real_root = os.path.realpath(ws_dir)
+        for entry in os.scandir(real_root):
+            nm = entry.name
+            if nm.startswith("."):
+                continue
+            if entry.is_file(follow_symlinks=False) and nm.endswith(".py"):
+                stem = nm[:-3]
+                if stem != "__init__" and stem.isidentifier():
+                    out.append(stem)
+            elif entry.is_dir(follow_symlinks=False) and nm.isidentifier():
+                if os.path.isfile(os.path.join(entry.path, "__init__.py")):
+                    out.append(nm)
+    except Exception:
+        return []
+    return sorted(set(out), key=str.lower)
+
+
 def _resolve_req_ws_dir():
     raw = request.args.get("ws", "").strip()
     if not raw:
@@ -1084,7 +1124,7 @@ def api_modules():
         MODULES_CACHE["names"] = sorted(names, key=str.lower)
     ws_dir = _resolve_req_ws_dir()
     wsc = _get_ws_complete()
-    ws_mods = wsc.list_ws_modules(ws_dir) if (wsc and ws_dir) else []
+    ws_mods = (wsc.list_ws_modules(ws_dir) if wsc else _fallback_list_ws_modules(ws_dir)) if ws_dir else []
     merged = sorted(set(MODULES_CACHE["names"]) | set(ws_mods), key=str.lower)
     return jsonify({"ok": True, "modules": merged, "workspace_modules": ws_mods})
 
@@ -1148,7 +1188,8 @@ def api_imports():
         if top in ("turtle", "tkinter", "Tkinter", "builtins", "__future__"):
             out[raw] = {"installed": True, "stdlib": True, "error": None}
             continue
-        if wsc and ws_dir and (wsc.is_ws_module(ws_dir, raw) or wsc.is_ws_module(ws_dir, top)):
+        if ws_dir and ((wsc and (wsc.is_ws_module(ws_dir, raw) or wsc.is_ws_module(ws_dir, top)))
+                       or _fallback_is_ws_module(ws_dir, raw) or _fallback_is_ws_module(ws_dir, top)):
             out[raw] = {"installed": True, "stdlib": False, "local": True, "error": None}
             continue
         stdlib = top in getattr(sys, "stdlib_module_names", ())

@@ -115,14 +115,65 @@ def _get_ws_complete():
         return None
 
 
+def _fallback_is_ws_module(ws_root, mod_name):
+    """Pure-stdlib fallback to detect local .py files or packages when AST helper is unavailable."""
+    if not ws_root or not mod_name:
+        return False
+    parts = [p for p in str(mod_name).split(".") if p]
+    if not parts or not all(p.isidentifier() for p in parts):
+        return False
+    try:
+        real_root = os.path.realpath(ws_root)
+        base = os.path.join(real_root, *parts)
+        for cand in (base + ".py", os.path.join(base, "__init__.py")):
+            rc = os.path.realpath(cand)
+            if rc.startswith(real_root + os.sep) and os.path.isfile(rc):
+                return True
+    except Exception:
+        return False
+    return False
+
+
+def _fallback_list_ws_modules(ws_root):
+    """Pure-stdlib fallback to list top-level local Python modules inside ws_root."""
+    if not ws_root:
+        return []
+    out = []
+    try:
+        real_root = os.path.realpath(ws_root)
+        for entry in os.scandir(real_root):
+            nm = entry.name
+            if nm.startswith("."):
+                continue
+            if entry.is_file(follow_symlinks=False) and nm.endswith(".py"):
+                stem = nm[:-3]
+                if stem != "__init__" and stem.isidentifier():
+                    out.append(stem)
+            elif entry.is_dir(follow_symlinks=False) and nm.isidentifier():
+                if os.path.isfile(os.path.join(entry.path, "__init__.py")):
+                    out.append(nm)
+    except Exception:
+        return []
+    return sorted(set(out), key=str.lower)
+
+
 def _resolve_req_ws(q):
     raw = (q.get("ws") or [""])[0].strip()
     if not raw:
         return WS
     try:
-        return _ws_path(raw)
+        cur_real = os.path.realpath(WS)
+        if raw in ("my_workspace", ".") or raw == WS or (raw.startswith("/") and os.path.realpath(raw) == cur_real):
+            return WS
     except Exception:
+        pass
+    if ".." in raw.replace("\\", "/").split("/"):
         return None
+    try:
+        return _ws_path(raw, check_write=False)
+    except Exception:
+        # Fallback to active server workspace so transient path mismatches never hide local modules
+        return WS
 
 
 def _evict_ws_modules(ws_root, script_dir=None):
@@ -187,7 +238,7 @@ def _log(msg):
 _WS_SEG = re.compile(r"[A-Za-z0-9_\-\u0600-\u06FF ]{1,40}")
 
 
-def _custom_ws_path(raw):
+def _custom_ws_path(raw, check_write=True):
     """مسار مطلق يختاره المستخدم (داخل التطبيق أو على التخزين بعد منح الصلاحية)."""
     raw = str(raw or "").strip()
     if not raw:
@@ -200,27 +251,29 @@ def _custom_ws_path(raw):
         raise ValueError("لا تختَر مجلد بيئة بايثون الداخلي")
     if env_real.startswith(q + os.sep):
         raise ValueError("اختر مجلدًا داخل مساحة الملفات، لا مجلدًا أبًا لبيئة التطبيق")
-    try:
-        os.makedirs(q, exist_ok=True)
-    except Exception as e:
-        raise ValueError("تعذّر إنشاء المجلد: %s" % e)
+    if check_write:
+        try:
+            os.makedirs(q, exist_ok=True)
+        except Exception as e:
+            raise ValueError("تعذّر إنشاء المجلد: %s" % e)
     if not os.path.isdir(q):
         raise ValueError("المسار ليس مجلدًا")
-    probe = os.path.join(q, ".pyra_write_test")
-    try:
-        with open(probe, "w", encoding="utf-8") as f:
-            f.write("ok")
-        os.remove(probe)
-    except Exception:
-        raise ValueError("لا توجد صلاحية كتابة هنا — امنح التطبيق صلاحية جميع الملفات")
+    if check_write:
+        probe = os.path.join(q, ".pyra_write_test")
+        try:
+            with open(probe, "w", encoding="utf-8") as f:
+                f.write("ok")
+            os.remove(probe)
+        except Exception:
+            raise ValueError("لا توجد صلاحية كتابة هنا — امنح التطبيق صلاحية جميع الملفات")
     return q
 
 
-def _ws_path(name):
+def _ws_path(name, check_write=True):
     """اسم مجلد نسبي داخل الجذر، أو مسار مطلق يختاره المستخدم."""
     name = str(name or "").strip().replace("\\", "/")
     if name.startswith("/"):
-        return _custom_ws_path(name)
+        return _custom_ws_path(name, check_write=check_write)
     if name in ("", ".", "my_workspace"):
         return WS_ROOT
     parts = [p for p in name.split("/") if p not in ("", ".")]
@@ -322,8 +375,9 @@ def _signature_info(name, obj):
 
 def safe_ws(rel=""):
     os.makedirs(WS, exist_ok=True)
-    p = os.path.realpath(os.path.join(WS, rel)) if rel else os.path.realpath(WS)
-    if p != WS and not p.startswith(WS + os.sep):
+    real_ws = os.path.realpath(WS)
+    p = os.path.realpath(os.path.join(real_ws, rel)) if rel else real_ws
+    if p != real_ws and not p.startswith(real_ws + os.sep):
         raise ValueError("مسار غير مسموح")
     return p
 
@@ -1336,8 +1390,21 @@ def _shell_run(ws_root, cwd_dir, raw_cmd):
                         if acq:
                             old_cwd = os.getcwd()
                             os.chdir(cwd_dir)
+                        if EMBED_DIR not in sys.path:
+                            sys.path.insert(0, EMBED_DIR)
+                        try:
+                            import shim_tk
+                            shim_tk.install()
+                        except Exception:
+                            pass
+                        try:
+                            import shim_pygame
+                            shim_pygame.install()
+                        except Exception:
+                            pass
                         if cwd_dir not in sys.path:
                             sys.path.insert(0, cwd_dir)
+                        _evict_ws_modules(ws_root, cwd_dir)
                         exec(compile(rest[1], "<terminal>", "exec"), {"__name__": "__main__"})
                     except SystemExit as e:
                         rc = int(e.code) if isinstance(e.code, int) else 0
@@ -1373,8 +1440,27 @@ def _shell_run(ws_root, cwd_dir, raw_cmd):
                             if acq:
                                 old_cwd = os.getcwd()
                                 os.chdir(cwd_dir)
-                            if cwd_dir not in sys.path:
-                                sys.path.insert(0, cwd_dir)
+                            if EMBED_DIR not in sys.path:
+                                sys.path.insert(0, EMBED_DIR)
+                            try:
+                                import shim_tk
+                                shim_tk.install()
+                            except Exception:
+                                pass
+                            try:
+                                import shim_pygame
+                                shim_pygame.install()
+                            except Exception:
+                                pass
+                            script_dir = os.path.dirname(os.path.realpath(script_fp))
+                            for sp in (ws_root, cwd_dir, script_dir):
+                                if sp and os.path.isdir(sp):
+                                    try:
+                                        sys.path.remove(sp)
+                                    except ValueError:
+                                        pass
+                                    sys.path.insert(0, sp)
+                            _evict_ws_modules(ws_root, script_dir)
                             sys.argv = [script_fp] + rest[1:]
                             with open(script_fp, "r", encoding="utf-8", errors="replace") as f:
                                 code_s = f.read()
@@ -1590,13 +1676,18 @@ class Handler(BaseHTTPRequestHandler):
                     MODULES_CACHE["names"] = sorted(names, key=str.lower)
                 ws_root = _resolve_req_ws(q)
                 wsc = _get_ws_complete()
-                ws_mods = wsc.list_ws_modules(ws_root) if (wsc and ws_root) else []
+                ws_mods = []
+                if ws_root:
+                    ws_mods = wsc.list_ws_modules(ws_root) if wsc else _fallback_list_ws_modules(ws_root)
+                if not ws_mods and WS and WS != ws_root:
+                    ws_mods = wsc.list_ws_modules(WS) if wsc else _fallback_list_ws_modules(WS)
                 merged = sorted(set(MODULES_CACHE["names"]) | set(ws_mods), key=str.lower)
                 return self.send_json({"ok": True, "modules": merged, "workspace_modules": ws_mods})
             if p == "/api/imports":
                 names = (q.get("modules") or [""])[0]
                 ws_root = _resolve_req_ws(q)
                 wsc = _get_ws_complete()
+                ws_roots = [r for r in (ws_root, WS) if r]
                 out = {}
                 for raw in [x.strip() for x in names.split(",") if x.strip()][:40]:
                     valid = wsc.is_valid_module_name(raw) if wsc else bool(re.fullmatch(r"[A-Za-z_][\w.]*", raw))
@@ -1606,7 +1697,15 @@ class Handler(BaseHTTPRequestHandler):
                     if top in ("turtle", "tkinter", "Tkinter", "pygame", "builtins", "__future__"):
                         out[raw] = {"installed": True, "stdlib": True, "error": None}
                         continue
-                    if wsc and ws_root and (wsc.is_ws_module(ws_root, raw) or wsc.is_ws_module(ws_root, top)):
+                    is_local = False
+                    for wr in ws_roots:
+                        if wsc and (wsc.is_ws_module(wr, raw) or wsc.is_ws_module(wr, top)):
+                            is_local = True
+                            break
+                        if _fallback_is_ws_module(wr, raw) or _fallback_is_ws_module(wr, top):
+                            is_local = True
+                            break
+                    if is_local:
                         out[raw] = {"installed": True, "stdlib": False, "local": True, "error": None}
                         continue
                     stdlib = top in getattr(sys, "stdlib_module_names", ())

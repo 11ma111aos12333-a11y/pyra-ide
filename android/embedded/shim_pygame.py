@@ -460,6 +460,12 @@ def _color_str(c):
     return "#ffffff"
 
 
+def _num(v):
+    r = round(float(v), 1)
+    i = int(r)
+    return i if r == i else r
+
+
 # ────────────────────────── Rect ──────────────────────────
 class Rect:
     def __init__(self, *args):
@@ -818,18 +824,22 @@ class Surface:
         if source._text_spec:
             ts = source._text_spec
             self._ops.append([
-                "t", ts["color"], ts["text"], round(dx, 1), round(dy, 1),
+                "t", ts["color"], ts["text"], _num(dx), _num(dy),
                 ts["size"], ts.get("bg"), 1 if ts.get("bold") else 0
             ])
         elif source._img_uri:
             self._ops.append([
-                "img", source._img_uri, round(dx, 1), round(dy, 1),
-                round(source._w, 1), round(source._h, 1),
+                "img", source._img_uri, _num(dx), _num(dy),
+                _num(source._w), _num(source._h),
                 round(source._alpha / 255.0, 2) if source._alpha < 255 else 1
             ])
         elif source._ops:
+            full_same = (dx == 0 and dy == 0 and source._w == self._w and source._h == self._h)
             for op in source._ops:
-                self._ops.append(_translate_op(op, dx, dy))
+                if op[0] == "f" and not full_same:
+                    self._ops.append(["r", op[1], _num(dx), _num(dy), _num(source._w), _num(source._h), 0, 0])
+                else:
+                    self._ops.append(_translate_op(op, dx, dy))
         return Rect(dx, dy, source._w, source._h)
     def blits(self, blit_sequence, doreturn=1):
         return [self.blit(item[0], item[1]) for item in blit_sequence] if doreturn else None
@@ -980,7 +990,7 @@ def _build_draw_module():
     def circle(surface, color, center, radius, width=0, **kw):
         cx, cy = float(center[0]), float(center[1])
         r = max(0.0, float(radius))
-        surface._ops.append(["c", _color_str(color), round(cx, 1), round(cy, 1), round(r, 1), int(width)])
+        surface._ops.append(["c", _color_str(color), _num(cx), _num(cy), _num(r), int(width)])
         return Rect(cx - r, cy - r, r * 2, r * 2)
 
     def rect(surface, color, r, width=0, border_radius=-1,
@@ -992,20 +1002,20 @@ def _build_draw_module():
             cands = [x for x in (border_top_left_radius, border_top_right_radius, border_bottom_left_radius, border_bottom_right_radius) if x and x > 0]
             if cands:
                 br = max(cands)
-        surface._ops.append(["r", _color_str(color), round(rr._x, 1), round(rr._y, 1), round(rr._w, 1), round(rr._h, 1), int(width), br])
+        surface._ops.append(["r", _color_str(color), _num(rr._x), _num(rr._y), _num(rr._w), _num(rr._h), int(width), br])
         return rr
 
     def line(surface, color, start_pos, end_pos, width=1):
         x1, y1 = float(start_pos[0]), float(start_pos[1])
         x2, y2 = float(end_pos[0]), float(end_pos[1])
-        surface._ops.append(["l", _color_str(color), round(x1, 1), round(y1, 1), round(x2, 1), round(y2, 1), max(1, int(width))])
+        surface._ops.append(["l", _color_str(color), _num(x1), _num(y1), _num(x2), _num(y2), max(1, int(width))])
         return Rect(min(x1, x2), min(y1, y2), abs(x2 - x1) + width, abs(y2 - y1) + width)
 
     def aaline(surface, color, start_pos, end_pos, blend=1):
         return line(surface, color, start_pos, end_pos, 1)
 
     def lines(surface, color, closed, points, width=1):
-        pts = [[round(float(p[0]), 1), round(float(p[1]), 1)] for p in points]
+        pts = [[_num(p[0]), _num(p[1])] for p in points]
         if len(pts) >= 2:
             surface._ops.append(["ls", _color_str(color), 1 if closed else 0, pts, max(1, int(width))])
         return Rect(0, 0, 0, 0)
@@ -1014,20 +1024,20 @@ def _build_draw_module():
         return lines(surface, color, closed, points, 1)
 
     def polygon(surface, color, points, width=0):
-        pts = [[round(float(p[0]), 1), round(float(p[1]), 1)] for p in points]
+        pts = [[_num(p[0]), _num(p[1])] for p in points]
         if len(pts) >= 3:
             surface._ops.append(["p", _color_str(color), pts, int(width)])
         return Rect(0, 0, 0, 0)
 
     def ellipse(surface, color, r, width=0):
         rr = Rect(r)
-        surface._ops.append(["e", _color_str(color), round(rr._x, 1), round(rr._y, 1), round(rr._w, 1), round(rr._h, 1), int(width)])
+        surface._ops.append(["e", _color_str(color), _num(rr._x), _num(rr._y), _num(rr._w), _num(rr._h), int(width)])
         return rr
 
     def arc(surface, color, r, start_angle, stop_angle, width=1):
         rr = Rect(r)
         surface._ops.append([
-            "a", _color_str(color), round(rr._x, 1), round(rr._y, 1), round(rr._w, 1), round(rr._h, 1),
+            "a", _color_str(color), _num(rr._x), _num(rr._y), _num(rr._w), _num(rr._h),
             round(float(start_angle), 4), round(float(stop_angle), 4), max(1, int(width))
         ])
         return rr
@@ -1294,7 +1304,19 @@ def _build_font_module():
         def get_descent(self): return -int(self._size * 0.25)
         def size(self, text):
             s = str(text)
-            return (int(len(s) * self._size * 0.56), self.get_height())
+            units = 0.0
+            for ch in s:
+                if ch in " ilIjt.,:;!'|":
+                    units += 0.28
+                elif ch in "mwMW":
+                    units += 0.80
+                elif ch.isupper():
+                    units += 0.62
+                elif ch.isdigit():
+                    units += 0.54
+                else:
+                    units += 0.48
+            return (int(round(units * self._size)), self.get_height())
         def set_bold(self, v): self._bold = bool(v)
         def get_bold(self): return self._bold
         def set_italic(self, v): self._italic = bool(v)

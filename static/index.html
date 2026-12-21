@@ -1121,6 +1121,7 @@ input[type=range]{width:100%;accent-color:var(--acc);height:24px}
 .demo-cat.cat-turtle{color:#38BDF8}
 .demo-cat.cat-tkinter{color:#A78BFA}
 .demo-cat.cat-pygame{color:#F59E0B}
+.demo-cat.cat-class{color:#F472B6}
 .demo-cat.cat-python{color:#10B981}
 .demo-sep{color:var(--dim);flex:none}
 .demo-file{font-family:var(--mono);font-size:11px;color:var(--dim);direction:ltr;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
@@ -1589,6 +1590,7 @@ html[data-theme="light"] .shell-chip{background:#FFFFFF}
             <button type="button" class="demo-filter" data-cat="turtle">turtle</button>
             <button type="button" class="demo-filter" data-cat="tkinter">tkinter</button>
             <button type="button" class="demo-filter" data-cat="pygame">pygame</button>
+            <button type="button" class="demo-filter" data-cat="class">class</button>
             <button type="button" class="demo-filter" data-cat="python">بايثون</button>
           </div>
           <span class="demo-count" id="demoCount"></span>
@@ -3381,6 +3383,7 @@ function invalidateLocalCompletions(){
   refreshWsModules(() => {
     if(editor){
       try{ parseImports(editor.getValue(), editor.getCursor().line); }catch(e){}
+      try{ checkMissingImports(); }catch(e){}
       if(editor.hasFocus() && !_hintOpen(editor)) _maybeShowHints(editor, 0);
     }
   });
@@ -3923,8 +3926,8 @@ function scheduleImportCheck(){
 }
 
 async function checkMissingImports(){
-  const local = new Set(WORKSPACE_FILES.map(f => String(f.name || "").replace(/\.py$/, "")));
-  WS_MODULE_SET.forEach(m => local.add(m));
+  const local = new Set(WORKSPACE_FILES.map(f => String(f.name || "").trim().replace(/\.py$/i, "")));
+  WS_MODULE_SET.forEach(m => { const s = String(m || "").trim(); if(s) local.add(s); });
   const mods = [...IMPORT_MODULES].filter(m => m && !m.startsWith(".") && !local.has(m));
   // إزالة تنبيهات المكتبات التي حُذف استيرادها
   for(const m in MISSING_BANNERS){
@@ -5094,6 +5097,17 @@ $("#btnNewFile").addEventListener("click", async () => {
     if(!r.ok || d.ok === false){
       toast("err","تعذّر إنشاء الملف", d.error || "حاول مجددًا");
       return;
+    }
+    if(n.endsWith(".py")){
+      const stem = n.slice(0, -3).trim();
+      if(stem){
+        WS_MODULE_SET.add(stem);
+        if(MISSING_BANNERS[stem]){
+          try{ MISSING_BANNERS[stem].remove(); }catch(e){}
+          delete MISSING_BANNERS[stem];
+        }
+      }
+      invalidateLocalCompletions();
     }
     await openFile(n);
   }catch(err){
@@ -8516,6 +8530,318 @@ for i in range(1, 5):
     pw = "".join(secrets.choice(alphabet) for _ in range(length))
     print(f"  {i}) {pw}")
 `
+  },
+  {
+    id: "class_snake",
+    cat: "class",
+    file: "main.py",
+    title: "لعبة الثعبان بالكلاسات (Snake OOP)",
+    desc: "مشروع متعدد الملفات يفصل الكلاسات (Snake و Food و Game) في snake_classes.py ويستدعيها من main.py لاختبار الاستيراد المحلي والإكمال التلقائي.",
+    files: [
+      {
+        name: "snake_classes.py",
+        content: `"""snake_classes.py - ملف الكلاسات: Snake و Food و Game
+لا يشغّل شيئًا بنفسه، بل يتم استيراده من main.py
+"""
+import random
+import sys
+import pygame
+
+# ---------- الثوابت ----------
+CELL = 30
+COLS, ROWS = 20, 20
+HUD = 50
+WIDTH, HEIGHT = COLS * CELL, ROWS * CELL + HUD
+FPS = 60
+
+BG_1 = (30, 34, 44)
+BG_2 = (36, 40, 52)
+HUD_COLOR = (18, 20, 28)
+WHITE = (255, 255, 255)
+GRAY = (150, 155, 170)
+GREEN = (70, 200, 90)
+DARK_GREEN = (40, 150, 60)
+RED = (230, 60, 60)
+YELLOW = (255, 220, 70)
+BLACK = (0, 0, 0)
+
+
+class Snake:
+    """الثعبان: مواقع الجسم + الاتجاه + الحركة + الرسم."""
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.body = [(5, 10), (4, 10), (3, 10)]  # الرأس أولًا
+        self.direction = (1, 0)
+        self.next_direction = (1, 0)
+        self.grow_pending = 0
+
+    @property
+    def head(self):
+        return self.body[0]
+
+    def turn(self, new_dir):
+        # ممنوع الرجوع للخلف مباشرة
+        if (-new_dir[0], -new_dir[1]) != self.direction:
+            self.next_direction = new_dir
+
+    def grow(self):
+        self.grow_pending += 1
+
+    def move(self):
+        self.direction = self.next_direction
+        x, y = self.head
+        self.body.insert(0, (x + self.direction[0], y + self.direction[1]))
+        if self.grow_pending > 0:
+            self.grow_pending -= 1
+        else:
+            self.body.pop()
+
+    def hits_wall(self):
+        x, y = self.head
+        return not (0 <= x < COLS and 0 <= y < ROWS)
+
+    def hits_itself(self):
+        return self.head in self.body[1:]
+
+    def draw(self, surface):
+        for i, (x, y) in enumerate(self.body):
+            rect = pygame.Rect(x * CELL, y * CELL + HUD, CELL, CELL).inflate(-4, -4)
+            color = GREEN if i % 2 == 0 else DARK_GREEN
+            pygame.draw.rect(surface, color, rect, border_radius=8)
+        # العينان
+        hx, hy = self.head
+        cx, cy = hx * CELL + CELL // 2, hy * CELL + HUD + CELL // 2
+        dx, dy = self.direction
+        for side in (1, -1):
+            ex = cx + dx * 6 + (-dy) * 7 * side
+            ey = cy + dy * 6 + dx * 7 * side
+            pygame.draw.circle(surface, WHITE, (ex, ey), 5)
+            pygame.draw.circle(surface, BLACK, (ex + dx * 2, ey + dy * 2), 2)
+
+
+class Food:
+    """الطعام: يظهر في خانة فارغة عشوائية."""
+
+    def __init__(self, snake_body):
+        self.position = (0, 0)
+        self.respawn(snake_body)
+
+    def respawn(self, snake_body):
+        empty = [(x, y) for x in range(COLS) for y in range(ROWS) if (x, y) not in snake_body]
+        if empty:
+            self.position = random.choice(empty)
+
+    def draw(self, surface):
+        x, y = self.position
+        cx, cy = x * CELL + CELL // 2, y * CELL + HUD + CELL // 2
+        pygame.draw.circle(surface, RED, (cx, cy), CELL // 2 - 4)
+        pygame.draw.circle(surface, YELLOW, (cx - 3, cy - 4), 3)
+
+
+class Game:
+    """منسق اللعبة الرئيسي وحلقة التشغيل."""
+
+    def __init__(self):
+        pygame.init()
+        self.screen = pygame.display.set_mode((WIDTH, HEIGHT))
+        pygame.display.set_caption("Snake OOP - PyMo")
+        self.clock = pygame.time.Clock()
+        self.font = pygame.font.SysFont(None, 28)
+        self.big_font = pygame.font.SysFont(None, 48)
+        self.best = 0
+        self.restart()
+
+    def restart(self):
+        self.snake = Snake()
+        self.food = Food(self.snake.body)
+        self.score = 0
+        self.state = "playing"
+        self.move_delay = 140
+        self.last_move = pygame.time.get_ticks()
+
+    def handle_events(self):
+        key_dirs = {
+            pygame.K_UP: (0, -1),
+            pygame.K_w: (0, -1),
+            pygame.K_DOWN: (0, 1),
+            pygame.K_s: (0, 1),
+            pygame.K_LEFT: (-1, 0),
+            pygame.K_a: (-1, 0),
+            pygame.K_RIGHT: (1, 0),
+            pygame.K_d: (1, 0),
+        }
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                self.quit()
+            elif event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_ESCAPE:
+                    self.quit()
+                elif event.key == pygame.K_p and self.state in ("playing", "paused"):
+                    self.state = "paused" if self.state == "playing" else "playing"
+                elif event.key == pygame.K_RETURN and self.state in ("paused", "over"):
+                    if self.state == "paused":
+                        self.state = "playing"
+                    else:
+                        self.restart()
+                elif event.key in key_dirs and self.state == "playing":
+                    self.snake.turn(key_dirs[event.key])
+
+    def update(self):
+        if self.state != "playing":
+            return
+        now = pygame.time.get_ticks()
+        if now - self.last_move < self.move_delay:
+            return
+        self.last_move = now
+        self.snake.move()
+        if self.snake.hits_wall() or self.snake.hits_itself():
+            self.state = "over"
+            if self.score > self.best:
+                self.best = self.score
+            return
+        if self.snake.head == self.food.position:
+            self.snake.grow()
+            self.score += 1
+            if self.score > self.best:
+                self.best = self.score
+            self.move_delay = max(70, self.move_delay - 3)
+            self.food.respawn(self.snake.body)
+
+    def draw_text(self, text, font, color, center):
+        surf = font.render(text, True, color)
+        rect = surf.get_rect(center=center)
+        self.screen.blit(surf, rect)
+
+    def draw(self):
+        self.screen.fill(HUD_COLOR)
+        for y in range(ROWS):
+            for x in range(COLS):
+                col = BG_1 if (x + y) % 2 == 0 else BG_2
+                pygame.draw.rect(self.screen, col, (x * CELL, y * CELL + HUD, CELL, CELL))
+        self.food.draw(self.screen)
+        self.snake.draw(self.screen)
+        sc = self.font.render(f"Score: {self.score}", True, WHITE)
+        bs = self.font.render(f"Best: {self.best}", True, YELLOW)
+        self.screen.blit(sc, (16, 12))
+        self.screen.blit(bs, (WIDTH - bs.get_width() - 16, 12))
+        if self.state in ("paused", "over"):
+            overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+            overlay.fill((0, 0, 0, 160))
+            self.screen.blit(overlay, (0, 0))
+            title = "PAUSED" if self.state == "paused" else "GAME OVER"
+            color = YELLOW if self.state == "paused" else RED
+            self.draw_text(title, self.big_font, color, (WIDTH // 2, HEIGHT // 2 - 20))
+            self.draw_text("Press Enter to continue", self.font, GRAY, (WIDTH // 2, HEIGHT // 2 + 24))
+        pygame.display.flip()
+
+    def quit(self):
+        pygame.quit()
+        sys.exit()
+
+    def run(self):
+        while True:
+            self.handle_events()
+            self.update()
+            self.draw()
+            self.clock.tick(FPS)
+`
+      },
+      {
+        name: "main.py",
+        content: `"""main.py - يشغّل لعبة الثعبان باستدعاء Game من snake_classes.py"""
+from snake_classes import Game
+
+if __name__ == "__main__":
+    game = Game()
+    game.run()
+`
+      }
+    ]
+  },
+  {
+    id: "class_bank",
+    cat: "class",
+    file: "bank_main.py",
+    title: "نظام حسابات بنكية بالكلاسات",
+    desc: "مثال بايثون نقي متعدد الملفات يستورد الكلاسات Account و Bank من ملف bank_models.py ويطبع كشف الحساب في الطرفية.",
+    files: [
+      {
+        name: "bank_models.py",
+        content: `"""bank_models.py - نماذج الحساب البنكي والبنك (OOP)."""
+
+
+class Account:
+    """يمثل حسابًا بنكيًا بسيطًا مع إيداع وسحب وسجل عمليات."""
+
+    def __init__(self, owner, balance=0.0):
+        self.owner = owner
+        self.balance = float(balance)
+        self.history = [f"فتح الحساب برصيد {self.balance:.2f}"]
+
+    def deposit(self, amount):
+        if amount <= 0:
+            raise ValueError("المبلغ يجب أن يكون موجبًا")
+        self.balance += amount
+        self.history.append(f"+ إيداع {amount:.2f} (الرصيد: {self.balance:.2f})")
+        return self.balance
+
+    def withdraw(self, amount):
+        if amount <= 0:
+            raise ValueError("المبلغ يجب أن يكون موجبًا")
+        if amount > self.balance:
+            raise ValueError("الرصيد غير كافٍ")
+        self.balance -= amount
+        self.history.append(f"- سحب {amount:.2f} (الرصيد: {self.balance:.2f})")
+        return self.balance
+
+    def statement(self):
+        return f"الحساب: {self.owner} | الرصيد: {self.balance:.2f}"
+
+
+class Bank:
+    """يدير مجموعة من الحسابات والتحويل بينها."""
+
+    def __init__(self, name):
+        self.name = name
+        self.accounts = {}
+
+    def open_account(self, owner, initial=0.0):
+        acc = Account(owner, initial)
+        self.accounts[owner] = acc
+        return acc
+
+    def transfer(self, sender, receiver, amount):
+        self.accounts[sender].withdraw(amount)
+        self.accounts[receiver].deposit(amount)
+
+    def total_balance(self):
+        return sum(acc.balance for acc in self.accounts.values())
+`
+      },
+      {
+        name: "bank_main.py",
+        content: `"""bank_main.py - تجربة استدعاء الكلاسات المحلية."""
+from bank_models import Bank
+
+bank = Bank("بنك بايمو")
+ali = bank.open_account("أحمد", 1200)
+sara = bank.open_account("سارة", 500)
+
+ali.deposit(300)
+bank.transfer("أحمد", "سارة", 250)
+
+print(f"=== {bank.name} ===")
+for acc in bank.accounts.values():
+    print(acc.statement())
+    for line in acc.history:
+        print("  ", line)
+print(f"إجمالي أرصدة البنك: {bank.total_balance():.2f}")
+`
+      }
+    ]
   }
 ];
 
@@ -8528,7 +8854,7 @@ function syncDemoCollapse(){
   const lbl = $("#demoToggleLabel");
   const meta = $("#demoProjectsMeta");
   if(meta){
-    meta.textContent = `${DEMO_PROJECTS.length} نماذج جاهزة · turtle / tkinter / pygame / بايثون`;
+    meta.textContent = `${DEMO_PROJECTS.length} نماذج جاهزة · turtle / tkinter / pygame / class / بايثون`;
   }
   if(!btn || !body) return;
   btn.setAttribute("aria-expanded", DEMOS_EXPANDED ? "true" : "false");
@@ -8543,7 +8869,7 @@ function renderDemoProjects(){
   const items = DEMO_FILTER === "all" ? DEMO_PROJECTS : DEMO_PROJECTS.filter(d => d.cat === DEMO_FILTER);
   if(cnt) cnt.textContent = `${items.length} من ${DEMO_PROJECTS.length}`;
   grid.innerHTML = "";
-  const catNames = { turtle: "turtle", tkinter: "tkinter", pygame: "pygame", python: "بايثون" };
+  const catNames = { turtle: "turtle", tkinter: "tkinter", pygame: "pygame", class: "class", python: "بايثون" };
   items.forEach(d => {
     const card = document.createElement("article");
     card.className = "demo-card";
@@ -8561,7 +8887,10 @@ function renderDemoProjects(){
         <button type="button" class="btn btn-run btn-demo-run">فتح وتشغيل</button>
       </div>
     `;
-    card.querySelector(".demo-file").textContent = d.file;
+    const fileLabel = (Array.isArray(d.files) && d.files.length > 1)
+      ? `${d.file} + ${d.files.filter(f => f.name !== d.file).map(f => f.name).join(", ")}`
+      : d.file;
+    card.querySelector(".demo-file").textContent = fileLabel;
     card.querySelector("h4").textContent = d.title;
     card.querySelector("p").textContent = d.desc;
     if(d.requires) card.querySelector(".demo-req").textContent = d.requires;
@@ -8576,15 +8905,34 @@ async function openDemoProject(demo, runNow){
     if(state.running && runNow) await stopRun();
     if(fwOpen && runNow) closeFloatWin(false);
     if(dirty && currentFile) await saveFile(true);
-    const r = await fetch("/api/file", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ws: WS, name: demo.file, content: demo.code })
-    });
-    const d = await r.json();
-    if(!d.ok){ toast("err", "تعذّر إنشاء النموذج", d.error || ""); return; }
+    const filesToWrite = (Array.isArray(demo.files) && demo.files.length)
+      ? demo.files
+      : [{ name: demo.file, content: demo.code }];
+    for(const f of filesToWrite){
+      const r = await fetch("/api/file", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ws: WS, name: f.name, content: f.content })
+      });
+      const d = await r.json();
+      if(!d.ok){ toast("err", "تعذّر إنشاء النموذج", d.error || f.name); return; }
+      if(String(f.name || "").endsWith(".py")){
+        const stem = String(f.name).slice(0, -3).trim();
+        if(stem){
+          WS_MODULE_SET.add(stem);
+          if(MISSING_BANNERS[stem]){
+            try{ MISSING_BANNERS[stem].remove(); }catch(e){}
+            delete MISSING_BANNERS[stem];
+          }
+        }
+      }
+    }
+    invalidateLocalCompletions();
     closeSettings();
+    await refreshFiles();
     await openFile(demo.file);
+    try{ parseImports(editor.getValue()); }catch(e){}
+    try{ checkMissingImports(); }catch(e){}
     if(runNow){
       const dock = $("#dock");
       if(dock && dock.classList.contains("hidden")){
