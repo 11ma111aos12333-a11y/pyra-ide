@@ -14,9 +14,12 @@ import threading
 _SKIP_DIRS = frozenset({
     "__pycache__", "sitepkg", "tmp", "cache", "node_modules",
     "venv", ".venv", ".git", ".idea", ".vscode",
+    "Android", "DCIM", "Pictures", "Movies", "Music",
+    "Notifications", "Ringtones", "Alarms", "Podcasts", "Audiobooks",
 })
 _MAX_DEPTH = 4
 _MAX_MODULES = 300
+_MAX_ENTRIES = 600
 _MAX_FILE_BYTES = 512 * 1024
 _MAX_MOD_NAME_LEN = 160
 
@@ -85,17 +88,19 @@ def list_ws_modules(ws_root):
         return []
 
     found = set()
+    scanned = [0]
 
     def _walk(cur_dir, prefix_parts, depth):
-        if depth > _MAX_DEPTH or len(found) >= _MAX_MODULES:
+        if depth > _MAX_DEPTH or len(found) >= _MAX_MODULES or scanned[0] >= _MAX_ENTRIES:
             return
         try:
             entries = sorted(os.scandir(cur_dir), key=lambda e: e.name.lower())
         except OSError:
             return
         for entry in entries:
-            if len(found) >= _MAX_MODULES:
+            if len(found) >= _MAX_MODULES or scanned[0] >= _MAX_ENTRIES:
                 return
+            scanned[0] += 1
             nm = entry.name
             if nm.startswith(".") or nm in _SKIP_DIRS:
                 continue

@@ -3250,10 +3250,13 @@ def install():
     sys.modules["turtle"] = turbo
     sys.modules["Tkinter"] = tk
 
-    import atexit
-    atexit.register(_final_flush)
+    if not _ATEXIT_REGISTERED[0]:
+        _ATEXIT_REGISTERED[0] = True
+        import atexit
+        atexit.register(_final_flush)
 
 
+_ATEXIT_REGISTERED = [False]
 _final_flushed = [False]
 
 

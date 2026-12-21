@@ -14,7 +14,7 @@
   window.fetch = function(input, init){
     init = init || {};
     if (typeof input === 'string' && input.startsWith('/api/')){
-      if (TOKEN !== null){
+      if (TOKEN){
         init.headers = Object.assign({}, init.headers || {}, { 'X-Pyra-Token': TOKEN });
         return origFetch(input, init);
       }

@@ -263,6 +263,69 @@ class TestWsComplete(unittest.TestCase):
         # Verify ints (not floats like 6.0) for compact JSON frames
         self.assertIsInstance(screen._ops[2][2], int)
 
+    def test_fast_evict_shims_and_ui_events_tmp(self):
+        import atexit
+        import sys
+        import time
+        import pyra_server as srv
+        import shim_tk
+
+        # Repeated _ensure_shims_ready must not accumulate atexit callbacks
+        before_cb = atexit._ncallbacks()
+        for _ in range(10):
+            srv._ensure_shims_ready(do_reset=True)
+        after_cb = atexit._ncallbacks()
+        self.assertLessEqual(after_cb - before_cb, 1)
+
+        # Workspace modules are still evicted accurately when edited while skipping zip/stdlib mods
+        mod_fp = self._write("_tmp_evict_mod.py", "VAL = 1\n")
+        fake_mod = type(sys)("_tmp_evict_mod")
+        fake_mod.__file__ = mod_fp
+        sys.modules["_tmp_evict_mod"] = fake_mod
+        zip_mod = type(sys)("_tmp_zip_mod")
+        zip_mod.__file__ = "/data/user/0/com.pyra.ide/files/python/stdlib.zip/pkg/m.pyc"
+        sys.modules["_tmp_zip_mod"] = zip_mod
+        try:
+            srv._evict_ws_modules(self.ws, self.ws)
+            self.assertNotIn("_tmp_evict_mod", sys.modules)
+            self.assertIn("_tmp_zip_mod", sys.modules)
+        finally:
+            sys.modules.pop("_tmp_evict_mod", None)
+            sys.modules.pop("_tmp_zip_mod", None)
+
+        # st.ui_events should live in TMP_DIR (not inside WS)
+        script_fp = self._write("hello_fast.py", "print('OK_FAST')\n")
+        orig_ws = srv.WS
+        try:
+            srv.WS = self.ws
+            st = srv.RunState("fast1")
+            srv.run_python(st, script_fp)
+            t0 = time.perf_counter()
+            while not st.finished and (time.perf_counter() - t0) < 3.0:
+                time.sleep(0.005)
+            self.assertTrue(st.finished)
+            self.assertEqual(st.status, "done")
+            self.assertIn("OK_FAST", "".join(x["s"] for x in st.lines if x["k"] == "out"))
+            self.assertTrue(st.ui_events and st.ui_events.startswith(srv.TMP_DIR))
+            self.assertFalse(any(n.startswith(".pyra_ui_") for n in os.listdir(self.ws)))
+        finally:
+            srv.WS = orig_ws
+
+    def test_list_ws_modules_skips_android_media_dirs(self):
+        self._write("app_mod.py", "X = 1\n")
+        for skip in ("DCIM", "Android", "Pictures"):
+            d = os.path.join(self.ws, skip)
+            os.makedirs(d, exist_ok=True)
+            with open(os.path.join(d, "__init__.py"), "w", encoding="utf-8") as f:
+                f.write("")
+            with open(os.path.join(d, "ignored.py"), "w", encoding="utf-8") as f:
+                f.write("Y = 2\n")
+        mods = wsc.list_ws_modules(self.ws)
+        self.assertIn("app_mod", mods)
+        self.assertNotIn("DCIM", mods)
+        self.assertNotIn("Android", mods)
+        self.assertNotIn("Pictures", mods)
+
 
 if __name__ == "__main__":
     unittest.main()

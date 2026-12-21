@@ -176,48 +176,123 @@ def _resolve_req_ws(q):
         return WS
 
 
+_NON_WS_MOD_FILES = {}   # mf -> realpath (known outside workspace cache)
+_LAST_WS_MTIME = {}       # real_root -> st_mtime_ns
+_PROTECTED_MOD_NAMES = frozenset({
+    "pyra_server", "shim_tk", "shim_pygame", "pyra_runner",
+    "pyra_bootstrap", "pyra_colors", "pyra_pypi_top",
+    "pyra_tk_lint", "pyra_pip", "pyra_ws_complete",
+})
+_STDLIB_MOD_NAMES = frozenset(getattr(sys, "stdlib_module_names", ()))
+_STATIC_SKIP_PREFIXES = tuple(
+    p for p in (
+        os.path.realpath(LIB),
+        os.path.realpath(os.path.join(BASE, "sitepkg")),
+    ) if p
+)
+try:
+    import ctypes as _ctypes
+    _HAS_ASYNC_EXC = hasattr(getattr(_ctypes, "pythonapi", None), "PyThreadState_SetAsyncExc")
+except Exception:
+    _HAS_ASYNC_EXC = False
+
+
+def _ensure_shims_ready(do_reset=True):
+    """Ensure tkinter/turtle and pygame shims are installed once; fast-reset between runs."""
+    if EMBED_DIR not in sys.path:
+        sys.path.insert(0, EMBED_DIR)
+    try:
+        import shim_tk
+        if do_reset:
+            shim_tk.reset()
+        tk_mod = sys.modules.get("tkinter")
+        tu_mod = sys.modules.get("turtle")
+        if not (getattr(tk_mod, "__pyra_shim__", False) and getattr(tu_mod, "__pyra_shim__", False)):
+            shim_tk.install()
+    except Exception as e:
+        sys.stderr.write("[PyMo] تعذر تحميل شيم tkinter: %s\n" % e)
+    try:
+        import shim_pygame
+        if do_reset:
+            shim_pygame.reset()
+        pg_mod = sys.modules.get("pygame")
+        if not str(getattr(pg_mod, "__version__", "")).endswith("-pymo"):
+            shim_pygame.install()
+    except Exception as e:
+        sys.stderr.write("[PyMo] تعذر تحميل محرك pygame: %s\n" % e)
+
+
 def _evict_ws_modules(ws_root, script_dir=None):
     """Remove cached sys.modules entries belonging to the active workspace so edits take effect."""
     if not ws_root:
         return
-    try:
-        import importlib
-        importlib.invalidate_caches()
-    except Exception:
-        pass
     try:
         roots = [os.path.realpath(ws_root)]
         if script_dir:
             sd = os.path.realpath(script_dir)
             if sd not in roots:
                 roots.append(sd)
-        protected_names = frozenset({
-            "pyra_server", "shim_tk", "shim_pygame", "pyra_runner",
-            "pyra_bootstrap", "pyra_colors", "pyra_pypi_top",
-            "pyra_tk_lint", "pyra_pip", "pyra_ws_complete",
-        })
+        root_prefixes = tuple(r + os.sep for r in roots)
+        # Skip full importlib cache wipe unless a workspace folder mtime changed or a module is evicted
+        dir_changed = False
+        for r in roots:
+            try:
+                mt = os.stat(r).st_mtime_ns
+            except OSError:
+                mt = None
+            if _LAST_WS_MTIME.get(r) != mt:
+                _LAST_WS_MTIME[r] = mt
+                dir_changed = True
         sitepkg_real = None
         try:
             sitepkg_real = os.path.realpath(SITEPKG) if "SITEPKG" in globals() and SITEPKG else None
         except Exception:
             sitepkg_real = None
+        sitepkg_prefix = (sitepkg_real + os.sep) if sitepkg_real else None
+        static_prefixes = tuple(
+            p + os.sep for p in _STATIC_SKIP_PREFIXES
+            if not any(
+                p == r or p.startswith(rp) or r.startswith(p + os.sep)
+                for r, rp in zip(roots, root_prefixes)
+            )
+        )
         to_drop = []
         for mname, mod in list(sys.modules.items()):
-            if mname in protected_names or mname.startswith("pyra_"):
+            if (mname in _PROTECTED_MOD_NAMES
+                    or mname in _STDLIB_MOD_NAMES
+                    or mname.startswith("pyra_")):
                 continue
             mf = getattr(mod, "__file__", None)
-            if not mf:
+            if not mf or not isinstance(mf, str):
                 continue
-            try:
-                rmf = os.path.realpath(mf)
-            except Exception:
+            # Fast skip for zipimport (stdlib.zip) and known stdlib/sitepkg paths (zero syscalls)
+            if ".zip/" in mf or ".zip\\" in mf:
                 continue
-            if sitepkg_real and (rmf == sitepkg_real or rmf.startswith(sitepkg_real + os.sep)):
+            if static_prefixes and mf.startswith(static_prefixes):
                 continue
-            if any(rmf.startswith(r + os.sep) for r in roots):
+            if sitepkg_prefix and (mf == sitepkg_real or mf.startswith(sitepkg_prefix)):
+                continue
+            rmf = _NON_WS_MOD_FILES.get(mf)
+            if rmf is None:
+                try:
+                    rmf = os.path.realpath(mf)
+                except Exception:
+                    continue
+                # Only cache entries that are outside the current workspace roots
+                if not any(rmf.startswith(rp) for rp in root_prefixes):
+                    if len(_NON_WS_MOD_FILES) > 2048:
+                        _NON_WS_MOD_FILES.clear()
+                    _NON_WS_MOD_FILES[mf] = rmf
+                    continue
+            if sitepkg_prefix and (rmf == sitepkg_real or rmf.startswith(sitepkg_prefix)):
+                continue
+            if any(rmf.startswith(rp) for rp in root_prefixes):
                 to_drop.append(mname)
         for mname in to_drop:
             sys.modules.pop(mname, None)
+        if to_drop or dir_changed:
+            import importlib
+            importlib.invalidate_caches()
     except Exception:
         pass
 MAX_BODY = 8 * 1024 * 1024
@@ -609,45 +684,32 @@ def run_python(st, path):
         ERR_ROUTER.set_writer(OutWriter(st, "err"))
         builtins.input = fake_input
 
-        # إيقاف تعاوني: لا يمكن قتل خيط بايثون مباشرة، فنكسر التنفيذ عند أول
-        # استدعاء دالة بعد ضغط «إيقاف». هذا ينهي حلقات turtle/pygame فورًا.
-        def _tracer(frame, event, arg):
-            if event == "call" and st.stop_flag.is_set():
-                raise SystemExit
-            return None
-        try:
-            # sys.settrace يخص هذا الخيط فقط — لا نستخدم threading.settrace
-            # حتى لا تتأثر خيوط الخادم نفسها ويُقطع رد «إيقاف».
-            sys.settrace(_tracer)
-        except Exception:
-            pass
-        # أحداث الواجهة (نقرات/أزرار) عبر ملف — نفس آلية النسخة الكاملة
-        st.ui_events = os.path.join(WS, ".pyra_ui_%s.events" % st.rid)
+        # Avoid per-call Python sys.settrace overhead when PyThreadState_SetAsyncExc is available
+        used_tracer = False
+        if not _HAS_ASYNC_EXC:
+            def _tracer(frame, event, arg):
+                if event == "call" and st.stop_flag.is_set():
+                    raise SystemExit
+                return None
+            try:
+                sys.settrace(_tracer)
+                used_tracer = True
+            except Exception:
+                pass
+        # أحداث الواجهة (نقرات/أزرار) في TMP_DIR الداخلي السريع بدل مساحة التخزين الخارجية
+        ev_dir = TMP_DIR if (TMP_DIR and os.path.isdir(TMP_DIR)) else WS
+        st.ui_events = os.path.join(ev_dir, ".pyra_ui_%s.events" % st.rid)
         try:
             open(st.ui_events, "w").close()
-            # نظّف أي علامة إيقاف قديمة
             try:
                 os.remove(st.ui_events + ".stop")
             except OSError:
                 pass
         except Exception:
             st.ui_events = None
-        # حقن شيمات tkinter/turtle
-        try:
-            if EMBED_DIR not in sys.path:
-                sys.path.insert(0, EMBED_DIR)
-            os.environ["PYRA_UI_EVENTS"] = st.ui_events or ""
-            import shim_tk
-            shim_tk.reset()
-            shim_tk.install()
-        except Exception as e:
-            sys.stderr.write("[PyMo] تعذر تحميل شيم tkinter: %s\n" % e)
-        try:
-            import shim_pygame
-            shim_pygame.reset()
-            shim_pygame.install()
-        except Exception as e:
-            sys.stderr.write("[PyMo] تعذر تحميل محرك pygame: %s\n" % e)
+        os.environ["PYRA_UI_EVENTS"] = st.ui_events or ""
+        # حقن شيمات tkinter/turtle/pygame (تثبيت مرة واحدة وتصفير فوري بين التشغيلات)
+        _ensure_shims_ready(do_reset=True)
         g = {"__name__": "__main__", "__file__": path, "__builtins__": builtins}
         try:
             with open(path, "r", encoding="utf-8", errors="replace") as f:
@@ -698,10 +760,11 @@ def run_python(st, path):
                     sys.modules["shim_tk"]._flush_turtle_now()
             except Exception:
                 pass
-            try:
-                sys.settrace(None)
-            except Exception:
-                pass
+            if used_tracer:
+                try:
+                    sys.settrace(None)
+                except Exception:
+                    pass
             # نظّف ملفات أحداث الواجهة المؤقتة
             try:
                 ev = getattr(st, "ui_events", None)
@@ -1390,18 +1453,7 @@ def _shell_run(ws_root, cwd_dir, raw_cmd):
                         if acq:
                             old_cwd = os.getcwd()
                             os.chdir(cwd_dir)
-                        if EMBED_DIR not in sys.path:
-                            sys.path.insert(0, EMBED_DIR)
-                        try:
-                            import shim_tk
-                            shim_tk.install()
-                        except Exception:
-                            pass
-                        try:
-                            import shim_pygame
-                            shim_pygame.install()
-                        except Exception:
-                            pass
+                        _ensure_shims_ready(do_reset=False)
                         if cwd_dir not in sys.path:
                             sys.path.insert(0, cwd_dir)
                         _evict_ws_modules(ws_root, cwd_dir)
@@ -1440,18 +1492,7 @@ def _shell_run(ws_root, cwd_dir, raw_cmd):
                             if acq:
                                 old_cwd = os.getcwd()
                                 os.chdir(cwd_dir)
-                            if EMBED_DIR not in sys.path:
-                                sys.path.insert(0, EMBED_DIR)
-                            try:
-                                import shim_tk
-                                shim_tk.install()
-                            except Exception:
-                                pass
-                            try:
-                                import shim_pygame
-                                shim_pygame.install()
-                            except Exception:
-                                pass
+                            _ensure_shims_ready(do_reset=False)
                             script_dir = os.path.dirname(os.path.realpath(script_fp))
                             for sp in (ws_root, cwd_dir, script_dir):
                                 if sp and os.path.isdir(sp):
@@ -1505,6 +1546,7 @@ def _shell_run(ws_root, cwd_dir, raw_cmd):
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     disable_nagle_algorithm = True
+    timeout = 30
 
     def log_message(self, *a):
         pass
@@ -2049,13 +2091,27 @@ class Handler(BaseHTTPRequestHandler):
                     name += ".py"
                 fp = safe_ws(name)
                 if d.get("code") is not None:
-                    with open(fp, "w", encoding="utf-8") as f:
-                        f.write(str(d["code"]))
+                    new_code = str(d["code"])
+                    need_write = True
+                    if os.path.isfile(fp):
+                        try:
+                            with open(fp, "r", encoding="utf-8") as f:
+                                if f.read() == new_code:
+                                    need_write = False
+                        except Exception:
+                            need_write = True
+                    if need_write:
+                        with open(fp, "w", encoding="utf-8") as f:
+                            f.write(new_code)
                 if not os.path.isfile(fp):
                     return self.send_json({"ok": False, "error": "الملف غير موجود"}, 404)
                 rid = secrets.token_hex(6)
                 st = RunState(rid)
-                RUNS[rid] = st
+                with RUNS_LK:
+                    if len(RUNS) > 24:
+                        for old_id in [k for k, v in list(RUNS.items()) if v.finished][:len(RUNS) - 16]:
+                            RUNS.pop(old_id, None)
+                    RUNS[rid] = st
                 run_python(st, fp)
                 return self.send_json({"ok": True, "run_id": rid, "mode": "embedded"})
             if p.startswith("/api/run/") and p.endswith("/input"):
@@ -2288,13 +2344,29 @@ for i in range(1, 6):
     sp = os.path.join(BASE, "sitepkg")
     if sp not in sys.path:
         sys.path.append(sp)
+    # تنظيف ملفات أحداث الواجهة القديمة من TMP_DIR
+    try:
+        if TMP_DIR and os.path.isdir(TMP_DIR):
+            for fn in os.listdir(TMP_DIR):
+                if fn.startswith(".pyra_ui_"):
+                    try:
+                        os.remove(os.path.join(TMP_DIR, fn))
+                    except OSError:
+                        pass
+    except Exception:
+        pass
+
+
+class _FastHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
 
 
 def main():
     _log("main() entered")
     ensure_workspace()
     _log("workspace ready: " + WS)
-    srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    srv = _FastHTTPServer(("127.0.0.1", PORT), Handler)
     _log("BOUND 127.0.0.1:%d — serving" % PORT)
     sys.stderr.write("PyMo embedded server on http://127.0.0.1:%d\n" % PORT)
     sys.stderr.flush()

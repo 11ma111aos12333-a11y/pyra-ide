@@ -3357,6 +3357,7 @@ function refreshWsModules(onDone){
 }
 
 let _wsFilesSig = "";
+let _wsNamesSig = "";
 function invalidateLocalCompletions(){
   const localStems = new Set(WS_MODULE_SET);
   if(typeof WORKSPACE_FILES !== "undefined"){
@@ -3410,13 +3411,18 @@ function preloadCompletions(){
       if(m.length){ PY_ATTRS["s"] = m; PY_ATTRS["screen"] = m; PY_ATTRS["scr"] = m; }
     });
     fetchMembers("tkinter", "Tk", m => { if(m.length){ PY_ATTRS["root"] = m; PY_ATTRS["win"] = m; } });
-    // تحميل مسبق لوحدات pygame الأساسية لظهور أوامرها فورًا مثل VS Code
-    ["display","draw","event","key","mouse","font","time","sprite","transform","image","mixer","math","mask","gfxdraw"].forEach(sub => {
-      fetchMembers("pygame", sub);
-    });
-    fetchMembers("pygame", "Surface");
-    fetchMembers("pygame", "Rect");
-    fetchMembers("pygame", "Vector2");
+    // تحميل مسبق لوحدات pygame الأساسية بطلب واحد مجمّع لتخفيف الضغط على WebView
+    const pgSubs = ["display","draw","event","key","mouse","font","time","sprite","transform","image","mixer","math","mask","gfxdraw"];
+    setTimeout(() => {
+      const batch = pgSubs.map(sub => "pygame." + sub).concat(["pygame.Surface","pygame.Rect","pygame.Vector2"]);
+      fetch("/api/complete?modules=" + batch.join(",") + _wsParam()).then(r => r.json()).then(pd => {
+        if(!pd.ok || !pd.modules) return;
+        for(const full in pd.modules){
+          const sub = full.startsWith("pygame.") ? full.slice(7) : full;
+          MOD_CACHE[_ckey("pygame", sub)] = pd.modules[full] || [];
+        }
+      }).catch(() => {});
+    }, 180);
   }).catch(() => {});
 }
 
@@ -4889,18 +4895,22 @@ function renderFileList(){
   });
 }
 
-async function refreshFiles(){
+async function refreshFiles(opts){
+  const skipInvalidate = !!(opts && opts.skipInvalidate);
   try{
     const r = await fetch(`/api/files?ws=${encodeURIComponent(WS)}`);
     const d = await r.json();
     if(!d.ok) return;
     WORKSPACE_FILES = d.files || [];
-    const newSig = WS + "::" + WORKSPACE_FILES
-      .filter(f => String(f.name || "").endsWith(".py"))
+    const pyFiles = WORKSPACE_FILES.filter(f => String(f.name || "").endsWith(".py"));
+    const namesSig = WS + "::" + pyFiles.map(f => f.name).sort().join("|");
+    const newSig = WS + "::" + pyFiles
       .map(f => `${f.name}:${f.mtime || f.size || 0}`)
       .sort()
       .join("|");
+    const namesChanged = namesSig !== _wsNamesSig;
     const wsChanged = newSig !== _wsFilesSig;
+    _wsNamesSig = namesSig;
     _wsFilesSig = newSig;
     const existingNames = new Set(WORKSPACE_FILES.map(f => f.name));
     OPEN_TABS = OPEN_TABS.filter(n => existingNames.has(n));
@@ -4910,7 +4920,7 @@ async function refreshFiles(){
     renderFileList();
     renderOpenTabs();
     syncCrumbs();
-    if(wsChanged) invalidateLocalCompletions();
+    if(skipInvalidate ? namesChanged : wsChanged) invalidateLocalCompletions();
   }catch(e){ console.warn(e); }
 }
 
@@ -5515,7 +5525,6 @@ async function runCode(){
     const d = await r.json();
     if(!d.ok){ toast("err","تعذّر التشغيل", d.error); setState("خطأ","err"); return; }
     syncDirty(false);
-    refreshFiles();
     currentRun = {id: d.run_id, mode: d.mode};
     state.running = true;
     _pgLastFpsTs = 0; _pgFrameCount = 0; _pgFpsVal = 0; _pgLastFrameNum = -1; _pgLastFpsText = "";
@@ -5531,6 +5540,7 @@ async function runCode(){
     if(d.mode === "window"){
       startWindowPreview(d.run_id);
     }
+    setTimeout(() => { refreshFiles({ skipInvalidate: true }); }, 400);
   }catch(e){
     state.running = false;
     $("#btnRun").disabled = false;
