@@ -71,7 +71,7 @@ jobs:
           import zipfile, sys
           with zipfile.ZipFile("android/assets/stdlib.zip") as z:
               names = set(z.namelist())
-              for req in ("pyra_server.py", "shim_tk.py", "shim_pygame.py", "pyra_tk_lint.py", "pyra_pip.py"):
+              for req in ("pyra_server.py", "shim_tk.py", "shim_pygame.py", "pyra_tk_lint.py", "pyra_pip.py", "pyra_ws_complete.py"):
                   assert req in names, f"missing {req} in stdlib.zip"
           with zipfile.ZipFile("android/assets/pyra_env.zip") as z:
               names = set(z.namelist())

@@ -103,6 +103,72 @@ def _complete_members(mod, attr=""):
     return sorted([n for n in dir(o)
                    if not n.startswith("_") or (n.startswith("__") and n.endswith("__"))],
                   key=str.lower)
+
+
+def _get_ws_complete():
+    try:
+        if EMBED_DIR not in sys.path:
+            sys.path.insert(0, EMBED_DIR)
+        import pyra_ws_complete
+        return pyra_ws_complete
+    except Exception:
+        return None
+
+
+def _resolve_req_ws(q):
+    raw = (q.get("ws") or [""])[0].strip()
+    if not raw:
+        return WS
+    try:
+        return _ws_path(raw)
+    except Exception:
+        return None
+
+
+def _evict_ws_modules(ws_root, script_dir=None):
+    """Remove cached sys.modules entries belonging to the active workspace so edits take effect."""
+    if not ws_root:
+        return
+    try:
+        import importlib
+        importlib.invalidate_caches()
+    except Exception:
+        pass
+    try:
+        roots = [os.path.realpath(ws_root)]
+        if script_dir:
+            sd = os.path.realpath(script_dir)
+            if sd not in roots:
+                roots.append(sd)
+        protected_names = frozenset({
+            "pyra_server", "shim_tk", "shim_pygame", "pyra_runner",
+            "pyra_bootstrap", "pyra_colors", "pyra_pypi_top",
+            "pyra_tk_lint", "pyra_pip", "pyra_ws_complete",
+        })
+        sitepkg_real = None
+        try:
+            sitepkg_real = os.path.realpath(SITEPKG) if "SITEPKG" in globals() and SITEPKG else None
+        except Exception:
+            sitepkg_real = None
+        to_drop = []
+        for mname, mod in list(sys.modules.items()):
+            if mname in protected_names or mname.startswith("pyra_"):
+                continue
+            mf = getattr(mod, "__file__", None)
+            if not mf:
+                continue
+            try:
+                rmf = os.path.realpath(mf)
+            except Exception:
+                continue
+            if sitepkg_real and (rmf == sitepkg_real or rmf.startswith(sitepkg_real + os.sep)):
+                continue
+            if any(rmf.startswith(r + os.sep) for r in roots):
+                to_drop.append(mname)
+        for mname in to_drop:
+            sys.modules.pop(mname, None)
+    except Exception:
+        pass
 MAX_BODY = 8 * 1024 * 1024
 
 
@@ -534,13 +600,22 @@ def run_python(st, path):
                 src = f.read()
             code = compile(src, path, "exec")
             # اجعل الملفات النسبية (open("x.txt","w")) تُنشأ داخل مجلد المشروع
+            script_dir = os.path.dirname(os.path.realpath(path))
+            added_paths = []
             try:
                 cwd_acquired = RUN_CWD_LOCK.acquire(timeout=120)
                 if cwd_acquired:
                     old_cwd = os.getcwd()
                     os.chdir(run_ws)
-                if run_ws not in sys.path:
-                    sys.path.insert(0, run_ws)
+                for sp in (script_dir, run_ws):
+                    if sp and os.path.isdir(sp):
+                        try:
+                            sys.path.remove(sp)
+                        except ValueError:
+                            pass
+                        sys.path.insert(0, sp)
+                        added_paths.append(sp)
+                _evict_ws_modules(run_ws, script_dir)
             except Exception as e:
                 sys.stderr.write("[PyMo] cwd: %s\n" % e)
             try:
@@ -1513,16 +1588,26 @@ class Handler(BaseHTTPRequestHandler):
                     ):
                         names.add(extra)
                     MODULES_CACHE["names"] = sorted(names, key=str.lower)
-                return self.send_json({"ok": True, "modules": MODULES_CACHE["names"]})
+                ws_root = _resolve_req_ws(q)
+                wsc = _get_ws_complete()
+                ws_mods = wsc.list_ws_modules(ws_root) if (wsc and ws_root) else []
+                merged = sorted(set(MODULES_CACHE["names"]) | set(ws_mods), key=str.lower)
+                return self.send_json({"ok": True, "modules": merged, "workspace_modules": ws_mods})
             if p == "/api/imports":
                 names = (q.get("modules") or [""])[0]
+                ws_root = _resolve_req_ws(q)
+                wsc = _get_ws_complete()
                 out = {}
                 for raw in [x.strip() for x in names.split(",") if x.strip()][:40]:
-                    if not re.fullmatch(r"[A-Za-z_][\w.]*", raw):
+                    valid = wsc.is_valid_module_name(raw) if wsc else bool(re.fullmatch(r"[A-Za-z_][\w.]*", raw))
+                    if not valid:
                         continue
                     top = raw.split(".")[0]
                     if top in ("turtle", "tkinter", "Tkinter", "pygame", "builtins", "__future__"):
                         out[raw] = {"installed": True, "stdlib": True, "error": None}
+                        continue
+                    if wsc and ws_root and (wsc.is_ws_module(ws_root, raw) or wsc.is_ws_module(ws_root, top)):
+                        out[raw] = {"installed": True, "stdlib": False, "local": True, "error": None}
                         continue
                     stdlib = top in getattr(sys, "stdlib_module_names", ())
                     try:
@@ -1538,9 +1623,16 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/signature":
                 mod = (q.get("module") or ["builtins"])[0].strip() or "builtins"
                 nm = (q.get("name") or [""])[0].strip()
-                if not re.fullmatch(r"[A-Za-z_][\w.]*", mod) or \
-                        not re.fullmatch(r"[A-Za-z_][\w.]*", nm):
+                ws_root = _resolve_req_ws(q)
+                wsc = _get_ws_complete()
+                mod_ok = wsc.is_valid_module_name(mod) if wsc else bool(re.fullmatch(r"[A-Za-z_][\w.]*", mod))
+                nm_ok = (bool(nm) and wsc.is_valid_attr_path(nm)) if wsc else bool(re.fullmatch(r"[A-Za-z_][\w.]*", nm))
+                if not mod_ok or not nm_ok:
                     return self.send_json({"ok": False, "error": "اسم غير صالح"}, 400)
+                if wsc and ws_root and mod != "builtins":
+                    ws_found, ws_payload = wsc.ws_symbol_signature(ws_root, mod, nm)
+                    if ws_found:
+                        return self.send_json({"ok": True, **(ws_payload or {"module": mod, "name": nm, "signatures": [], "doc": ""})})
                 key = (mod, nm)
                 if key in SIG_CACHE:
                     return self.send_json({"ok": True, **SIG_CACHE[key]})
@@ -1624,30 +1716,53 @@ class Handler(BaseHTTPRequestHandler):
                     pass
                 return self.send_json({"ok": True, "info": info})
             if p == "/api/complete":
+                ws_root = _resolve_req_ws(q)
+                wsc = _get_ws_complete()
                 mods = (q.get("modules") or [""])[0].strip()
                 if mods:
                     out = {}
                     for nm in [x.strip() for x in mods.split(",") if x.strip()][:40]:
-                        if not re.fullmatch(r"[A-Za-z_][\w\.]*", nm):
+                        valid = wsc.is_valid_module_name(nm) if wsc else bool(re.fullmatch(r"[A-Za-z_][\w\.]*", nm))
+                        if not valid:
                             continue
+                        if wsc and ws_root and nm not in ("builtins", "turtle", "tkinter", "Tkinter") and not nm.startswith("pygame"):
+                            ws_found, ws_members = wsc.ws_module_members(ws_root, nm, "")
+                            if ws_found:
+                                out[nm] = ws_members
+                                continue
                         key = (nm, "")
                         if key not in COMPLETE_CACHE:
                             try:
                                 COMPLETE_CACHE[key] = _complete_members(nm)
+                            except ModuleNotFoundError:
+                                out[nm] = []
+                                continue
                             except Exception:
                                 COMPLETE_CACHE[key] = []
                         out[nm] = COMPLETE_CACHE[key]
                     return self.send_json({"ok": True, "modules": out})
                 mod = (q.get("module") or [""])[0].strip()
                 attr = (q.get("attr") or [""])[0].strip()
-                if not re.fullmatch(r"[A-Za-z_][\w\.]*", mod or ""):
+                mod_ok = wsc.is_valid_module_name(mod) if wsc else bool(re.fullmatch(r"[A-Za-z_][\w\.]*", mod or ""))
+                if not mod_ok:
                     return self.send_json({"ok": False, "error": "اسم وحدة غير صالح"}, 400)
-                if attr and not re.fullmatch(r"[A-Za-z_]\w*(\.[A-Za-z_]\w*)*", attr):
-                    attr = ""
+                if attr:
+                    attr_ok = wsc.is_valid_attr_path(attr) if wsc else bool(re.fullmatch(r"[A-Za-z_]\w*(\.[A-Za-z_]\w*)*", attr))
+                    if not attr_ok:
+                        attr = ""
+                if wsc and ws_root and mod not in ("builtins", "turtle", "tkinter", "Tkinter") and not mod.startswith("pygame"):
+                    ws_found, ws_members = wsc.ws_module_members(ws_root, mod, attr)
+                    if ws_found:
+                        return self.send_json({"ok": True, "module": mod, "attr": attr or None,
+                                               "members": ws_members, "missing": False, "local": True})
                 key = (mod, attr)
                 if key not in COMPLETE_CACHE:
                     try:
                         COMPLETE_CACHE[key] = _complete_members(mod, attr)
+                    except ModuleNotFoundError as e:
+                        return self.send_json({"ok": True, "module": mod, "attr": attr or None,
+                                               "members": [], "missing": True,
+                                               "error": str(e) or e.__class__.__name__})
                     except Exception as e:
                         COMPLETE_CACHE[key] = []
                         return self.send_json({"ok": True, "module": mod, "attr": attr or None,

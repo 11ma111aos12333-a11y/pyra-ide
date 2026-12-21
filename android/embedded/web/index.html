@@ -3276,6 +3276,9 @@ const IMPORT_TO_PYPI = {
 let STAR_MODULES = [];      // من from X import *
 const STAR_WORDS = {};      // module -> أعضاء star
 let MODULE_NAMES = [];      // أسماء الوحدات لإكمال import
+let WS_MODULES = [];        // ملفات بايثون المحلية في المشروع الحالي
+const WS_MODULE_SET = new Set();
+const LOCAL_MOD_KEYS = new Set();
 const DUNDERS = ["__init__","__str__","__repr__","__len__","__getitem__","__setitem__","__delitem__",
   "__iter__","__next__","__enter__","__exit__","__call__","__eq__","__ne__","__lt__","__le__","__gt__",
   "__ge__","__hash__","__bool__","__add__","__sub__","__mul__","__truediv__","__floordiv__","__mod__",
@@ -3291,36 +3294,103 @@ const COMPLETE_BASE = ["builtins","turtle","tkinter","pygame","math","random","t
   "pathlib","sqlite3","csv","hashlib","base64","subprocess","threading","socket","urllib","webbrowser"];
 
 function _ckey(module, attr){ return attr ? module + ":" + attr : module; }
+function _wsParam(){ return WS ? "&ws=" + encodeURIComponent(WS) : ""; }
+function _isLocalMod(module){
+  const top = String(module || "").split(".")[0];
+  if(!top) return false;
+  if(WS_MODULE_SET.has(top) || WS_MODULE_SET.has(module)) return true;
+  if(typeof WORKSPACE_FILES !== "undefined" && WORKSPACE_FILES.some(f => String(f.name || "").replace(/\.py$/i, "") === top)) return true;
+  return false;
+}
 
+const MOD_WAITERS = {};
 function fetchMembers(module, attr, onReady){
   const key = _ckey(module, attr);
   if(MOD_CACHE[key] !== undefined){ if(onReady) onReady(MOD_CACHE[key]); return; }
+  if(onReady){
+    if(!MOD_WAITERS[key]) MOD_WAITERS[key] = [];
+    MOD_WAITERS[key].push(onReady);
+  }
   if(MOD_PENDING[key]) return;
   MOD_PENDING[key] = true;
   const url = "/api/complete?module=" + encodeURIComponent(module)
-            + (attr ? "&attr=" + encodeURIComponent(attr) : "");
+            + (attr ? "&attr=" + encodeURIComponent(attr) : "")
+            + _wsParam();
+  let _retrying = false;
   fetch(url).then(r => r.json()).then(d => {
     if(d.pending){
+      _retrying = true;
       // الاستيراد ما زال جاريًا على الخادم: أعد المحاولة بدل اعتباره مفقودًا
-      setTimeout(() => fetchMembers(module, attr, onReady), 900);
+      setTimeout(() => { delete MOD_PENDING[key]; fetchMembers(module, attr); }, 900);
       return;
     }
+    if(d.local) LOCAL_MOD_KEYS.add(key);
     MOD_CACHE[key] = d.members || [];
   }).catch(() => { MOD_CACHE[key] = []; })
     .finally(() => {
+      if(_retrying) return;
       delete MOD_PENDING[key];
-      if(onReady) onReady(MOD_CACHE[key] || []);
-      else if(editor && editor.hasFocus() && !_hintOpen(editor)) _maybeShowHints(editor, 0);
+      const waiters = MOD_WAITERS[key] || [];
+      delete MOD_WAITERS[key];
+      const val = MOD_CACHE[key] || [];
+      waiters.forEach(cb => { try{ cb(val); }catch(e){} });
+      if(editor && editor.hasFocus() && !_hintOpen(editor)) _maybeShowHints(editor, 0);
     });
 }
 
-/* تحميل قائمة المكتبات القياسية مرة واحدة + أوامر turtle/tkinter/pygame كاملة */
-function preloadCompletions(){
-  fetch("/api/modules").then(r => r.json()).then(d => {
-    if(d.ok) MODULE_NAMES = d.modules || [];
+function refreshWsModules(onDone){
+  const url = "/api/modules" + (WS ? "?ws=" + encodeURIComponent(WS) : "");
+  return fetch(url).then(r => r.json()).then(d => {
+    if(!d.ok) return;
+    WS_MODULES = d.workspace_modules || [];
+    WS_MODULE_SET.clear();
+    WS_MODULES.forEach(m => {
+      WS_MODULE_SET.add(m);
+      WS_MODULE_SET.add(String(m).split(".")[0]);
+    });
+    MODULE_NAMES = d.modules || [];
     if(editor && editor.hasFocus() && !_hintOpen(editor)) _maybeShowHints(editor, 0);
+    if(onDone) onDone(WS_MODULES);
   }).catch(() => {});
-  fetch("/api/complete?modules=" + COMPLETE_BASE.join(",")).then(r => r.json()).then(d => {
+}
+
+let _wsFilesSig = "";
+function invalidateLocalCompletions(){
+  const localStems = new Set(WS_MODULE_SET);
+  if(typeof WORKSPACE_FILES !== "undefined"){
+    WORKSPACE_FILES.forEach(f => {
+      const nm = String(f.name || "");
+      if(nm.endsWith(".py")) localStems.add(nm.slice(0, -3));
+    });
+  }
+  const toDelete = new Set(LOCAL_MOD_KEYS);
+  for(const k in MOD_CACHE){
+    const mod = k.split(":")[0];
+    const top = mod.split(".")[0];
+    if(localStems.has(mod) || localStems.has(top) || (Array.isArray(MOD_CACHE[k]) && MOD_CACHE[k].length === 0)){
+      toDelete.add(k);
+    }
+  }
+  toDelete.forEach(k => { delete MOD_CACHE[k]; LOCAL_MOD_KEYS.delete(k); });
+  for(const k in STAR_WORDS){
+    if(localStems.has(k) || localStems.has(k.split(".")[0])) delete STAR_WORDS[k];
+  }
+  for(const k in SIG_CACHE){
+    const mod = k.split("::")[0];
+    if(localStems.has(mod) || localStems.has(mod.split(".")[0])) delete SIG_CACHE[k];
+  }
+  refreshWsModules(() => {
+    if(editor){
+      try{ parseImports(editor.getValue(), editor.getCursor().line); }catch(e){}
+      if(editor.hasFocus() && !_hintOpen(editor)) _maybeShowHints(editor, 0);
+    }
+  });
+}
+
+/* تحميل قائمة المكتبات القياسية مرة واحدة + ملفات المشروع + أوامر turtle/tkinter/pygame كاملة */
+function preloadCompletions(){
+  refreshWsModules();
+  fetch("/api/complete?modules=" + COMPLETE_BASE.join(",") + _wsParam()).then(r => r.json()).then(d => {
     if(!d.ok || !d.modules) return;
     for(const m in d.modules){
       MOD_CACHE[m] = d.modules[m] || [];
@@ -3428,7 +3498,7 @@ function parseImports(src, skipLine){
       if(!part) continue;
       const bits = part.split(/\s+as\s+/);
       const mod = bits[0].trim();
-      if(!/^[A-Za-z_][\w.]*$/.test(mod)) continue;
+      if(!/^[\p{L}_][\p{L}\p{N}_.]*$/u.test(mod)) continue;
       const root = mod.split(".")[0];
       const alias = (bits[1] || root).trim();
       // import os.path يربط الاسم os (لا os.path)؛ والتعبير os.path يُحلّ نقطيًا
@@ -3438,9 +3508,9 @@ function parseImports(src, skipLine){
       fetchMembers(bound);
     }
   }
-  const fromRe = /^[ \t]*from[ \t]+([A-Za-z_][\w.]*)[ \t]+import[ \t]+([^\n#]+)/gm;
+  const fromRe = /^[ \t]*from[ \t]+([\p{L}_][\p{L}\p{N}_.]*)[ \t]+import[ \t]+(\([^)]*\)|[^\n#]+)/gmu;
   while((m = fromRe.exec(src))){
-    const mod = m[1], rest = m[2].replace(/[()\\]/g, " ").trim();
+    const mod = m[1], rest = m[2].replace(/#[^\n]*/g, " ").replace(/[()\\]/g, " ").replace(/\s+/g, " ").trim();
     if(rest.startsWith("*")){
       IMPORT_MODULES.add(mod.split(".")[0]);
       if(STAR_MODULES.indexOf(mod) < 0) STAR_MODULES.push(mod);
@@ -3459,7 +3529,7 @@ function parseImports(src, skipLine){
       if(!part) continue;
       const bits = part.split(/\s+as\s+/);
       const name = bits[0].trim();
-      if(!/^[A-Za-z_]\w*$/.test(name)) continue;
+      if(!/^[\p{L}_][\p{L}\p{N}_]*$/u.test(name)) continue;
       const alias = (bits[1] || name).trim();
       MOD_ALIASES[alias] = { module: mod, attr: name };
       IMPORT_MODULES.add(mod.split(".")[0]);
@@ -3482,16 +3552,31 @@ function parseImports(src, skipLine){
     fetchMembers("builtins", typ);
   }
 
-  // استنتاج نوع المتغير من التعيين: pen = turtle.Turtle() → pen.<أوامر Turtle>
-  const varRe = /([A-Za-z_]\w*)\s*=\s*([A-Za-z_][\w.]*)\s*\.\s*([A-Za-z_]\w*)\s*\(/g;
+  // استنتاج نوع المتغير من التعيين: pen = turtle.Turtle() أو obj = pkg.sub.MyClass()
+  const varRe = /([\p{L}_][\p{L}\p{N}_]*)\s*=\s*([\p{L}_][\p{L}\p{N}_.]*)\s*\.\s*([\p{L}_][\p{L}\p{N}_]*)\s*\(/gu;
   while((m = varRe.exec(src))){
     const v = m[1], base = m[2], cls = m[3];
-    if(!/^[A-Z]/.test(cls)) continue;          // الأصناف تبدأ بحرف كبير
     const target = resolveAttr(base);
     const module = target ? target.module : base;
     if(!module || module === "builtins") continue;
-    MOD_ALIASES[v] = { module: module, attr: cls };
-    fetchMembers(module, cls);
+    if(!/^[A-Z]/.test(cls) && !_isLocalMod(module)) continue;
+    const nextAttr = (target && target.attr) ? (target.attr + "." + cls) : cls;
+    MOD_ALIASES[v] = { module: module, attr: nextAttr };
+    fetchMembers(module, nextAttr);
+  }
+
+  // استنتاج نوع المتغير من صنف مستورد مباشرة: from H import Hero → h = Hero()
+  const bareVarRe = /(?:^|[^\w.])([\p{L}_][\p{L}\p{N}_]*)[ \t]*=[ \t]*([\p{L}_][\p{L}\p{N}_]*)[ \t]*\(/gmu;
+  while((m = bareVarRe.exec(src))){
+    const v = m[1], callee = m[2];
+    if(callee === v) continue;
+    const target = MOD_ALIASES[callee];
+    if(!target || !target.module || target.module === "builtins" || !target.attr) continue;
+    if(!/^[A-Z]/.test(target.attr.split(".").pop()) && !_isLocalMod(target.module)) continue;
+    const ck = _ckey(target.module, target.attr);
+    if(Array.isArray(MOD_CACHE[ck]) && MOD_CACHE[ck].length === 0) continue;
+    MOD_ALIASES[v] = { module: target.module, attr: target.attr };
+    fetchMembers(target.module, target.attr);
   }
 
   // استنتاج كائنات الملفات: open / io.open / codecs.open / Path(...).open / gzip...
@@ -3652,6 +3737,9 @@ function resolveAttr(obj){
 function refreshCompletions(){
   for(const k in MOD_CACHE) delete MOD_CACHE[k];
   for(const k in MOD_ERRORS) delete MOD_ERRORS[k];
+  for(const k in SIG_CACHE) delete SIG_CACHE[k];
+  for(const k in STAR_WORDS) delete STAR_WORDS[k];
+  LOCAL_MOD_KEYS.clear();
   STAR_MODULES = [];
   if(editor) parseImports(editor.getValue());
   preloadCompletions();
@@ -3837,6 +3925,7 @@ function scheduleImportCheck(){
 
 async function checkMissingImports(){
   const local = new Set(WORKSPACE_FILES.map(f => String(f.name || "").replace(/\.py$/, "")));
+  WS_MODULE_SET.forEach(m => local.add(m));
   const mods = [...IMPORT_MODULES].filter(m => m && !m.startsWith(".") && !local.has(m));
   // إزالة تنبيهات المكتبات التي حُذف استيرادها
   for(const m in MISSING_BANNERS){
@@ -3847,7 +3936,7 @@ async function checkMissingImports(){
   }
   if(!mods.length) return;
   try{
-    const r = await fetch(`/api/imports?modules=${encodeURIComponent(mods.join(","))}`);
+    const r = await fetch(`/api/imports?modules=${encodeURIComponent(mods.join(","))}${_wsParam()}`);
     const d = await r.json();
     if(!d.ok) return;
     for(const m in d.modules){
@@ -3905,15 +3994,20 @@ const SIG_CACHE = {}, SIG_PENDING = {};
 let _sigTimer = null, _sigCurrentKey = null;
 
 function fetchSignature(module, name, cb){
+  const isLocal = _isLocalMod(module);
   const key = module + "::" + name;
-  if(SIG_CACHE[key] !== undefined){ cb(SIG_CACHE[key]); return; }
+  if(!isLocal && SIG_CACHE[key] !== undefined){ cb(SIG_CACHE[key]); return; }
   if(SIG_PENDING[key]) return;
   SIG_PENDING[key] = true;
-  fetch(`/api/signature?module=${encodeURIComponent(module)}&name=${encodeURIComponent(name)}`)
+  fetch(`/api/signature?module=${encodeURIComponent(module)}&name=${encodeURIComponent(name)}${_wsParam()}`)
     .then(r => r.json())
-    .then(d => { SIG_CACHE[key] = d.signatures || []; })
-    .catch(() => { SIG_CACHE[key] = []; })
-    .finally(() => { delete SIG_PENDING[key]; cb(SIG_CACHE[key] || []); });
+    .then(d => {
+      const sigs = d.signatures || [];
+      if(!isLocal) SIG_CACHE[key] = sigs;
+      cb(sigs);
+    })
+    .catch(() => { if(!isLocal) SIG_CACHE[key] = []; cb([]); })
+    .finally(() => { delete SIG_PENDING[key]; });
 }
 
 function _callContext(cm){
@@ -4143,6 +4237,24 @@ function scheduleSig(cm, delay){
   _sigTimer = setTimeout(() => { try{ _doSig(cm); }catch(e){} }, delay == null ? 60 : delay);
 }
 
+function _fromImportContext(cm, cur){
+  const lineText = cm.getRange({line:cur.line, ch:0}, cur);
+  const single = lineText.match(/^\s*from\s+([\p{L}_][\p{L}\p{N}_.]*)\s+import\s+(.*)$/u);
+  if(single) return { mod: single[1], rest: single[2].replace(/^\(/, "") };
+  // Multi-line parenthesized: from H import (\n  Hero,\n  ...
+  const startLn = Math.max(0, cur.line - 12);
+  let buf = "";
+  for(let ln = startLn; ln <= cur.line; ln++){
+    const part = (ln === cur.line) ? lineText : (cm.getLine(ln) || "");
+    buf += part + (ln < cur.line ? "\n" : "");
+  }
+  const multiRe = /(?:^|\n)[ \t]*from[ \t]+([\p{L}_][\p{L}\p{N}_.]*)[ \t]+import[ \t]*\(([^)]*)$/gu;
+  let mm, last = null;
+  while((mm = multiRe.exec(buf))) last = mm;
+  if(last) return { mod: last[1], rest: last[2] };
+  return null;
+}
+
 function pyHints(cm){
   const cur = cm.getCursor();
 
@@ -4153,15 +4265,15 @@ function pyHints(cm){
 
   const lineText = cm.getRange({line:cur.line, ch:0}, cur);
 
-  // إكمال الأسماء بعد from X import ... (من نفس المكتبة)
-  const fromM = lineText.match(/^\s*from\s+([A-Za-z_][A-Za-z0-9_.]*)\s+import\s+(.*)$/);
-  if(fromM){
-    const mod = fromM[1], rest = fromM[2];
+  // إكمال الأسماء بعد from X import ... (بما في ذلك ملفات المشروع المحلي)
+  const fromCtx = _fromImportContext(cm, cur);
+  if(fromCtx){
+    const mod = fromCtx.mod, rest = fromCtx.rest;
     if(rest.indexOf("*") >= 0) return null;
     const lastRaw = rest.split(",").pop();
     const last = lastRaw.trim();
     if(lastRaw !== last && last !== "") return null;   // مسافة بعد اسم مكتمل
-    if(last && !/^[A-Za-z_]\w*$/.test(last)) return null;
+    if(last && !/^[\p{L}_][\p{L}\p{N}_]*$/u.test(last)) return null;
     const key = _ckey(mod, null);
     let dyn = MOD_CACHE[key];
     if(dyn === undefined){ fetchMembers(mod); dyn = []; }
@@ -4176,13 +4288,27 @@ function pyHints(cm){
     return {list, from: CodeMirror.Pos(cur.line, start), to: CodeMirror.Pos(cur.line, cur.ch)};
   }
 
-  // إكمال اسم الوحدة في سطر import/from: import pan → pandas
-  const impM = lineText.match(/^\s*(?:import|from)\s+([A-Za-z_][A-Za-z0-9_.]*)$/);
-  if(impM && MODULE_NAMES.length){
-    const pre = impM[1].toLowerCase();
-    const list = MODULE_NAMES.filter(x => x.toLowerCase().startsWith(pre) && x !== impM[1]).slice(0, 40);
+  // إكمال اسم الوحدة في سطر import/from — مع إعطاء الأولوية لملفات المشروع المحلي
+  const impM = lineText.match(/^\s*(?:import|from)\s+([\p{L}_][\p{L}\p{N}_.]*)?$/u);
+  if(impM){
+    const rawPre = impM[1] || "";
+    const pre = rawPre.toLowerCase();
+    const pool = MODULE_NAMES.length ? MODULE_NAMES : WS_MODULES;
+    if(!pool.length){ refreshWsModules(); return null; }
+    const localHits = [];
+    const otherHits = [];
+    const seen = new Set();
+    for(const x of WS_MODULES){
+      if(seen.has(x)) continue;
+      if(!pre || x.toLowerCase().startsWith(pre)){ localHits.push(x); seen.add(x); }
+    }
+    for(const x of pool){
+      if(seen.has(x) || x === rawPre) continue;
+      if(!pre || x.toLowerCase().startsWith(pre)){ otherHits.push(x); seen.add(x); }
+    }
+    const list = localHits.concat(otherHits).slice(0, 40);
     if(list.length){
-      return {list, from: CodeMirror.Pos(cur.line, cur.ch - impM[1].length),
+      return {list, from: CodeMirror.Pos(cur.line, cur.ch - rawPre.length),
               to: CodeMirror.Pos(cur.line, cur.ch)};
     }
     return null;
@@ -4372,10 +4498,12 @@ function _maybeShowHints(cm, delay){
       const b2 = cm.getRange({line:c2.line, ch:0}, c2);
       // داخل تعليق؟ لا قائمة
       if(/^[ \t]*#/.test(b2)) return;
-      // مسافة مسموحة فقط مباشرة بعد import أو بعد فاصلة (لا بعد اسم مكتمل)
-      const fromStart = /^\s*from\s+[A-Za-z_][\w.]*\s+import\s*$/.test(b2);
-      const afterComma = /^\s*from\s+[A-Za-z_][\w.]*\s+import\s+.*,\s*$/.test(b2);
-      if(!/[\p{L}_][\p{L}\p{N}_.]*$/u.test(b2) && !fromStart && !afterComma) return;
+      // مسافة مسموحة مباشرة بعد import / from / فاصلة (أو داخل from X import ()
+      const impStart = /^\s*(?:import|from)\s+$/.test(b2);
+      const fromStart = /^\s*from\s+[\p{L}_][\p{L}\p{N}_.]*\s+import\s*\(?\s*$/u.test(b2);
+      const afterComma = /^\s*from\s+[\p{L}_][\p{L}\p{N}_.]*\s+import\s+.*,\s*$/u.test(b2);
+      const inMultiFrom = !fromStart && !afterComma && _fromImportContext(cm, c2) && /(?:^|,|\()\s*$/.test(b2);
+      if(!/[\p{L}_][\p{L}\p{N}_.]*$/u.test(b2) && !impStart && !fromStart && !afterComma && !inMultiFrom) return;
       if(_hintOpen(cm)){
         // القائمة مفتوحة. لا تُحدّثها إن لم يتغيّر النص، حتى لا يقفز
         // التحديد من العنصر الذي اختاره المستخدم إلى عنصر آخر قبل Enter.
@@ -4478,9 +4606,11 @@ editor.on("inputRead", (cm, change) => {
   const t = (change.text && change.text[0]) || "";
   const curI = cm.getCursor();
   const beforeI = cm.getRange({line:curI.line, ch:0}, curI);
-  const fromStart = /^\s*from\s+[A-Za-z_][\w.]*\s+import\s*$/.test(beforeI);
-  const afterComma = /^\s*from\s+[A-Za-z_][\w.]*\s+import\s+.*,\s*$/.test(beforeI);
-  if(!/[A-Za-z_.]/.test(t) && !(t === " " && (fromStart || afterComma))) return;
+  const fromStart = /^\s*from\s+[\p{L}_][\p{L}\p{N}_.]*\s+import\s*\(?\s*$/u.test(beforeI);
+  const afterComma = /^\s*from\s+[\p{L}_][\p{L}\p{N}_.]*\s+import\s+.*,\s*$/u.test(beforeI);
+  const impStart = /^\s*(?:import|from)\s+$/.test(beforeI);
+  const multiOpen = /^\s*from\s+[\p{L}_][\p{L}\p{N}_.]*\s+import\s*\($/u.test(beforeI);
+  if(!/[\p{L}_.]/u.test(t) && !(t === " " && (impStart || fromStart || afterComma)) && !(t === "(" && multiOpen) && !(t === "," && _fromImportContext(cm, curI))) return;
   _maybeShowHints(cm, 50);
 });
 // احتياط للوحات المفاتيح التي ترسل النص عبر change بدون inputRead
@@ -4493,9 +4623,11 @@ editor.on("change", (cm, change) => {
     const t = (change.text && change.text[0]) || "";
     const cI = cm.getCursor();
     const bI = cm.getRange({line:cI.line, ch:0}, cI);
-    const fStart = /^\s*from\s+[A-Za-z_][\w.]*\s+import\s*$/.test(bI);
-    const fComma = /^\s*from\s+[A-Za-z_][\w.]*\s+import\s+.*,\s*$/.test(bI);
-    if(/[A-Za-z_.]/.test(t) || (t === " " && (fStart || fComma))) _maybeShowHints(cm, 80);
+    const fStart = /^\s*from\s+[\p{L}_][\p{L}\p{N}_.]*\s+import\s*\(?\s*$/u.test(bI);
+    const fComma = /^\s*from\s+[\p{L}_][\p{L}\p{N}_.]*\s+import\s+.*,\s*$/u.test(bI);
+    const iStart = /^\s*(?:import|from)\s+$/.test(bI);
+    const mOpen = /^\s*from\s+[\p{L}_][\p{L}\p{N}_.]*\s+import\s*\($/u.test(bI);
+    if(/[\p{L}_.]/u.test(t) || (t === " " && (iStart || fStart || fComma)) || (t === "(" && mOpen)) _maybeShowHints(cm, 80);
   }
   // تابع الاستيرادات دوريًا حتى تصبح أوامر الحزم المثبتة متاحة
   clearTimeout(_importsTimer);
@@ -4760,6 +4892,13 @@ async function refreshFiles(){
     const d = await r.json();
     if(!d.ok) return;
     WORKSPACE_FILES = d.files || [];
+    const newSig = WS + "::" + WORKSPACE_FILES
+      .filter(f => String(f.name || "").endsWith(".py"))
+      .map(f => `${f.name}:${f.mtime || f.size || 0}`)
+      .sort()
+      .join("|");
+    const wsChanged = newSig !== _wsFilesSig;
+    _wsFilesSig = newSig;
     const existingNames = new Set(WORKSPACE_FILES.map(f => f.name));
     OPEN_TABS = OPEN_TABS.filter(n => existingNames.has(n));
     if(currentFile && existingNames.has(currentFile) && !OPEN_TABS.includes(currentFile)){
@@ -4768,6 +4907,7 @@ async function refreshFiles(){
     renderFileList();
     renderOpenTabs();
     syncCrumbs();
+    if(wsChanged) invalidateLocalCompletions();
   }catch(e){ console.warn(e); }
 }
 
@@ -4800,6 +4940,7 @@ async function saveFile(silent){
     dirty = false;
     const md = $("#modDot"); if(md) md.style.display = "none";
     if(!silent) toast("ok","تم الحفظ", currentFile, 1600);
+    if(String(currentFile || "").endsWith(".py")) invalidateLocalCompletions();
     refreshFiles();
   }catch(e){ toast("err","تعذّر الحفظ", String(e.message||e)); }
 }
@@ -5754,6 +5895,8 @@ function renderTurtle(p){
   // طبقة ثابتة (offscreen) لتجنّب إعادة رسم آلاف القطع القديمة في كل إطار
   if(!window._turtleStaticCv){
     window._turtleStaticCv = document.createElement("canvas");
+  }
+  if(!window._turtleStaticState){
     window._turtleStaticState = { W: 0, H: 0, dpr: 0, bg: "", counts: [], activeLast: [] };
   }
   const scv = window._turtleStaticCv;

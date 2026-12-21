@@ -1050,9 +1050,27 @@ def invalidate_completion_cache():
         pass
 
 
+def _get_ws_complete():
+    try:
+        import pyra_ws_complete
+        return pyra_ws_complete
+    except Exception:
+        return None
+
+
+def _resolve_req_ws_dir():
+    raw = request.args.get("ws", "").strip()
+    if not raw:
+        return None
+    try:
+        return _normalize_ws(raw)
+    except Exception:
+        return None
+
+
 @app.get("/api/modules")
 def api_modules():
-    """أسماء الوحدات القياسية والمثبّتة — لإكمال سطر import/from."""
+    """أسماء الوحدات القياسية والمثبّتة + ملفات المشروع الحالي — لإكمال سطر import/from."""
     if MODULES_CACHE["names"] is None:
         names = set(getattr(sys, "stdlib_module_names", ()))
         try:
@@ -1064,28 +1082,49 @@ def api_modules():
         for extra in ("turtle", "tkinter"):
             names.add(extra)
         MODULES_CACHE["names"] = sorted(names, key=str.lower)
-    return jsonify({"ok": True, "modules": MODULES_CACHE["names"]})
+    ws_dir = _resolve_req_ws_dir()
+    wsc = _get_ws_complete()
+    ws_mods = wsc.list_ws_modules(ws_dir) if (wsc and ws_dir) else []
+    merged = sorted(set(MODULES_CACHE["names"]) | set(ws_mods), key=str.lower)
+    return jsonify({"ok": True, "modules": merged, "workspace_modules": ws_mods})
 
 
 @app.get("/api/complete")
 def api_complete():
-    """أعضاء أي وحدة/صنف مثبّت: /api/complete?module=pandas أو ?module=turtle&attr=Turtle"""
+    """أعضاء أي وحدة/صنف مثبّت أو ملف محلي: /api/complete?module=H&ws=..."""
+    ws_dir = _resolve_req_ws_dir()
+    wsc = _get_ws_complete()
     modules = request.args.get("modules", "").strip()
     if modules:
         out = {}
         for name in [x.strip() for x in modules.split(",") if x.strip()][:40]:
-            if not re.fullmatch(r"[A-Za-z_][\w\.]*", name):
+            valid = wsc.is_valid_module_name(name) if wsc else bool(re.fullmatch(r"[A-Za-z_][\w\.]*", name))
+            if not valid:
                 continue
+            if wsc and ws_dir and name not in ("builtins", "turtle", "tkinter", "Tkinter") and not name.startswith("pygame"):
+                ws_found, ws_members = wsc.ws_module_members(ws_dir, name, "")
+                if ws_found:
+                    out[name] = ws_members
+                    continue
             members, _err = _module_members(name)
             out[name] = members or []
         return jsonify({"ok": True, "modules": out})
 
     module = request.args.get("module", "").strip()
     attr = request.args.get("attr", "").strip()
-    if not re.fullmatch(r"[A-Za-z_][\w\.]*", module or ""):
+    mod_ok = wsc.is_valid_module_name(module) if wsc else bool(re.fullmatch(r"[A-Za-z_][\w\.]*", module or ""))
+    if not mod_ok:
         return jsonify({"ok": False, "error": "اسم وحدة غير صالح"}), 400
-    if attr and not re.fullmatch(r"[A-Za-z_]\w*(\.[A-Za-z_]\w*)*", attr):
-        attr = ""
+    if attr:
+        attr_ok = wsc.is_valid_attr_path(attr) if wsc else bool(re.fullmatch(r"[A-Za-z_]\w*(\.[A-Za-z_]\w*)*", attr))
+        if not attr_ok:
+            attr = ""
+    if wsc and ws_dir and module not in ("builtins", "turtle", "tkinter", "Tkinter") and not module.startswith("pygame"):
+        ws_found, ws_members = wsc.ws_module_members(ws_dir, module, attr)
+        if ws_found:
+            return jsonify({"ok": True, "module": module, "attr": attr or None,
+                            "members": ws_members, "pending": False, "missing": False,
+                            "local": True, "error": None})
     members, err = _module_members(module, attr)
     return jsonify({"ok": True, "module": module, "attr": attr or None,
                     "members": members or [], "pending": err == "timeout",
@@ -1096,15 +1135,21 @@ def api_complete():
 # ───────────────────────────── حالة استيراد الوحدات ─────────────────────────────
 @app.get("/api/imports")
 def api_imports():
-    """هل الوحدات التي يستوردها كود المستخدم مثبتة؟ (لا يستوردها فعليًا)"""
+    """هل الوحدات التي يستوردها كود المستخدم مثبتة أو موجودة محليًا؟ (لا يستوردها فعليًا)"""
     names = request.args.get("modules", "")
+    ws_dir = _resolve_req_ws_dir()
+    wsc = _get_ws_complete()
     out = {}
     for raw in [x.strip() for x in names.split(",") if x.strip()][:40]:
-        if not re.fullmatch(r"[A-Za-z_][\w.]*", raw):
+        valid = wsc.is_valid_module_name(raw) if wsc else bool(re.fullmatch(r"[A-Za-z_][\w.]*", raw))
+        if not valid:
             continue
         top = raw.split(".")[0]
         if top in ("turtle", "tkinter", "Tkinter", "builtins", "__future__"):
             out[raw] = {"installed": True, "stdlib": True, "error": None}
+            continue
+        if wsc and ws_dir and (wsc.is_ws_module(ws_dir, raw) or wsc.is_ws_module(ws_dir, top)):
+            out[raw] = {"installed": True, "stdlib": False, "local": True, "error": None}
             continue
         stdlib = top in getattr(sys, "stdlib_module_names", ())
         try:
@@ -1190,8 +1235,16 @@ def _signature_info(name, obj):
 def api_signature():
     module = request.args.get("module", "builtins").strip() or "builtins"
     name = request.args.get("name", "").strip()
-    if not re.fullmatch(r"[A-Za-z_][\w.]*", module) or not re.fullmatch(r"[A-Za-z_][\w.]*", name):
+    ws_dir = _resolve_req_ws_dir()
+    wsc = _get_ws_complete()
+    mod_ok = wsc.is_valid_module_name(module) if wsc else bool(re.fullmatch(r"[A-Za-z_][\w.]*", module))
+    nm_ok = (bool(name) and wsc.is_valid_attr_path(name)) if wsc else bool(re.fullmatch(r"[A-Za-z_][\w.]*", name))
+    if not mod_ok or not nm_ok:
         return jsonify({"ok": False, "error": "اسم غير صالح"}), 400
+    if wsc and ws_dir and module != "builtins":
+        ws_found, ws_payload = wsc.ws_symbol_signature(ws_dir, module, name)
+        if ws_found:
+            return jsonify({"ok": True, **(ws_payload or {"module": module, "name": name, "signatures": [], "doc": ""})})
     key = (module, name)
     with SIG_LOCK:
         ent = SIG_CACHE.get(key)
