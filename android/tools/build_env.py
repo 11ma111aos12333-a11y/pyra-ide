@@ -157,7 +157,7 @@ def main():
 
     # ── 3) ملفات PyMo (خادم + شيمات + bootstrap) داخل stdlib
     print("── ملفات PyMo ──")
-    for f in ("pyra_server.py", "shim_tk.py", "shim_pygame.py", "pyra_runner.py", "pyra_bootstrap.py", "pyra_colors.py", "pyra_pypi_top.py"):
+    for f in ("pyra_server.py", "shim_tk.py", "shim_pygame.py", "pyra_runner.py", "pyra_bootstrap.py", "pyra_colors.py", "pyra_pypi_top.py", "pyra_tk_lint.py", "pyra_pip.py"):
         src = os.path.join(ROOT, "embedded", f)
         if os.path.exists(src):
             shutil.copy(src, stdlib_dir)
@@ -321,7 +321,7 @@ print("compiled", ok, "errors", err)
                 fp = os.path.join(r, fn)
                 z.write(fp, os.path.relpath(fp, stdlib_dir))
         # ملفات PyMo
-        for f in ("pyra_server.py", "shim_tk.py", "shim_pygame.py", "pyra_runner.py", "pyra_bootstrap.py", "pyra_colors.py", "pyra_pypi_top.py"):
+        for f in ("pyra_server.py", "shim_tk.py", "shim_pygame.py", "pyra_runner.py", "pyra_bootstrap.py", "pyra_colors.py", "pyra_pypi_top.py", "pyra_tk_lint.py", "pyra_pip.py"):
             src = os.path.join(ROOT, "embedded", f)
             if os.path.exists(src):
                 z.write(src, f)
@@ -347,6 +347,9 @@ print("compiled", ok, "errors", err)
             'print(f"أهلًا {name}! 👋")\n'
             'for i in range(1, 6):\n'
             '    print("⭐" * i)\n')
+        gm_src = os.path.join(ROOT, "embedded", "workspace", "gold_monitor_gui.py")
+        if os.path.isfile(gm_src):
+            z.write(gm_src, "workspace/gold_monitor_gui.py")
         z.writestr("sitepkg/.keep", "")
     n_small = len(zipfile.ZipFile(zpath).namelist())
     print(f"✓ pyra_env.zip: {os.path.getsize(zpath)//1024} KB / {n_small} ملف (فقط web+workspace)")

@@ -1332,10 +1332,30 @@ def api_pypi_info():
     return jsonify({"ok": True, "info": info})
 
 
-# ───────────────────────────── فحص الصياغة ─────────────────────────────
+# ───────────────────────────── فحص الصياغة وتوافق Tkinter ─────────────────────────────
+@app.get("/api/tk/compat")
+def api_tk_compat():
+    try:
+        import shim_tk
+        matrix = shim_tk.compat_matrix()
+        warnings = shim_tk.get_compat_warnings()
+        strict = shim_tk._is_strict()
+    except Exception:
+        matrix, warnings, strict = {}, [], False
+    return jsonify({"ok": True, "matrix": matrix, "warnings": warnings, "strict": strict})
+
+
+@app.post("/api/tk/strict")
+def api_tk_strict():
+    d = request.get_json(force=True, silent=True) or {}
+    on = bool(d.get("strict", False))
+    os.environ["PYRA_TK_STRICT"] = "1" if on else "0"
+    return jsonify({"ok": True, "strict": on})
+
+
 @app.post("/api/lint")
 def api_lint():
-    """فحص نحوي سريع بلا تنفيذ (compile فقط) — يغذّي الخط الأحمر في المحرر."""
+    """فحص نحوي سريع + فحص AST لتوافق tkinter/ttk — يغذّي التسطير في المحرر."""
     d = request.get_json(force=True, silent=True) or {}
     code = str(d.get("code", ""))[:200000]
     errors = []
@@ -1348,8 +1368,17 @@ def api_lint():
             "msg": e.msg or "خطأ في الصياغة",
             "text": (e.text or "").rstrip(),
         })
+        return jsonify({"ok": True, "errors": errors})
     except (ValueError, OverflowError) as e:
         errors.append({"line": 0, "col": 0, "msg": str(e), "text": ""})
+        return jsonify({"ok": True, "errors": errors})
+    except Exception:
+        pass
+    try:
+        import ast as _ast
+        import pyra_tk_lint
+        tree = _ast.parse(code, "<editor>")
+        errors.extend(pyra_tk_lint.check_tk_compat(tree))
     except Exception:
         pass
     return jsonify({"ok": True, "errors": errors})

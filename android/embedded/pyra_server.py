@@ -276,6 +276,8 @@ class RunState:
         self.finished = False
         self.read_pos = 0
         self.ui = None                # آخر حمولة turtle/tk/pygame
+        self.ui_raw = None            # JSON bytes مخزّنة مسبقًا لتجنّب إعادة الترميز كل إطار
+        self.ui_type = None
         self.ui_seq = 0
         self.stop_flag = threading.Event()   # إيقاف تعاوني للكود الجاري
 
@@ -283,14 +285,25 @@ class RunState:
         with self.lock:
             self.lines.append({"k": kind, "s": s})
 
-    def snapshot(self, pos, client_ui_seq=-1):
+    def snapshot_raw(self, pos, client_ui_seq=-1):
         with self.lock:
             lines = self.lines[pos:]
             npos = len(self.lines)
             ui_seq = self.ui_seq
-            ui_type = self.ui.get("type") if isinstance(self.ui, dict) else None
-            ui_data = self.ui if (self.ui is not None and (ui_seq != client_ui_seq or self.finished)) else None
-            return lines, npos, ui_seq, ui_type, ui_data
+            ui_type = self.ui_type or (self.ui.get("type") if isinstance(self.ui, dict) else None)
+            send_ui = (self.ui_raw is not None or self.ui is not None) and (ui_seq != client_ui_seq or self.finished)
+            ui_raw = self.ui_raw if send_ui else None
+            ui_obj = self.ui if (send_ui and ui_raw is None) else None
+            return lines, npos, ui_seq, ui_type, ui_raw, ui_obj, self.status, self.finished
+
+    def snapshot(self, pos, client_ui_seq=-1):
+        lines, npos, ui_seq, ui_type, ui_raw, ui_obj, _st, _fin = self.snapshot_raw(pos, client_ui_seq)
+        if ui_raw is not None and ui_obj is None:
+            try:
+                ui_obj = json.loads(ui_raw.decode("utf-8"))
+            except Exception:
+                ui_obj = None
+        return lines, npos, ui_seq, ui_type, ui_obj
 
 
 def _force_stop_thread(st):
@@ -332,22 +345,47 @@ class OutWriter:
             try:
                 if self.st.stop_flag.is_set():
                     return
-                payload = json.loads(line[len("@@PYRA-UI@@"):])
-                # Tk snapshots stay on the latest-ui channel (polling coalesces
-                # rapid config/pack calls). Before a modal dialog replaces that
-                # snapshot, queue the final Tk state and the dialog in order.
+                raw_str = line[len("@@PYRA-UI@@"):].strip()
+                if not raw_str:
+                    return
+                # مسار سريع لإطارات pygame و turtle عالية التردد (60 FPS): صفر json.loads / json.dumps
+                head = raw_str[:96]
+                fast_kind = None
+                if '"type":"pygame"' in head or '"type": "pygame"' in head:
+                    fast_kind = "pygame"
+                elif '"type":"turtle"' in head or '"type": "turtle"' in head:
+                    fast_kind = "turtle"
+                if fast_kind is not None:
+                    raw_b = raw_str.encode("utf-8")
+                    with self.st.lock:
+                        self.st.ui = None
+                        self.st.ui_raw = raw_b
+                        self.st.ui_type = fast_kind
+                        self.st.ui_seq += 1
+                    return
+                payload = json.loads(raw_str)
+                raw_b = raw_str.encode("utf-8")
                 kind = payload.get("type")
                 if kind == "msgbox":
                     prev = self.st.ui
+                    if prev is None and self.st.ui_raw:
+                        try:
+                            prev = json.loads(self.st.ui_raw.decode("utf-8"))
+                        except Exception:
+                            prev = None
                     if prev and prev.get("type") == "tk":
                         self.st.push("ui", prev)
                     with self.st.lock:
                         self.st.ui = payload
+                        self.st.ui_raw = raw_b
+                        self.st.ui_type = kind
                         self.st.ui_seq += 1
                     self.st.push("ui", payload)
                 else:
                     with self.st.lock:
                         self.st.ui = payload
+                        self.st.ui_raw = raw_b
+                        self.st.ui_type = kind
                         self.st.ui_seq += 1
                     if kind in ("ui_close", "turtle_clear"):
                         self.st.push("ui", payload)
@@ -634,20 +672,35 @@ def pip_install(pkgs, uninstall=False):
             try:
                 from pip._internal.cli.main import main as pip_main
             except ImportError:
-                PIP_RUN["lines"].append("pip غير مضمّن في هذه النسخة\n")
-                return
-            args = ["install", "--no-input", "--disable-pip-version-check",
-                    "--no-cache-dir", "--target", sitepkg,
-                    # wheels أندرويد (numpy/pillow/…) — مصدر Chaquopy المجتمعي
-                    "--extra-index-url", "https://ririv.github.io/py-extra-wheels/",
-                    "--only-binary=:all:", "--upgrade"] + list(pkgs)
-            try:
-                rc = pip_main(args) or 0
-            except SystemExit as e:
-                rc = int(e.code or 0)
-            except Exception as e:
-                PIP_RUN["lines"].append("خطأ: %s\n" % e)
-                rc = 1
+                pip_main = None
+            if pip_main is None:
+                try:
+                    import pyra_pip
+                except ImportError:
+                    PIP_RUN["lines"].append("pip غير مضمّن في هذه النسخة\n")
+                    return
+                sub_args = (["uninstall", "-y"] if uninstall else ["install", "--upgrade"]) + list(pkgs)
+                rc = pyra_pip.run_cli(
+                    sub_args,
+                    sitepkg,
+                    lambda _s, txt: PIP_RUN["lines"].append(txt),
+                )
+            else:
+                if uninstall:
+                    args = ["uninstall", "-y", "--no-input", "--disable-pip-version-check"] + list(pkgs)
+                else:
+                    args = ["install", "--no-input", "--disable-pip-version-check",
+                            "--no-cache-dir", "--target", sitepkg,
+                            # wheels أندرويد (numpy/pillow/…) — مصدر Chaquopy المجتمعي
+                            "--extra-index-url", "https://ririv.github.io/py-extra-wheels/",
+                            "--only-binary=:all:", "--upgrade"] + list(pkgs)
+                try:
+                    rc = pip_main(args) or 0
+                except SystemExit as e:
+                    rc = int(e.code or 0)
+                except Exception as e:
+                    PIP_RUN["lines"].append("خطأ: %s\n" % e)
+                    rc = 1
             # اجعل الحزم الجديدة مرئية فورًا
             if sitepkg not in sys.path:
                 sys.path.insert(0, sitepkg)
@@ -983,8 +1036,20 @@ def _shell_exec_pip(args, push):
     try:
         from pip._internal.cli.main import main as pip_main
     except ImportError:
-        push("err", "أداة pip غير مضمّنة في هذه النسخة\n")
-        return 1
+        try:
+            import pyra_pip
+        except ImportError:
+            push("err", "أداة pip غير مضمّنة في هذه النسخة\n")
+            return 1
+        rc = pyra_pip.run_cli(list(args), sitepkg, push)
+        if sitepkg not in sys.path:
+            sys.path.insert(0, sitepkg)
+        importlib.invalidate_caches()
+        COMPLETE_CACHE.clear()
+        MODULES_CACHE["names"] = None
+        if rc != 0 and any(a.lower().split("==")[0] == "pygame" for a in args):
+            push("sys", "💡 ملاحظة: مكتبة pygame مدمجة بالفعل داخل PyMo وتعمل مباشرة بدون تثبيت عبر pip (بما فيها الهواتف 32-bit و64-bit)!\n")
+        return rc
     sub = args[0].lower() if args else ""
     if sub in ("--version", "-V"):
         try:
@@ -1278,13 +1343,13 @@ def _shell_run(ws_root, cwd_dir, raw_cmd):
 # ───────────────────────── HTTP ─────────────────────────
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    disable_nagle_algorithm = True
 
     def log_message(self, *a):
         pass
 
     # ── أدوات رد ──
-    def send_json(self, obj, code=200):
-        data = json_bytes(obj)
+    def send_raw_json(self, data, code=200):
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
@@ -1294,6 +1359,9 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(data)
         except Exception:
             pass
+
+    def send_json(self, obj, code=200):
+        self.send_raw_json(json_bytes(obj), code)
 
     def send_file(self, path, ctype=None):
         if not os.path.isfile(path):
@@ -1410,14 +1478,21 @@ class Handler(BaseHTTPRequestHandler):
                     uiseq = int((q.get("uiseq") or ["-1"])[0])
                 except Exception:
                     uiseq = -1
-                lines, npos, ui_seq, ui_type, ui_data = st.snapshot(pos, uiseq)
+                lines, npos, ui_seq, ui_type, ui_raw, ui_obj, st_status, st_finished = st.snapshot_raw(pos, uiseq)
+                if ui_raw is not None:
+                    base = json_bytes({
+                        "ok": True, "lines": lines, "pos": npos,
+                        "status": st_status, "finished": st_finished,
+                        "ui_seq": ui_seq, "ui_type": ui_type,
+                    })
+                    return self.send_raw_json(base[:-1] + b',"ui":' + ui_raw + b'}')
                 resp = {
                     "ok": True, "lines": lines, "pos": npos,
-                    "status": st.status, "finished": st.finished,
+                    "status": st_status, "finished": st_finished,
                     "ui_seq": ui_seq, "ui_type": ui_type,
                 }
-                if ui_data is not None:
-                    resp["ui"] = ui_data
+                if ui_obj is not None:
+                    resp["ui"] = ui_obj
                 return self.send_json(resp)
             if p == "/api/modules":
                 if MODULES_CACHE["names"] is None:
@@ -1580,6 +1655,15 @@ class Handler(BaseHTTPRequestHandler):
                                                "error": str(e) or e.__class__.__name__})
                 return self.send_json({"ok": True, "module": mod, "attr": attr or None,
                                        "members": COMPLETE_CACHE[key], "missing": False})
+            if p == "/api/tk/compat":
+                try:
+                    import shim_tk
+                    matrix = shim_tk.compat_matrix()
+                    warnings = shim_tk.get_compat_warnings()
+                    strict = shim_tk._is_strict()
+                except Exception:
+                    matrix, warnings, strict = {}, [], False
+                return self.send_json({"ok": True, "matrix": matrix, "warnings": warnings, "strict": strict})
             if p == "/api/packages":
                 pk = []
                 try:
@@ -1733,9 +1817,18 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     tree = ast.parse(code, "<editor>")
                     errs.extend(_lint_find_undefined(tree))
+                    try:
+                        import pyra_tk_lint
+                        errs.extend(pyra_tk_lint.check_tk_compat(tree))
+                    except Exception:
+                        pass
                 except Exception:
                     pass
                 return self.send_json({"ok": True, "errors": errs})
+            if p == "/api/tk/strict":
+                on = bool(d.get("strict", False))
+                os.environ["PYRA_TK_STRICT"] = "1" if on else "0"
+                return self.send_json({"ok": True, "strict": on})
             if p == "/api/run":
                 name = str(d.get("name", "main.py")) or "main.py"
                 if not name.endswith(".py"):
@@ -1918,7 +2011,7 @@ class Handler(BaseHTTPRequestHandler):
                 clean = []
                 for x in pkgs[:12]:
                     x = str(x).strip()
-                    if not re.match(r"^[A-Za-z0-9][A-Za-z0-9._\-]{0,99}(==[A-Za-z0-9.\-]{1,20})?$", x):
+                    if not re.match(r"^[A-Za-z0-9](?:[A-Za-z0-9._\-]{0,98}[A-Za-z0-9])?((==|>=|<=|!=|~=|<|>)[A-Za-z0-9.*\-+]{1,24})?$", x):
                         return self.send_json({"ok": False, "error": "اسم غير صالح: " + x}, 400)
                     clean.append(x)
                 if not clean:

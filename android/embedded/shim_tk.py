@@ -33,10 +33,12 @@ _next = [0]
 
 # جدولة after() الحقيقية (بدل التنفيذ الفوري الذي يسبب RecursionError)
 _AFTER_JOBS = []
+_CANCELLED_AFTER = set()
 _AFTER_NEXT = [1]
 
 # سجل التحذيرات والمحاكاة الشاملة (عدم الانهيار أبدًا مع AttributeError)
 _WARNED_MISSING = set()
+_WARN_LOG = []
 _CLIPBOARD = [""]
 _EVENTS_VIRTUAL = {}
 _CLASS_BINDS = {}
@@ -47,13 +49,20 @@ def _is_strict():
     return str(os.environ.get("PYRA_TK_STRICT", "")).strip().lower() in ("1", "true", "yes", "on")
 
 
+def get_compat_warnings():
+    """يعيد قائمة تحذيرات التوافق المسجلة خلال التشغيل الحالي."""
+    with _STATE_LOCK:
+        return list(_WARN_LOG)
+
+
 def _warn_once(cls_name, attr, detail=None):
     key = f"{cls_name}.{attr}"
     with _STATE_LOCK:
         if key in _WARNED_MISSING:
             return
         _WARNED_MISSING.add(key)
-    msg = detail or f"[PyMo Tk] ملاحظة: {key} غير مدعوم بالكامل بعد، تم التجاوز بأمان."
+        msg = detail or f"[PyMo Tk] ملاحظة: {key} غير مدعوم بالكامل بعد، تم التجاوز بأمان."
+        _WARN_LOG.append({"key": key, "message": msg})
     try:
         print(msg, file=sys.stderr, flush=True)
     except Exception:
@@ -68,12 +77,27 @@ class _NoopProxy:
         _warn_once(cls_name, attr)
 
     def __call__(self, *args, **kwargs):
-        return None
+        return _NoopProxy(self._cls, self._attr)
 
     def __getattr__(self, sub):
         if sub.startswith("__") and sub.endswith("__"):
             raise AttributeError(sub)
         return _NoopProxy(f"{self._cls}.{self._attr}", sub)
+
+    def __iter__(self):
+        return iter(())
+
+    def __len__(self):
+        return 0
+
+    def __getitem__(self, key):
+        return ""
+
+    def __int__(self):
+        return 0
+
+    def __float__(self):
+        return 0.0
 
     def __bool__(self):
         return False
@@ -93,9 +117,10 @@ _SCREEN_DELAY_MS = [None]
 _ANIM_BUDGET = [180.0]
 _DRAW_COUNT = [0]
 _LAST_FLUSH = [0.0]
-# سرعة الحركة بالبكسل في الثانية لكل درجة speed (0 = فوري، 1 = أبطأ، 3 = افتراضي، 10 = سريع)
+# سرعة الحركة بالبكسل في الثانية لكل درجة speed
+# (0 = fastest: سريع جداً وتدريجي للرؤية مثل سطح المكتب؛ وللرسم الفوري استخدم tracer(0) أو delay(0))
 _SPEED_PX_PER_SEC = {
-    0: 0.0,
+    0: 4200.0,
     1: 220.0,
     2: 320.0,
     3: 460.0,
@@ -105,7 +130,7 @@ _SPEED_PX_PER_SEC = {
     7: 1350.0,
     8: 1750.0,
     9: 2300.0,
-    10: 3200.0,
+    10: 3000.0,
 }
 _SPEED_DELAYS = {0: 0.0, 1: 0.016, 2: 0.016, 3: 0.016, 4: 0.016, 5: 0.016,
                  6: 0.016, 7: 0.016, 8: 0.016, 9: 0.016, 10: 0.016}
@@ -134,7 +159,7 @@ def _check_ui_stopped():
 
 
 def _anim_tick(speed=5, force=False, sleep_s=0.0):
-    """مزامنة وتيرة الرسم وبث الحالة بمعدل 60 إطارًا/ثانية تقريبًا."""
+    """مزامنة وتيرة الرسم وبث الحالة بمعدل 60 إطارًا/ثانية بسلاسة."""
     tracer = _SCREEN_TRACER[0]
     if tracer == 0:
         return
@@ -155,9 +180,9 @@ def _anim_tick(speed=5, force=False, sleep_s=0.0):
         n = 1
     now = time.monotonic()
     # 60 إطارًا/ثانية أثناء الحركة بدون تخطي إطارات بسبب فروق المؤقت الطفيفة
-    interval = 0.012 if _ANIM_BUDGET[0] > 0 else 0.15
+    interval = 0.011 if _ANIM_BUDGET[0] > 0 else 0.12
     if total_paths > 4000:
-        interval = max(interval, 0.05)
+        interval = max(interval, 0.032)
     if ((force and n == 1) or _DRAW_COUNT[0] % n == 0) and (now - _LAST_FLUSH[0] >= interval or (force and n == 1)):
         _flush_turtle()
         _LAST_FLUSH[0] = now
@@ -166,7 +191,7 @@ def _anim_tick(speed=5, force=False, sleep_s=0.0):
 def _emit(obj):
     with _EMIT_LOCK:
         try:
-            print(MAGIC + json.dumps(obj, ensure_ascii=False), flush=True)
+            print(MAGIC + json.dumps(obj, ensure_ascii=False, separators=(",", ":")), flush=True)
         except Exception:
             pass
 
@@ -249,6 +274,56 @@ def _find_root(w):
     return _DEFAULT_ROOT[0]
 
 
+def _lookup_option_db(widget_cls, opt_names):
+    """يبحث في _OPTIONS_DB بأولوية مطابقة الصنف (*Button.font) ثم العام (*Font)."""
+    if not _OPTIONS_DB:
+        return None
+    cls_names = [widget_cls]
+    if widget_cls.startswith("Ttk"):
+        cls_names.append("T" + widget_cls[3:])
+        cls_names.append(widget_cls[3:])
+    for cn in cls_names:
+        for opt in opt_names:
+            for pat in (f"*{cn}.{opt}", f"*{cn}.{opt.capitalize()}", f"*{cn}.{opt.lower()}"):
+                if pat in _OPTIONS_DB:
+                    return _OPTIONS_DB[pat]
+    for opt in opt_names:
+        for pat in (f"*{opt}", f"*{opt.capitalize()}", f"*{opt.lower()}"):
+            if pat in _OPTIONS_DB:
+                return _OPTIONS_DB[pat]
+    return None
+
+
+def _resolve_ttk_style(style_name):
+    """يحل وراثة أنماط ttk: Custom.TButton -> TButton -> '.'"""
+    merged = {}
+    chain = ["."]
+    s = str(style_name or "").strip()
+    if s and s != ".":
+        parts = s.split(".")
+        for i in range(len(parts) - 1, -1, -1):
+            base = ".".join(parts[i:])
+            if base and base not in chain:
+                chain.append(base)
+    for key in chain:
+        st = _TTK_STYLES.get(key)
+        if isinstance(st, dict):
+            for k, v in st.items():
+                if k != "_map":
+                    merged[k] = v
+    return merged
+
+
+def _report_callback_exc(context="callback"):
+    """يطبع تتبع الاستثناء في لوحة Output بدل ابتلاعه بصمت."""
+    import traceback as _tb
+    try:
+        sys.stderr.write(f"[PyMo Tk] خطأ داخل {context}:\n{_tb.format_exc()}")
+        sys.stderr.flush()
+    except Exception:
+        pass
+
+
 def _tk_index_to_offset(text_str, idx):
     s = str(text_str)
     if isinstance(idx, int):
@@ -283,6 +358,16 @@ def _tk_index_to_offset(text_str, idx):
         return max(0, min(len(s), int(raw)))
     except Exception:
         return len(s)
+
+
+def _offset_to_tk_index(text_str, offset):
+    s = str(text_str)
+    off = max(0, min(len(s), int(offset)))
+    before = s[:off]
+    line = before.count("\n") + 1
+    last_nl = before.rfind("\n")
+    col = off if last_nl == -1 else (off - last_nl - 1)
+    return f"{line}.{col}"
 
 
 class _Misc:
@@ -320,7 +405,7 @@ class _Misc:
                 v._attach(self, k)
 
     def __getattr__(self, attr):
-        if attr.startswith("__") and attr.endswith("__"):
+        if attr.startswith("_"):
             raise AttributeError(attr)
         if _is_strict():
             raise AttributeError(f"'{type(self).__name__}' object has no attribute '{attr}'")
@@ -663,12 +748,22 @@ class _Misc:
 
     def after_cancel(self, jid):
         with _STATE_LOCK:
+            _CANCELLED_AFTER.add(jid)
             for j in list(_AFTER_JOBS):
                 if j.get("id") == jid:
                     try:
                         _AFTER_JOBS.remove(j)
                     except ValueError:
                         pass
+
+    def after_info(self, id=None):
+        with _STATE_LOCK:
+            if id is None:
+                return tuple(j["id"] for j in _AFTER_JOBS if j["id"] not in _CANCELLED_AFTER)
+            for j in _AFTER_JOBS:
+                if j["id"] == id and id not in _CANCELLED_AFTER:
+                    return (str(getattr(j["fn"], "__name__", j["fn"])), "timer")
+        return ()
 
     def _spec(self, kind):
         spec = {"kind": kind, "wid": self._id,
@@ -699,21 +794,22 @@ class _Misc:
             except Exception:
                 pass
         style_name = spec.get("style")
-        style_opts = _TTK_STYLES.get(str(style_name or ""), {})
+        style_opts = _resolve_ttk_style(style_name) if style_name else {}
         for k, v in style_opts.items():
             if k not in spec and not callable(v) and isinstance(v, (str, int, float, bool, list, tuple, dict)):
-                spec[k] = v
-        # تطبيق خيارات option_add العامة عند غياب خيار صريح على العنصر
+                spec[k] = list(v) if isinstance(v, tuple) else v
+        # تطبيق خيارات option_add العامة وبأولوية الصنف عند غياب خيار صريح على العنصر
+        wcls = type(self).__name__
         if "font" not in spec:
-            opt_font = _OPTIONS_DB.get("*Font") or _OPTIONS_DB.get("*font")
+            opt_font = _lookup_option_db(wcls, ("font", "Font"))
             if isinstance(opt_font, (str, list, tuple)):
                 spec["font"] = list(opt_font) if isinstance(opt_font, tuple) else opt_font
         if "bg" not in spec and "background" not in spec:
-            opt_bg = _OPTIONS_DB.get("*Background") or _OPTIONS_DB.get("*background")
+            opt_bg = _lookup_option_db(wcls, ("background", "Background", "bg"))
             if isinstance(opt_bg, str) and opt_bg:
                 spec["bg"] = opt_bg
         if "fg" not in spec and "foreground" not in spec:
-            opt_fg = _OPTIONS_DB.get("*Foreground") or _OPTIONS_DB.get("*foreground")
+            opt_fg = _lookup_option_db(wcls, ("foreground", "Foreground", "fg"))
             if isinstance(opt_fg, str) and opt_fg:
                 spec["fg"] = opt_fg
         if self._pack: spec["_pack"] = self._pack
@@ -907,6 +1003,7 @@ class Canvas(_Misc):
         self.height = kw.get("height", 300)
         self.items = []
         self.pending_stack = []
+        self._tag_binds = {}
 
     def config(self, cnf=None, **kw):
         if isinstance(cnf, dict): kw = {**cnf, **kw}
@@ -952,9 +1049,12 @@ class Canvas(_Misc):
         fill = kw.get("fill", "#000000")
         return self._item({
             "t": "p", "pts": pts,
-            "c": _color(fill) if fill is not None else "#000000",
+            "c": _color(fill) if fill else "",
             "w": kw.get("width", 1),
-            "dash": kw.get("dash"),
+            "dash": list(kw["dash"]) if isinstance(kw.get("dash"), (list, tuple)) else kw.get("dash"),
+            "arrow": str(kw.get("arrow", "none") or "none"),
+            "smooth": bool(kw.get("smooth", False)),
+            "capstyle": str(kw.get("capstyle", "butt") or "butt"),
         }, kw)
 
     def create_oval(self, *args, **kw):
@@ -967,6 +1067,7 @@ class Canvas(_Misc):
             "fill": _color(fill) if fill else None,
             "c": _color(outline) if outline else "",
             "w": kw.get("width", 1),
+            "dash": list(kw["dash"]) if isinstance(kw.get("dash"), (list, tuple)) else kw.get("dash"),
         }, kw)
 
     def create_rectangle(self, *args, **kw):
@@ -979,6 +1080,7 @@ class Canvas(_Misc):
             "fill": _color(fill) if fill else None,
             "c": _color(outline) if outline else "",
             "w": kw.get("width", 1),
+            "dash": list(kw["dash"]) if isinstance(kw.get("dash"), (list, tuple)) else kw.get("dash"),
         }, kw)
 
     def create_arc(self, *args, **kw):
@@ -994,6 +1096,7 @@ class Canvas(_Misc):
             "fill": _color(fill) if fill else None,
             "c": _color(outline) if outline else "",
             "w": kw.get("width", 1),
+            "dash": list(kw["dash"]) if isinstance(kw.get("dash"), (list, tuple)) else kw.get("dash"),
         }, kw)
 
     def create_text(self, *args, **kw):
@@ -1006,6 +1109,8 @@ class Canvas(_Misc):
             "c": _color(kw.get("fill", "#000000")),
             "font": list(font) if isinstance(font, tuple) else font,
             "anchor": str(kw.get("anchor", "center")),
+            "justify": str(kw.get("justify", "left")),
+            "width": kw.get("width", 0),
         }, kw)
 
     def create_polygon(self, *xy, **kw):
@@ -1018,19 +1123,84 @@ class Canvas(_Misc):
             "fill": _color(fill) if fill else None,
             "c": _color(outline) if outline else "",
             "w": kw.get("width", 1),
+            "dash": list(kw["dash"]) if isinstance(kw.get("dash"), (list, tuple)) else kw.get("dash"),
+            "smooth": bool(kw.get("smooth", False)),
         }, kw)
 
     def create_window(self, x, y, **kw):
         return self._item({"t": "w", "x": x, "y": y}, kw)
 
     def create_image(self, x, y, **kw):
-        return self._item({"t": "img", "x": x, "y": y}, kw)
+        img = kw.get("image")
+        return self._item({"t": "img", "x": x, "y": y, "name": str(img or "")}, kw)
+
+    def _item_bbox(self, it):
+        if "b" in it:
+            x1, y1, x2, y2 = it["b"]
+            return (min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2))
+        if "pts" in it and it["pts"]:
+            xs = [p[0] for p in it["pts"]]
+            ys = [p[1] for p in it["pts"]]
+            return (min(xs), min(ys), max(xs), max(ys))
+        if "x" in it and "y" in it:
+            return (it["x"], it["y"], it["x"] + 20, it["y"] + 16)
+        return (0, 0, 0, 0)
 
     def find_withtag(self, tag_or_id):
         return tuple(i["id"] for i in self._resolve_targets(tag_or_id))
 
     def find_all(self):
         return tuple(i["id"] for i in self.items)
+
+    def find_overlapping(self, x1, y1, x2, y2):
+        lx, rx = min(x1, x2), max(x1, x2)
+        ty, by = min(y1, y2), max(y1, y2)
+        out = []
+        for it in self.items:
+            a, b, c, d = self._item_bbox(it)
+            if not (c < lx or a > rx or d < ty or b > by):
+                out.append(it["id"])
+        return tuple(out)
+
+    def find_enclosed(self, x1, y1, x2, y2):
+        lx, rx = min(x1, x2), max(x1, x2)
+        ty, by = min(y1, y2), max(y1, y2)
+        out = []
+        for it in self.items:
+            a, b, c, d = self._item_bbox(it)
+            if a >= lx and c <= rx and b >= ty and d <= by:
+                out.append(it["id"])
+        return tuple(out)
+
+    def find_closest(self, x, y, halo=None, start=None):
+        if not self.items:
+            return ()
+        best_id, best_d = None, float("inf")
+        for it in self.items:
+            a, b, c, d = self._item_bbox(it)
+            cx, cy = (a + c) / 2.0, (b + d) / 2.0
+            dist = (cx - x) ** 2 + (cy - y) ** 2
+            if dist < best_d:
+                best_d, best_id = dist, it["id"]
+        return (best_id,) if best_id is not None else ()
+
+    def find_above(self, tag_or_id):
+        targets = self._resolve_targets(tag_or_id)
+        if not targets:
+            return ()
+        idx = self.items.index(targets[-1])
+        return (self.items[idx + 1]["id"],) if idx + 1 < len(self.items) else ()
+
+    def find_below(self, tag_or_id):
+        targets = self._resolve_targets(tag_or_id)
+        if not targets:
+            return ()
+        idx = self.items.index(targets[0])
+        return (self.items[idx - 1]["id"],) if idx > 0 else ()
+
+    def gettags(self, tag_or_id):
+        targets = self._resolve_targets(tag_or_id)
+        return tuple(targets[0].get("tags", ())) if targets else ()
 
     def addtag_withtag(self, newtag, tag_or_id):
         for it in self._resolve_targets(tag_or_id):
@@ -1041,6 +1211,26 @@ class Canvas(_Misc):
         t = str(tag_to_delete or tag_or_id)
         for it in self._resolve_targets(tag_or_id):
             it["tags"] = [x for x in it.get("tags", []) if x != t]
+
+    def scale(self, tag_or_id, xOrigin, yOrigin, xScale, yScale):
+        for it in self._resolve_targets(tag_or_id):
+            if "b" in it:
+                x1, y1, x2, y2 = it["b"]
+                it["b"] = [
+                    xOrigin + (x1 - xOrigin) * xScale,
+                    yOrigin + (y1 - yOrigin) * yScale,
+                    xOrigin + (x2 - xOrigin) * xScale,
+                    yOrigin + (y2 - yOrigin) * yScale,
+                ]
+            elif "pts" in it:
+                it["pts"] = [
+                    [xOrigin + (p[0] - xOrigin) * xScale, yOrigin + (p[1] - yOrigin) * yScale]
+                    for p in it["pts"]
+                ]
+            elif "x" in it and "y" in it:
+                it["x"] = xOrigin + (it["x"] - xOrigin) * xScale
+                it["y"] = yOrigin + (it["y"] - yOrigin) * yScale
+        _flush_widgets()
 
     def move(self, tag_or_id, dx, dy):
         for it in self._resolve_targets(tag_or_id):
@@ -1090,9 +1280,10 @@ class Canvas(_Misc):
     def itemconfig(self, tag_or_id, **kw):
         for i in self._resolve_targets(tag_or_id):
             if "fill" in kw:
-                i["fill"] = _color(kw["fill"]) if kw["fill"] else None
                 if i.get("t") in ("p", "t"):
-                    i["c"] = _color(kw["fill"]) if kw["fill"] else "#000000"
+                    i["c"] = _color(kw["fill"]) if kw["fill"] else ""
+                else:
+                    i["fill"] = _color(kw["fill"]) if kw["fill"] else None
             if "outline" in kw:
                 i["c"] = _color(kw["outline"]) if kw["outline"] else ""
             if "width" in kw:
@@ -1104,6 +1295,8 @@ class Canvas(_Misc):
                 i["font"] = list(f) if isinstance(f, tuple) else f
             if "anchor" in kw:
                 i["anchor"] = str(kw["anchor"])
+            if "justify" in kw:
+                i["justify"] = str(kw["justify"])
             if "state" in kw:
                 i["state"] = str(kw["state"])
             if "start" in kw:
@@ -1111,7 +1304,14 @@ class Canvas(_Misc):
             if "extent" in kw:
                 i["extent"] = float(kw["extent"])
             if "dash" in kw:
-                i["dash"] = kw["dash"]
+                i["dash"] = list(kw["dash"]) if isinstance(kw["dash"], (list, tuple)) else kw["dash"]
+            if "arrow" in kw:
+                i["arrow"] = str(kw["arrow"] or "none")
+            if "smooth" in kw:
+                i["smooth"] = bool(kw["smooth"])
+            if "tags" in kw:
+                raw_tags = kw["tags"]
+                i["tags"] = [t for t in raw_tags.split() if t] if isinstance(raw_tags, str) else [str(t) for t in raw_tags if t]
         _flush_widgets()
     itemconfigure = itemconfig
 
@@ -1120,42 +1320,82 @@ class Canvas(_Misc):
         if not targets: return ""
         it = targets[0]
         if option == "text": return it.get("s", "")
-        if option == "fill": return it.get("fill") or it.get("c", "")
+        if option == "fill": return it.get("c", "") if it.get("t") in ("p", "t") else (it.get("fill") or "")
         if option == "outline": return it.get("c", "")
         if option == "width": return it.get("w", 1)
+        if option == "tags": return " ".join(it.get("tags", ()))
         return it.get(option, "")
 
     def type(self, tag_or_id):
         targets = self._resolve_targets(tag_or_id)
         if not targets: return None
-        return {"p": "line", "o": "oval", "r": "rectangle", "t": "text", "g": "polygon", "a": "arc"}.get(targets[0].get("t"), "item")
+        return {"p": "line", "o": "oval", "r": "rectangle", "t": "text", "g": "polygon", "a": "arc", "img": "image", "w": "window"}.get(targets[0].get("t"), "item")
 
-    def tag_raise(self, tag_or_id, aboveThis=None): pass
-    def tag_lower(self, tag_or_id, belowThis=None): pass
-    def tag_bind(self, tag_or_id, seq=None, func=None, add=None): pass
+    def tag_raise(self, tag_or_id, aboveThis=None):
+        moving = self._resolve_targets(tag_or_id)
+        if not moving:
+            return
+        moving_ids = {i["id"] for i in moving}
+        rest = [i for i in self.items if i["id"] not in moving_ids]
+        if aboveThis is not None:
+            ref = self._resolve_targets(aboveThis)
+            if ref:
+                ref_id = ref[-1]["id"]
+                idx = next((idx for idx, x in enumerate(rest) if x["id"] == ref_id), len(rest) - 1)
+                self.items = rest[:idx + 1] + moving + rest[idx + 1:]
+                _flush_widgets()
+                return
+        self.items = rest + moving
+        _flush_widgets()
+    lift = tag_raise
+
+    def tag_lower(self, tag_or_id, belowThis=None):
+        moving = self._resolve_targets(tag_or_id)
+        if not moving:
+            return
+        moving_ids = {i["id"] for i in moving}
+        rest = [i for i in self.items if i["id"] not in moving_ids]
+        if belowThis is not None:
+            ref = self._resolve_targets(belowThis)
+            if ref:
+                ref_id = ref[0]["id"]
+                idx = next((idx for idx, x in enumerate(rest) if x["id"] == ref_id), 0)
+                self.items = rest[:idx] + moving + rest[idx:]
+                _flush_widgets()
+                return
+        self.items = moving + rest
+        _flush_widgets()
+    lower = tag_lower
+
+    def tag_bind(self, tag_or_id, seq=None, func=None, add=None):
+        if not callable(func):
+            return ""
+        if not hasattr(self, "_tag_binds"):
+            self._tag_binds = {}
+        key = (str(tag_or_id), str(seq or "<Button-1>"))
+        cid = _cmd(lambda *a: func(_EventObj(self)))
+        self._tag_binds[key] = cid
+        return cid
+
     def xview(self, *a): return (0.0, 1.0)
     def yview(self, *a): return (0.0, 1.0)
-    def scan_mark(self, x, y): pass
-    def scan_dragto(self, x, y, gain=10): pass
+    def scan_mark(self, x, y): _warn_once("Canvas", "scan_mark")
+    def scan_dragto(self, x, y, gain=10): _warn_once("Canvas", "scan_dragto")
 
     def bbox(self, *a):
         targets = self._resolve_targets(a[0]) if a else self.items
         xs, ys = [], []
         for it in targets:
-            if "b" in it:
-                xs.extend([it["b"][0], it["b"][2]]); ys.extend([it["b"][1], it["b"][3]])
-            elif "pts" in it:
-                for px, py in it["pts"]:
-                    xs.append(px); ys.append(py)
-            elif "x" in it:
-                xs.extend([it["x"], it["x"] + 20]); ys.extend([it["y"], it["y"] + 16])
+            a1, b1, c1, d1 = self._item_bbox(it)
+            xs.extend([a1, c1]); ys.extend([b1, d1])
         if not xs:
             return (0, 0, 10, 10)
         return (min(xs), min(ys), max(xs), max(ys))
 
     def _spec(self, kind="canvas"):
         d = super()._spec(kind)
-        visible_items = [i for i in self.items if i.get("state") != "hidden"]
+        with _STATE_LOCK:
+            visible_items = [dict(i) for i in self.items if i.get("state") != "hidden"]
         d.update({"bg": _color(self.bg), "width": self.width,
                   "height": self.height, "items": visible_items})
         return d
@@ -1219,7 +1459,8 @@ class PanedWindow(Frame):
     def add(self, child, **kw):
         orient = str(self._opts.get("orient", "horizontal")).lower()
         side = "left" if orient == "horizontal" else "top"
-        child._pack = {"side": side, "fill": "both", "expand": True}
+        w = kw.get("weight", 1)
+        child._pack = {"side": side, "fill": "both", "expand": bool(w)}
         _flush_widgets()
     def paneconfig(self, tagOrId, **kw): pass
     paneconfigure = paneconfig
@@ -1311,6 +1552,7 @@ class Listbox(_Misc):
         self._selection = []
         self._setter = _cmd(self._set_selection)
         _VALUE_ONLY_REFS.add(self._setter)
+        self._sync_listvar()
 
     def _set_selection(self, idx_or_list):
         if isinstance(idx_or_list, list):
@@ -1328,16 +1570,38 @@ class Listbox(_Misc):
             pos += 1
         _flush_widgets()
 
+    def _sync_listvar(self):
+        lv = self._opts.get("listvariable")
+        if hasattr(lv, "get"):
+            raw = lv.get()
+            if isinstance(raw, (list, tuple)):
+                self._items = [str(x) for x in raw]
+            elif isinstance(raw, str) and raw.strip():
+                self._items = raw.split()
+
+    def _listbox_index(self, idx):
+        if isinstance(idx, int):
+            return max(0, idx)
+        s = str(idx).strip().lower()
+        if s == "end":
+            return max(0, len(self._items) - 1) if self._items else 0
+        if s == "active":
+            return self._selection[0] if self._selection else 0
+        try:
+            return max(0, int(s))
+        except Exception:
+            return 0
+
     def delete(self, first, last=None):
-        f = 0 if first == 0 else _tk_index_to_offset("", first)
-        if str(first).lower() == "end":
-            f = max(0, len(self._items) - 1)
+        f = self._listbox_index(first)
         if last is None:
             if 0 <= f < len(self._items):
                 del self._items[f]
         else:
-            l = len(self._items) - 1 if str(last).lower() == "end" else int(last)
-            del self._items[max(0, int(first)):min(len(self._items), l + 1)]
+            l = (len(self._items) - 1) if str(last).strip().lower() == "end" else self._listbox_index(last)
+            if self._items:
+                del self._items[f:min(len(self._items), l + 1)]
+        self._selection = [i for i in self._selection if 0 <= i < len(self._items)]
         _flush_widgets()
 
     def get(self, first, last=None):
@@ -1368,6 +1632,7 @@ class Listbox(_Misc):
     def xview(self, *a): return (0.0, 1.0)
 
     def _spec(self, kind="listbox"):
+        self._sync_listvar()
         d = super()._spec(kind)
         d["items"] = list(self._items)
         d["selection"] = list(self.curselection())
@@ -1506,7 +1771,18 @@ class Text(_Misc):
         self.insert(index1, chars)
 
     def see(self, index): pass
-    def index(self, index): return "1.0"
+    def index(self, index):
+        off = _tk_index_to_offset(self._buf, index)
+        return _offset_to_tk_index(self._buf, off)
+    def search(self, pattern, index, stopindex=None, nocase=False, **kw):
+        start = _tk_index_to_offset(self._buf, index)
+        end = len(self._buf) if stopindex is None else _tk_index_to_offset(self._buf, stopindex)
+        hay = self._buf[start:end]
+        needle = str(pattern)
+        pos = hay.lower().find(needle.lower()) if nocase else hay.find(needle)
+        if pos == -1:
+            return ""
+        return _offset_to_tk_index(self._buf, start + pos)
     def mark_set(self, markName, index): pass
     def mark_gravity(self, markName, direction=None): return "right"
     def tag_config(self, tagName, **kw): self._tags.setdefault(tagName, {}).update(kw)
@@ -1514,6 +1790,8 @@ class Text(_Misc):
     def tag_add(self, tagName, *args): pass
     def tag_remove(self, tagName, *args): pass
     def tag_delete(self, *tagNames): pass
+    def tag_ranges(self, tagName): return ()
+    def tag_names(self, index=None): return tuple(self._tags.keys())
     def yview(self, *a): return (0.0, 1.0)
     def xview(self, *a): return (0.0, 1.0)
     def edit_modified(self, arg=None): return False
@@ -1633,14 +1911,20 @@ class Turtle:
         vel = _speed_velocity(self._speed)
         delay_ms = _SCREEN_DELAY_MS[0]
 
-        # حساب عدد الإطارات السلسة (~60 إطار/ثانية) والزمن الكلي لهذه القطعة
-        animate = (_SCREEN_TRACER[0] != 0 and dist > 0.5 and _ANIM_BUDGET[0] > 0
+        # عند delay(0) الصريح أو tracer(0) يكون الرسم فورياً؛ أما speed(0) فيبقى سريعاً جداً ومرئياً بتدرج سلس
+        explicit_zero_delay = (delay_ms is not None and delay_ms <= 0)
+        animate = (_SCREEN_TRACER[0] != 0 and not explicit_zero_delay and dist > 0.25 and _ANIM_BUDGET[0] > 0
                    and (vel > 0 or (delay_ms is not None and delay_ms > 0)))
         if animate:
             if delay_ms is not None and delay_ms > 0:
-                total_dur = max(0.016, (float(delay_ms) / 1000.0) * max(1.0, dist / 12.0))
+                total_dur = max(0.012, (float(delay_ms) / 1000.0) * max(1.0, dist / 12.0))
             else:
                 total_dur = dist / vel
+                # في وضع speed(0)/fastest نضمن حدًا أدنى لطيفًا لكل حركة مستقيمة ظاهرة كي لا تنتهي الرسمة في رمشة عين
+                if self._speed == 0 and dist >= 3.0:
+                    total_dur = max(total_dur, 0.008)
+                elif self._speed == 0 and dist >= 0.5:
+                    total_dur = max(total_dur, 0.003)
             # للحركات الدقيقة جدًا (مثل أجزاء circle)، استخدم إطارًا واحدًا أو إطارين بسلاسة
             steps = max(1, min(180, int(math.ceil(total_dur * 60.0))))
         else:
@@ -2102,20 +2386,21 @@ def _run_after_jobs():
         if not _AFTER_JOBS:
             return False
         now = time.monotonic()
-        due_jobs = [j for j in _AFTER_JOBS if j["due"] <= now]
-        for j in due_jobs:
-            try:
-                _AFTER_JOBS.remove(j)
-            except ValueError:
-                pass
+        due_jobs = [j for j in _AFTER_JOBS if j["due"] <= now and j["id"] not in _CANCELLED_AFTER]
+        due_ids = {j["id"] for j in due_jobs}
+        _AFTER_JOBS[:] = [j for j in _AFTER_JOBS if j["id"] not in due_ids and j["id"] not in _CANCELLED_AFTER]
     ran = False
     for j in due_jobs:
+        with _STATE_LOCK:
+            if j["id"] in _CANCELLED_AFTER:
+                _CANCELLED_AFTER.discard(j["id"])
+                continue
         try:
             j["fn"](*j["args"])
         except SystemExit:
             raise
         except Exception:
-            pass
+            _report_callback_exc(f"after({j['id']})")
         ran = True
     return ran
 
@@ -2154,6 +2439,23 @@ def _ui_loop(until=None, flush_initial=True):
                         except Exception:
                             continue
                         if cmd.get("kind") == "close":
+                            # احترم protocol("WM_DELETE_WINDOW", fn) قبل إغلاق النافذة
+                            handled_proto = False
+                            for r in list(_ROOTS):
+                                pbid = getattr(r, "_bindings", {}).get("_proto_WM_DELETE_WINDOW")
+                                if pbid and pbid in _refs:
+                                    handled_proto = True
+                                    try:
+                                        _refs[pbid]()
+                                    except SystemExit:
+                                        _close_window("turtle")
+                                        _close_window("tk")
+                                        return
+                                    except Exception:
+                                        _report_callback_exc("WM_DELETE_WINDOW")
+                            if handled_proto and any(not getattr(r, "_destroyed", False) for r in _ROOTS) and "tk" not in _closed:
+                                _flush_widgets()
+                                continue
                             _close_window("turtle")
                             _close_window("tk")
                             return
@@ -2168,7 +2470,7 @@ def _ui_loop(until=None, flush_initial=True):
                                 _close_window("tk")
                                 return
                             except Exception:
-                                pass
+                                _report_callback_exc(f"event({ref})")
                             if ref not in _VALUE_ONLY_REFS:
                                 _flush_turtle()
                                 _flush_widgets()
@@ -2178,7 +2480,7 @@ def _ui_loop(until=None, flush_initial=True):
                                 _close_window("turtle")
                                 return
             except Exception:
-                pass
+                _report_callback_exc("ui_loop")
         if until is not None and until.is_set():
             return
         delay = 0.03
@@ -2315,16 +2617,20 @@ def compat_matrix():
                  "Spinbox": "full", "Menu": "partial", "Message": "full",
                  "ScrolledText": "full", "PanedWindow": "partial"},
         "geometry": {"pack": "full", "grid": "full", "place": "full",
-                     "columnconfigure": "full", "rowconfigure": "full"},
+                     "columnconfigure": "full", "rowconfigure": "full",
+                     "uniform": "full", "sticky": "full", "span": "full"},
         "ttk": {"Style": "full", "Button": "full", "Label": "full", "Frame": "full",
                 "LabelFrame": "full", "Entry": "full", "Checkbutton": "full",
                 "Radiobutton": "full", "Scale": "full", "Combobox": "full",
                 "Notebook": "full", "Treeview": "full", "Progressbar": "full",
                 "Separator": "full", "Spinbox": "full", "Scrollbar": "partial"},
-        "misc": {"option_add": "full", "after": "full", "bind": "full",
+        "misc": {"option_add": "full", "after": "full", "after_cancel": "full",
+                 "after_info": "full", "bind": "full", "protocol": "full",
                  "Variable_trace": "full", "winfo": "partial", "__getattr__": "lenient"},
         "submodules": {"messagebox": "full", "font": "full", "scrolledtext": "full",
-                       "simpledialog": "partial", "colorchooser": "partial", "filedialog": "partial"},
+                       "simpledialog": "full", "colorchooser": "full", "filedialog": "partial"},
+        "mobile_na": {"grab_set_global": "na", "overrideredirect": "na",
+                      "tk_focusFollowsMouse": "na", "iconbitmap": "na"},
     }
 
 
@@ -2378,11 +2684,18 @@ class TtkStyle:
         _flush_widgets()
         return None
     def lookup(self, style, option, state=None, default=None):
-        return _TTK_STYLES.get(str(style), {}).get(option, default if default is not None else "")
+        resolved = _resolve_ttk_style(style)
+        return resolved.get(option, default if default is not None else "")
     def theme_use(self, theme=None):
         global _TTK_THEME
         if theme is not None: _TTK_THEME = str(theme)
         return _TTK_THEME
+    def theme_settings(self, themename, settings):
+        if isinstance(settings, dict):
+            for st_name, cfg in settings.items():
+                if isinstance(cfg, dict) and isinstance(cfg.get("configure"), dict):
+                    _TTK_STYLES.setdefault(str(st_name), {}).update(cfg["configure"])
+            _flush_widgets()
     def theme_names(self): return ("clam", "alt", "default", "classic")
     def element_names(self): return ()
     def layout(self, style, layoutspec=None): return []
@@ -2449,6 +2762,11 @@ class TtkCombobox(_TtkWidgetMixin, Entry):
             self._values = [str(x) for x in (kw["values"] or ())]
         return super().config(**kw)
     configure = config
+
+    def cget(self, k):
+        if k == "values":
+            return tuple(self._values)
+        return super().cget(k)
 
     def current(self, newindex=None):
         if newindex is not None:
@@ -2603,6 +2921,10 @@ class TtkTreeview(_TtkWidgetMixin, _Misc):
         col = str(column)
         if not kw and option is None:
             return {"text": self._headings.get(col, col)}
+        if not kw and option is not None:
+            if option == "text":
+                return self._headings.get(col, col)
+            return ""
         if "text" in kw:
             self._headings[col] = str(kw["text"])
         _flush_widgets()
@@ -2611,6 +2933,8 @@ class TtkTreeview(_TtkWidgetMixin, _Misc):
         col = str(column)
         if kw:
             self._col_meta.setdefault(col, {}).update(kw)
+        if option is not None and not kw:
+            return self._col_meta.get(col, {}).get(option, "")
         return dict(self._col_meta.get(col, {}))
 
     def insert(self, parent, index, iid=None, **kw):
@@ -2631,7 +2955,16 @@ class TtkTreeview(_TtkWidgetMixin, _Misc):
 
     def delete(self, *items):
         drop = {str(x) for x in items}
+        # احذف الأبناء المتفرعين من العناصر المحذوفة كما في Tk الحقيقي
+        changed = True
+        while changed:
+            changed = False
+            for r in self._rows:
+                if r["parent"] in drop and r["iid"] not in drop:
+                    drop.add(r["iid"])
+                    changed = True
         self._rows = [r for r in self._rows if r["iid"] not in drop]
+        self._selection = [s for s in self._selection if s not in drop]
         _flush_widgets()
 
     def get_children(self, item=""):
@@ -2731,6 +3064,7 @@ def install():
         "FLAT": "flat", "RIDGE": "ridge", "GROOVE": "groove", "SOLID": "solid",
         "PIESLICE": "pieslice", "CHORD": "chord", "ARC": "arc",
         "compat_matrix": compat_matrix,
+        "get_compat_warnings": get_compat_warnings,
     }
     for k, v in exports.items():
         setattr(tk, k, v)
@@ -2790,15 +3124,66 @@ def install():
         setattr(mb, f, _dialog(f))
     tk.messagebox = mb
 
+    def _prompt_dialog(kind, title="", prompt="", initial="", cast=str, **k):
+        ev = os.environ.get("PYRA_UI_EVENTS", "")
+        if not ev:
+            if kind == "color":
+                hx = str(initial or "#000000").strip()
+                if len(hx) == 7 and hx.startswith("#"):
+                    try:
+                        return ((int(hx[1:3], 16), int(hx[3:5], 16), int(hx[5:7], 16)), hx)
+                    except Exception:
+                        pass
+                return ((0, 0, 0), hx or "#000000")
+            try:
+                return cast(initial) if initial != "" else None
+            except Exception:
+                return None
+        done = threading.Event()
+        result = [None]
+        def submit(val):
+            if val is None:
+                result[0] = None
+            elif kind == "color":
+                hx = str(val).strip()
+                if len(hx) == 7 and hx.startswith("#"):
+                    result[0] = ((int(hx[1:3], 16), int(hx[3:5], 16), int(hx[5:7], 16)), hx)
+                else:
+                    result[0] = ((0, 0, 0), hx or "#000000")
+            else:
+                try:
+                    result[0] = cast(val)
+                except Exception:
+                    result[0] = None
+            done.set()
+        submit_ref = _cmd(submit)
+        cancel_ref = _cmd(lambda: submit(None))
+        _emit({
+            "type": "promptbox",
+            "kind": kind,
+            "title": str(title or ""),
+            "message": str(prompt or ""),
+            "initial": str(initial if initial is not None else ""),
+            "submit_ref": submit_ref,
+            "cancel_ref": cancel_ref,
+        })
+        _ui_loop(until=done, flush_initial=False)
+        with _STATE_LOCK:
+            _refs.pop(submit_ref, None)
+            _refs.pop(cancel_ref, None)
+        if not done.is_set():
+            return (None, None) if kind == "color" else None
+        return result[0] if result[0] is not None else ((None, None) if kind == "color" else None)
+
     sd = types.ModuleType("tkinter.simpledialog")
-    sd.askstring = lambda title="", prompt="", **k: k.get("initialvalue", "")
-    sd.askinteger = lambda title="", prompt="", **k: k.get("initialvalue", 0)
-    sd.askfloat = lambda title="", prompt="", **k: k.get("initialvalue", 0.0)
+    sd.askstring = lambda title="", prompt="", **k: _prompt_dialog("string", title, prompt, k.get("initialvalue", ""), str, **k)
+    sd.askinteger = lambda title="", prompt="", **k: _prompt_dialog("integer", title, prompt, k.get("initialvalue", ""), int, **k)
+    sd.askfloat = lambda title="", prompt="", **k: _prompt_dialog("float", title, prompt, k.get("initialvalue", ""), float, **k)
     sd.Dialog = Frame
     tk.simpledialog = sd
 
     cc = types.ModuleType("tkinter.colorchooser")
-    cc.askcolor = lambda color=None, **k: ((0, 0, 0), "#000000")
+    cc.askcolor = lambda color=None, **k: _prompt_dialog("color", k.get("title", "اختر لونًا"), "اختر اللون المطلوب:", color or "#3B82F6")
     tk.colorchooser = cc
 
     fd = types.ModuleType("tkinter.filedialog")
@@ -2898,6 +3283,7 @@ def reset():
         _refs.clear()
         _VALUE_ONLY_REFS.clear()
         _WARNED_MISSING.clear()
+        _WARN_LOG.clear()
         _OPTIONS_DB.clear()
         _WIDGET_BY_ID.clear()
         _EVENTS_VIRTUAL.clear()
@@ -2913,6 +3299,7 @@ def reset():
         _DEFAULT_ROOT[0] = None
         _closed.clear()
         del _AFTER_JOBS[:]
+        _CANCELLED_AFTER.clear()
         _AFTER_NEXT[0] = 1
         _SCREEN_TRACER[0] = 1
         _SCREEN_DELAY_MS[0] = None

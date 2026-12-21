@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
+<script src="/static/embedded-shim.js"></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>PyMo ⚡ — استوديو بايثون</title>
@@ -497,7 +498,7 @@ select.mode:hover{border-color:#3D475E}
   box-shadow:var(--shadow-sm);
 }
 #btnDockShow:hover{border-color:var(--acc);color:var(--acc)}
-.dock.tall{height:58vh!important}
+.dock.tall{height:58vh}
 .dock.hidden{display:none!important}
 
 /* CodeMirror — LTR صارم حتى لا تنقلب الأقواس والأكواد العربية */
@@ -598,16 +599,29 @@ li.CodeMirror-hint-active{background:var(--acc-soft)!important;color:var(--acc)!
 
 /* ══════════ لوحة الطرفية والمعاينة ══════════ */
 .dock{
-  height:240px;min-height:110px;max-height:68vh;
+  height:240px;min-height:96px;max-height:calc(100vh - 116px);
   display:flex;flex-direction:column;
   border-top:1px solid var(--line);background:var(--bg2);
+  flex:none;
 }
-.dock-resize{height:6px;cursor:ns-resize;flex:none;position:relative;top:-3px;z-index:5}
+.dock-resize{
+  height:12px;cursor:ns-resize;flex:none;position:relative;
+  margin-top:-6px;margin-bottom:-6px;z-index:12;
+  touch-action:none;user-select:none;-webkit-user-select:none;
+  outline:none;
+}
 .dock-resize::after{
-  content:"";position:absolute;left:50%;top:2px;width:40px;height:2px;margin-left:-20px;
-  border-radius:2px;background:var(--line2);transition:background .15s;
+  content:"";position:absolute;left:50%;top:50%;width:48px;height:3px;
+  transform:translate(-50%,-50%);
+  border-radius:3px;background:var(--line2);transition:background .15s,width .15s,height .15s;
 }
-.dock-resize:hover::after{background:var(--acc)}
+.dock-resize::before{
+  content:"";position:absolute;left:0;right:0;top:50%;height:2px;
+  transform:translateY(-50%);background:transparent;transition:background .15s;
+}
+.dock-resize:hover::before,.dock-resize.dragging::before,.dock-resize:focus-visible::before{background:var(--acc)}
+.dock-resize:hover::after,.dock-resize.dragging::after,.dock-resize:focus-visible::after{background:var(--acc);width:68px;height:3px}
+body.dock-resizing,body.dock-resizing *{cursor:ns-resize!important;user-select:none!important}
 .dock-tabs{
   display:flex;align-items:center;gap:8px;padding:0 12px;height:38px;flex:none;
   border-bottom:1px solid var(--line);background:var(--panel);
@@ -689,11 +703,11 @@ li.CodeMirror-hint-active{background:var(--acc-soft)!important;color:var(--acc)!
 .tk-title .tdots i{width:10px;height:10px;border-radius:50%;background:#F87171;display:inline-block}
 .tk-title .tdots i:nth-child(2){background:#FBBF24}
 .tk-title .tdots i:nth-child(3){background:#34D399}
-.tk-body{padding:16px;display:flex;flex-direction:column;gap:10px;flex:1;min-width:0;min-height:90px}
+.tk-body{padding:12px;display:flex;flex-direction:column;gap:8px;flex:1;min-width:0;min-height:0;overflow:auto;box-sizing:border-box}
 .tk-row{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;min-width:0}
-.tk-row.tk-grid,.tk-body.tk-grid,.tk-framebody.tk-grid{display:grid;grid-template-columns:repeat(var(--tk-cols,2),minmax(0,1fr));gap:6px;align-items:stretch}
-.tk-frame{display:flex;flex-direction:column;gap:8px;min-width:0;width:100%;border:1px solid #CBD5E1;border-radius:7px;padding:10px}
-.tk-framebody{display:flex;flex-direction:column;gap:8px;min-width:0}
+.tk-row.tk-grid,.tk-body.tk-grid,.tk-framebody.tk-grid{display:grid;grid-template-columns:repeat(var(--tk-cols,2),minmax(0,1fr));gap:6px;align-items:stretch;min-width:0;max-width:100%;box-sizing:border-box}
+.tk-frame{display:flex;flex-direction:column;gap:6px;min-width:0;width:100%;border:1px solid #CBD5E1;border-radius:7px;padding:8px;box-sizing:border-box}
+.tk-framebody{display:flex;flex-direction:column;gap:6px;min-width:0;width:100%;box-sizing:border-box}
 .tkw{font-size:13px;color:#0F172A;white-space:pre-wrap;box-sizing:border-box;max-width:100%;unicode-bidi:plaintext}
 .tk-body>.tkw:not(.entryw):not(.textw):not(.scaleinput):not(.tk-frame):not(.tk-nb):not(.tk-tree-wrap):not(.progw):not(.tk-sep),
 .tk-framebody>.tkw:not(.entryw):not(.textw):not(.scaleinput):not(.tk-frame):not(.tk-nb):not(.tk-tree-wrap):not(.progw):not(.tk-sep){align-self:center;text-align:center}
@@ -713,12 +727,12 @@ li.CodeMirror-hint-active{background:var(--acc-soft)!important;color:var(--acc)!
 .tkw.progw{width:100%;height:14px;accent-color:#2563EB}
 .tkw.tk-sep{border:0;border-top:1px solid #CBD5E1;width:100%;margin:4px 0}
 .tkw.tk-sep.vert{border-top:0;border-inline-start:1px solid #CBD5E1;width:1px;min-height:20px;height:100%;margin:0 4px}
-.tkw.tk-nb{display:flex;flex-direction:column;width:100%;border:1px solid #CBD5E1;border-radius:7px;background:#FFFFFF;overflow:hidden}
+.tkw.tk-nb{display:flex;flex-direction:column;width:100%;min-width:0;min-height:0;border:1px solid #CBD5E1;border-radius:7px;background:#FFFFFF;overflow:hidden;box-sizing:border-box}
 .tk-nb-tabs{display:flex;gap:2px;background:#E2E8F0;padding:6px 6px 0;border-bottom:1px solid #CBD5E1;flex-wrap:wrap}
 .tk-nb-tab{border:1px solid transparent;border-bottom:0;background:transparent;color:#475569;font-size:12px;font-weight:600;padding:6px 12px;border-radius:6px 6px 0 0;cursor:pointer}
 .tk-nb-tab.active{background:#FFFFFF;color:#0F172A;border-color:#CBD5E1}
-.tk-nb-body{padding:10px;display:flex;flex-direction:column;gap:8px;min-width:0;flex:1}
-.tk-nb-body>.tk-frame{border:0;padding:0;border-radius:0}
+.tk-nb-body{padding:8px;display:flex;flex-direction:column;gap:6px;min-width:0;min-height:0;flex:1;overflow:auto;box-sizing:border-box}
+.tk-nb-body>.tk-frame{border:0;padding:6px;border-radius:6px;width:100%;box-sizing:border-box}
 .tkw[hidden],.tk-frame[hidden]{display:none!important}
 .tkw.tk-tree-wrap{width:100%;max-height:260px;overflow:auto;border:1px solid #CBD5E1;border-radius:6px;background:#FFFFFF}
 .tk-tree{width:100%;border-collapse:collapse;font-size:12px;text-align:start;white-space:nowrap}
@@ -1396,7 +1410,7 @@ html[data-theme="light"] .shell-chip{background:#FFFFFF}
       <div class="editor-wrap"><textarea id="code" spellcheck="false"></textarea></div>
 
       <div class="dock" id="dock">
-        <div class="dock-resize" id="dockResize"></div>
+        <div class="dock-resize" id="dockResize" role="separator" aria-orientation="horizontal" aria-label="تغيير ارتفاع الطرفية" title="اسحب لتمديد أو تقليص الطرفية — نقر مزدوج لإعادة الضبط" tabindex="0"></div>
         <div class="dock-tabs">
           <div class="dock-tabscroll">
             <button class="dtab active" data-pane="terminal">
@@ -1673,6 +1687,15 @@ html[data-theme="light"] .shell-chip{background:#FFFFFF}
       <div class="set-toggle">
         <div><b>الحفظ التلقائي</b><small>كل 20 ثانية عند وجود تعديل غير محفوظ</small></div>
         <label class="switch"><input type="checkbox" id="setAutoSave"><i></i></label>
+      </div>
+
+      <div class="set-toggle">
+        <div><b>الوضع الصارم لتوافق tkinter (Strict)</b><small>عند التفعيل يرفع AttributeError للمزايا غير المدعومة؛ الافتراضي مرن مع تحذير</small></div>
+        <label class="switch"><input type="checkbox" id="setTkStrict"><i></i></label>
+      </div>
+
+      <div class="set-row" style="margin-top:10px">
+        <button type="button" class="btn" id="btnOpenTkCompat" style="height:36px">تقرير توافق tkinter / ttk</button>
       </div>
     </section>
 
@@ -3094,7 +3117,7 @@ async function runLint(){
       try{
         const ln = Math.max(0, Math.min(e.line, editor.lineCount() - 1));
         const lineText = editor.getLine(ln) || "";
-        const isWarn = e.kind === "warning";
+        const isWarn = e.kind === "warning" || e.kind === "tk_compat";
         const from = Math.max(0, Math.min(e.col || 0, lineText.length));
         const endHint = (typeof e.endCol === "number" && e.endCol > from) ? e.endCol : (from + 1);
         const to = Math.max(from + (lineText.length ? 1 : 0), Math.min(endHint, lineText.length));
@@ -3111,7 +3134,7 @@ async function runLint(){
       }catch(err){}
     });
     if(!state.running){
-      const hard = errs.filter(x => x.kind !== "warning");
+      const hard = errs.filter(x => x.kind !== "warning" && x.kind !== "tk_compat");
       if(hard.length){
         const e0 = hard[0];
         setState(`${e0.msg} — سطر ${(e0.line || 0) + 1}`, "err");
@@ -5235,33 +5258,83 @@ $("#btnSideClose").addEventListener("click", () => setSidebar(false));
 $("#sideBackdrop").addEventListener("click", () => setSidebar(false));
 window.addEventListener("resize", () => { if(window.innerWidth > 880) setSidebar(false); });
 
-/* ───────── سحب ارتفاع اللوحة ───────── */
+/* ───────── سحب ارتفاع اللوحة (مثل VS Code: ماوس + لمس + لوحة مفاتيح + حفظ) ───────── */
 (() => {
   const dock = $("#dock"), handle = $("#dockResize");
-  let startY = 0, startH = 0, dragging = false;
-  handle.addEventListener("mousedown", e => {
-    dragging = true; startY = e.clientY; startH = dock.offsetHeight;
-    document.body.style.userSelect = "none";
-  });
-  window.addEventListener("mousemove", e => {
+  if(!dock || !handle) return;
+  const DEFAULT_H = 240;
+  const clampH = (h) => {
+    const maxH = Math.max(220, window.innerHeight - 116);
+    return Math.round(Math.min(maxH, Math.max(96, h)));
+  };
+  let rafId = 0;
+  const refreshEditor = () => {
+    if(rafId) return;
+    rafId = requestAnimationFrame(() => {
+      rafId = 0;
+      try{ editor.refresh(); _selUpdateHandles(); }catch(e){}
+    });
+  };
+  const applyH = (h, save) => {
+    const val = clampH(h);
+    dock.classList.remove("tall");
+    dock.style.height = val + "px";
+    handle.setAttribute("aria-valuenow", String(val));
+    if(save){
+      try{ localStorage.setItem("pyra_dock_height", String(val)); }catch(e){}
+    }
+    refreshEditor();
+  };
+  try{
+    const saved = Number(localStorage.getItem("pyra_dock_height"));
+    if(saved && saved >= 96) applyH(saved, false);
+  }catch(e){}
+
+  let startY = 0, startH = 0, dragging = false, activePtr = null;
+  const startDrag = (y, pid) => {
+    dragging = true; activePtr = pid; startY = y; startH = dock.getBoundingClientRect().height;
+    handle.classList.add("dragging");
+    document.body.classList.add("dock-resizing");
+  };
+  const endDrag = () => {
     if(!dragging) return;
-    const dh = startY - e.clientY;
-    const h = Math.min(window.innerHeight*0.7, Math.max(110, startH + dh));
-    dock.style.height = h + "px";
-    editor.refresh();
+    dragging = false; activePtr = null;
+    handle.classList.remove("dragging");
+    document.body.classList.remove("dock-resizing");
+    try{ localStorage.setItem("pyra_dock_height", String(Math.round(dock.getBoundingClientRect().height))); }catch(e){}
+    refreshEditor();
+  };
+  handle.addEventListener("pointerdown", e => {
+    if(e.button !== undefined && e.button !== 0 && e.pointerType === "mouse") return;
+    e.preventDefault();
+    try{ handle.setPointerCapture(e.pointerId); }catch(_){}
+    startDrag(e.clientY, e.pointerId);
   });
-  window.addEventListener("mouseup", () => { dragging = false; document.body.style.userSelect = ""; });
-  // لمس
-  handle.addEventListener("touchstart", e => {
-    dragging = true; startY = e.touches[0].clientY; startH = dock.offsetHeight;
-  }, {passive:true});
-  window.addEventListener("touchmove", e => {
-    if(!dragging) return;
-    const dh = startY - e.touches[0].clientY;
-    const h = Math.min(window.innerHeight*0.7, Math.max(110, startH + dh));
-    dock.style.height = h + "px";
-  }, {passive:true});
-  window.addEventListener("touchend", () => dragging = false);
+  handle.addEventListener("pointermove", e => {
+    if(!dragging || (activePtr !== null && e.pointerId !== activePtr)) return;
+    e.preventDefault();
+    applyH(startH + (startY - e.clientY), false);
+  });
+  handle.addEventListener("pointerup", endDrag);
+  handle.addEventListener("pointercancel", endDrag);
+  handle.addEventListener("dblclick", () => {
+    const cur = dock.getBoundingClientRect().height;
+    applyH(cur > Math.round(window.innerHeight * 0.42) ? DEFAULT_H : Math.round(window.innerHeight * 0.56), true);
+  });
+  handle.addEventListener("keydown", e => {
+    if(e.key === "ArrowUp"){ e.preventDefault(); applyH(dock.getBoundingClientRect().height + 32, true); }
+    else if(e.key === "ArrowDown"){ e.preventDefault(); applyH(dock.getBoundingClientRect().height - 32, true); }
+    else if(e.key === "Home"){ e.preventDefault(); applyH(Math.round(window.innerHeight * 0.65), true); }
+    else if(e.key === "End"){ e.preventDefault(); applyH(DEFAULT_H, true); }
+  });
+  window.addEventListener("resize", () => {
+    if(dock.style.height){
+      const cur = parseFloat(dock.style.height);
+      if(cur) applyH(cur, false);
+    }
+  });
+  window._pyraApplyDockHeight = applyH;
+  window._pyraDefaultDockHeight = DEFAULT_H;
 })();
 
 /* ───────── التشغيل ───────── */
@@ -5274,6 +5347,8 @@ async function runCode(){
   $(".dtab[data-pane='terminal']").classList.add("active");
   showPane("terminal");
   termClear();
+  window._pgLastRenderedFrame = -1;
+  window._turtleStaticState = null;
   const mode = $("#runMode").value;
   setState("يشتغل…", "");
   $("#runStatus").textContent = "";
@@ -5368,6 +5443,8 @@ function handleUI(p){
     lastPreview.pygame = p;
   } else if(p.type === "msgbox"){
     renderTKMessageBox(p);
+  } else if(p.type === "promptbox"){
+    renderTKPromptBox(p);
   } else if(p.type === "turtle_clear"){
     lastPreview.turtle = null;
     clearTurtleCanvas();
@@ -5456,7 +5533,12 @@ window.setDockHidden = function(h){
   if(hide) hide.addEventListener("click", () => window.setDockHidden(true));
   if(term) term.addEventListener("click", () => window.setDockHidden(!dock.classList.contains("hidden")));
   if(max) max.addEventListener("click", () => {
-    dock.classList.toggle("tall");
+    const cur = dock.getBoundingClientRect().height;
+    const target = cur > Math.round(window.innerHeight * 0.45)
+      ? (window._pyraDefaultDockHeight || 240)
+      : Math.round(window.innerHeight * 0.58);
+    if(typeof window._pyraApplyDockHeight === "function") window._pyraApplyDockHeight(target, true);
+    else { dock.classList.toggle("tall"); }
     setTimeout(() => { try{ editor.refresh(); _selUpdateHandles(); }catch(e){} }, 60);
   });
   try{
@@ -5663,44 +5745,128 @@ function renderTurtle(p){
     _previewLayoutDirty = false;
   }
 
-  const ctx = cv.getContext("2d");
+  const ctx = cv.getContext("2d", { alpha: false });
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = p.bg || "#ffffff";
-  ctx.fillRect(0, 0, W, H);
+  const bgCol = p.bg || "#ffffff";
   const cx = W / 2, cy = H / 2;
-
   const turtles = p.turtles || [];
-  // الطبقة 1: التعبئات والمسارات أولاً
-  turtles.forEach(t => {
-    (t.fills || []).forEach(f => {
-      if(!f.path || f.path.length < 2) return;
-      ctx.beginPath();
-      f.path.forEach(([x, y], i) => {
-        const px = cx + x, py = cy - y;
-        i ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
-      });
-      ctx.closePath();
-      ctx.fillStyle = f.fill || "#000";
-      ctx.fill();
-    });
-    ctx.strokeStyle = t.color || "#000";
-    ctx.lineWidth = Math.max(0.6, t.w || 1);
-    ctx.lineCap = "round"; ctx.lineJoin = "round";
-    ctx.beginPath();
-    (t.paths || []).forEach(([x1, y1, x2, y2]) => {
-      ctx.moveTo(cx + x1, cy - y1);
-      ctx.lineTo(cx + x2, cy - y2);
-    });
-    ctx.stroke();
-  });
 
-  // الطبقة 2: مؤشر السلحفاة تحت النصوص دائمًا حتى لا يغطي الكتابة
+  // طبقة ثابتة (offscreen) لتجنّب إعادة رسم آلاف القطع القديمة في كل إطار
+  if(!window._turtleStaticCv){
+    window._turtleStaticCv = document.createElement("canvas");
+    window._turtleStaticState = { W: 0, H: 0, dpr: 0, bg: "", counts: [], activeLast: [] };
+  }
+  const scv = window._turtleStaticCv;
+  const sst = window._turtleStaticState;
+  const bw = Math.round(W * dpr), bh = Math.round(H * dpr);
+  let canReuse = (sst.W === W && sst.H === H && sst.dpr === dpr && sst.bg === bgCol
+                  && sst.counts.length === turtles.length);
+  if(canReuse){
+    for(let ti = 0; ti < turtles.length; ti++){
+      const t = turtles[ti];
+      const prev = sst.counts[ti];
+      const pLen = (t.paths || []).length;
+      const fLen = (t.fills || []).length;
+      if(!prev || pLen < prev.p || fLen < prev.f || t.color !== prev.c || (t.w || 1) !== prev.w){
+        canReuse = false; break;
+      }
+      if(fLen !== prev.f){
+        canReuse = false; break; // أي تعبئة جديدة يجب أن تُرسم تحت المسارات
+      }
+    }
+  }
+  if(scv.width !== bw || scv.height !== bh){ scv.width = bw; scv.height = bh; canReuse = false; }
+  const sctx = scv.getContext("2d", { alpha: false });
+  sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  if(!canReuse){
+    sctx.fillStyle = bgCol;
+    sctx.fillRect(0, 0, W, H);
+    const nextCounts = [];
+    for(let ti = 0; ti < turtles.length; ti++){
+      const t = turtles[ti];
+      (t.fills || []).forEach(f => {
+        if(!f.path || f.path.length < 2) return;
+        sctx.beginPath();
+        f.path.forEach(([x, y], i) => {
+          const px = cx + x, py = cy - y;
+          i ? sctx.lineTo(px, py) : sctx.moveTo(px, py);
+        });
+        sctx.closePath();
+        sctx.fillStyle = f.fill || "#000";
+        sctx.fill();
+      });
+      const paths = t.paths || [];
+      // نثبت كل القطع ما عدا آخر قطعة نشطة لأنها قد تتمدد بسلاسة في الإطار التالي
+      const commitN = Math.max(0, paths.length - 1);
+      if(commitN > 0){
+        sctx.strokeStyle = t.color || "#000";
+        sctx.lineWidth = Math.max(0.6, t.w || 1);
+        sctx.lineCap = "round"; sctx.lineJoin = "round";
+        sctx.beginPath();
+        for(let i = 0; i < commitN; i++){
+          const seg = paths[i];
+          sctx.moveTo(cx + seg[0], cy - seg[1]);
+          sctx.lineTo(cx + seg[2], cy - seg[3]);
+        }
+        sctx.stroke();
+      }
+      nextCounts.push({ p: commitN, f: (t.fills || []).length, c: t.color, w: t.w || 1 });
+    }
+    sst.W = W; sst.H = H; sst.dpr = dpr; sst.bg = bgCol; sst.counts = nextCounts;
+  } else {
+    // رسم القطع المكتملة حديثًا فقط
+    for(let ti = 0; ti < turtles.length; ti++){
+      const t = turtles[ti];
+      const prev = sst.counts[ti];
+      const paths = t.paths || [];
+      const commitN = Math.max(0, paths.length - 1);
+      if(commitN > prev.p){
+        sctx.strokeStyle = t.color || "#000";
+        sctx.lineWidth = Math.max(0.6, t.w || 1);
+        sctx.lineCap = "round"; sctx.lineJoin = "round";
+        sctx.beginPath();
+        for(let i = prev.p; i < commitN; i++){
+          const seg = paths[i];
+          sctx.moveTo(cx + seg[0], cy - seg[1]);
+          sctx.lineTo(cx + seg[2], cy - seg[3]);
+        }
+        sctx.stroke();
+        prev.p = commitN;
+      }
+    }
+  }
+
+  // نسخ الطبقة الثابتة دفعة واحدة (سريع جداً على الـ GPU)
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(scv, 0, 0);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  // رسم آخر قطعة نشطة لكل سلحفاة (تتحرك بسلاسة تامة)
+  for(let ti = 0; ti < turtles.length; ti++){
+    const t = turtles[ti];
+    const paths = t.paths || [];
+    if(paths.length > 0){
+      const seg = paths[paths.length - 1];
+      ctx.strokeStyle = t.color || "#000";
+      ctx.lineWidth = Math.max(0.6, t.w || 1);
+      ctx.lineCap = "round"; ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(cx + seg[0], cy - seg[1]);
+      ctx.lineTo(cx + seg[2], cy - seg[3]);
+      ctx.stroke();
+    }
+  }
+
+  // الطبقة 2: مؤشر السلحفاة (يُرسم دائمًا تحت النصوص)
   turtles.forEach(t => {
     if(t.shown !== false) _drawTurtleShape(ctx, t, cx + t.x, cy - t.y);
   });
 
-  // الطبقة 3: النصوص أعلى السلحفاة وبإزاحة علوية مريحة تمنع التداخل معها
+  // الطبقة 3: النصوص أعلى السلحفاة دائمًا وبمسافة واضحة تحمي الحروف السفلية ورأس السلحفاة
   turtles.forEach(t => {
+    const tScale = Math.max(0.5, Number(t.scale) || 1);
+    const tRadius = (t.shape === "turtle" ? 13 : 11) * tScale;
     (t.texts || []).forEach(tx => {
       const f = tx.font || {};
       const size = Math.max(1, Number(f.size) || 15);
@@ -5718,12 +5884,14 @@ function renderTurtle(p){
       ctx.textBaseline = "bottom";
       const px = cx + tx.x, py = cy - tx.y;
       const lines = String(tx.text == null ? "" : tx.text).replace(/\t/g, "    ").split("\n");
-      const lineH = size * 1.24;
-      const turtleGap = Math.max(10, Math.round(9 * (Number(t.scale) || 1) + 3));
+      const lineH = size * 1.28;
+      // مسافة كافية لتوضع الكلام بالكامل (مع نزول الحروف العربية) فوق جسم ورأس السلحفاة
+      const descenderPad = Math.max(5, Math.round(size * 0.34));
+      const turtleGap = Math.round(tRadius + descenderPad + 4);
       const pyAnchor = py - turtleGap;
-      const topLineBase = pyAnchor - (lines.length - 1) * lineH;
-      const safeShift = (py > 0 && topLineBase < size + 2) ? Math.min(turtleGap, (size + 2) - topLineBase) : 0;
-      const bottomBase = pyAnchor + safeShift;
+      const topLineTop = pyAnchor - (lines.length - 1) * lineH - size;
+      // إذا اقترب النص من الحافة العلوية جدًا، اكتفِ بهامش آمن دون إسقاط النص وسط السلحفاة
+      const bottomBase = topLineTop < 4 ? Math.min(py - Math.round(tRadius * 0.55), pyAnchor + (4 - topLineTop)) : pyAnchor;
       lines.forEach((line, idx) => {
         const yy = bottomBase - (lines.length - 1 - idx) * lineH;
         if(wantItalic && !hasItalicFace){
@@ -6030,12 +6198,23 @@ function _tkApplyLayoutPad(el, box){
 function _tkGridTemplate(count, cfg){
   const entries = cfg ? Object.entries(cfg) : [];
   const hasWeight = entries.some(([, v]) => Number(v && v.weight || 0) > 0);
+  // دعم uniform groups: العناصر في نفس المجموعة تتشارك نفس الحد الأدنى والوزن المتساوي
+  const uniformMaxMin = {};
+  for(const [, v] of entries){
+    const u = v && v.uniform ? String(v.uniform) : "";
+    if(u){
+      const ms = Math.max(0, Number(v.minsize || 0) + Number(v.pad || 0));
+      uniformMaxMin[u] = Math.max(uniformMaxMin[u] || 0, ms);
+    }
+  }
   const parts = [];
   for(let i=0;i<count;i++){
     const c = cfg ? cfg[String(i)] : null;
     const w = Number(c && c.weight || 0);
-    const ms = Math.max(0, Number(c && c.minsize || 0));
-    if(w > 0) parts.push(`minmax(${ms}px, ${w}fr)`);
+    const u = c && c.uniform ? String(c.uniform) : "";
+    const ms = u ? (uniformMaxMin[u] || 0) : Math.max(0, Number(c && c.minsize || 0) + Number(c && c.pad || 0));
+    if(u) parts.push(`minmax(${ms}px, ${Math.max(1, w || 1)}fr)`);
+    else if(w > 0) parts.push(`minmax(${ms}px, ${w}fr)`);
     else if(hasWeight) parts.push(ms > 0 ? `minmax(${ms}px, auto)` : "auto");
     else parts.push(ms > 0 ? `minmax(${ms}px, 1fr)` : "minmax(0, 1fr)");
   }
@@ -6220,9 +6399,16 @@ function _tkCreateWidget(w){
 }
 function _tkLayoutChildren(container,records,byParent,map,parentSpec){
   if(!container) return;
-  const gridKids=records.filter(w=>w._grid && Object.keys(w._grid).length && !w._grid._hidden);
-  const placeKids=records.filter(w=>w._place && Object.keys(w._place).length && !w._place._hidden);
-  const packKids=records.filter(w=>!(w._grid && Object.keys(w._grid).length && !w._grid._hidden) && !(w._place && Object.keys(w._place).length && !w._place._hidden));
+  const isVisualManaged = (w) => {
+    const k = String(w.kind || "").toLowerCase();
+    if(["title","geometry","scrollbar","menu"].includes(k)) return false;
+    if(w._hidden) return false;
+    return true;
+  };
+  const visibleRecords = records.filter(isVisualManaged);
+  const gridKids=visibleRecords.filter(w=>w._grid && Object.keys(w._grid).length && !w._grid._hidden);
+  const placeKids=visibleRecords.filter(w=>w._place && Object.keys(w._place).length && !w._place._hidden);
+  const packKids=visibleRecords.filter(w=>w._pack && Object.keys(w._pack).length && !w._pack._hidden);
   if(gridKids.length>0 && packKids.length===0){
     const cols=Math.max(1,...gridKids.map(w=>Number((w._grid||{}).column||0)+Number((w._grid||{}).columnspan||1)));
     const rows=Math.max(1,...gridKids.map(w=>Number((w._grid||{}).row||0)+Number((w._grid||{}).rowspan||1)));
@@ -6330,6 +6516,85 @@ function renderTKMessageBox(p){
   _tkMsgKeyHandler=e=>{if(e.key==="Escape" && _tkMsgOverlay===overlay){e.preventDefault();_closeTkMessageBox(p.cancel_ref||null);}};
   document.addEventListener("keydown",_tkMsgKeyHandler);
   const first=actions.querySelector("button"); if(first) setTimeout(()=>first.focus(),20);
+}
+function renderTKPromptBox(p){
+  if(_tkMsgOverlay) _closeTkMessageBox(null);
+  const overlay=document.createElement("div"); overlay.className="tk-msg-overlay"; overlay.setAttribute("role","presentation");
+  const card=document.createElement("div"); card.className="tk-msg-card"; card.setAttribute("role","dialog"); card.setAttribute("aria-modal","true");
+  const head=document.createElement("div"); head.className="tk-msg-head";
+  const title=document.createElement("div"); title.className="tk-msg-title"; title.textContent=p.title||(p.kind==="color"?"اختر لونًا":"إدخال");
+  head.append(title);
+  const msg=document.createElement("div"); msg.className="tk-msg-text"; msg.textContent=p.message||"";
+  const inp=document.createElement("input");
+  inp.type = p.kind==="color" ? "color" : (p.kind==="integer"||p.kind==="float" ? "number" : "text");
+  if(p.kind==="float") inp.step="any";
+  inp.value = p.initial || (p.kind==="color" ? "#3B82F6" : "");
+  inp.style.cssText = p.kind==="color"
+    ? "width:100%;height:42px;margin-top:10px;border:1px solid #cbd5e1;border-radius:8px;cursor:pointer"
+    : "width:100%;padding:8px 10px;margin-top:10px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px";
+  const actions=document.createElement("div"); actions.className="tk-msg-actions";
+  const okBtn=document.createElement("button"); okBtn.type="button"; okBtn.className="btn default"; okBtn.textContent="موافق";
+  const cancelBtn=document.createElement("button"); cancelBtn.type="button"; cancelBtn.className="btn"; cancelBtn.textContent="إلغاء";
+  const submit=()=>{ const v=inp.value; _closeTkMessageBox(null); _tkSendCall(p.submit_ref,[v]); };
+  const cancel=()=>{ _closeTkMessageBox(p.cancel_ref||null); };
+  okBtn.addEventListener("click", submit);
+  cancelBtn.addEventListener("click", cancel);
+  inp.addEventListener("keydown", e=>{ if(e.key==="Enter"){ e.preventDefault(); submit(); } });
+  actions.append(okBtn, cancelBtn);
+  card.append(head, msg, inp, actions); overlay.appendChild(card); document.body.appendChild(overlay); _tkMsgOverlay=overlay;
+  _tkMsgCancelRef=p.cancel_ref||null;
+  overlay.addEventListener("pointerdown", e=>{ if(e.target===overlay) cancel(); });
+  _tkMsgKeyHandler=e=>{ if(e.key==="Escape" && _tkMsgOverlay===overlay){ e.preventDefault(); cancel(); } };
+  document.addEventListener("keydown", _tkMsgKeyHandler);
+  setTimeout(()=>inp.focus(), 20);
+}
+async function openTkCompatModal(){
+  try{
+    const r = await fetch("/api/tk/compat");
+    const d = await r.json();
+    if(!d.ok){ toast("err","تعذّر التحميل","لم تتوفر بيانات التوافق",2200); return; }
+    const overlay=document.createElement("div"); overlay.className="tk-msg-overlay"; overlay.setAttribute("role","presentation");
+    const card=document.createElement("div"); card.className="tk-msg-card"; card.setAttribute("role","dialog"); card.setAttribute("aria-modal","true");
+    card.style.maxWidth="560px"; card.style.maxHeight="80vh"; card.style.overflow="auto";
+    const head=document.createElement("div"); head.className="tk-msg-head";
+    const title=document.createElement("div"); title.className="tk-msg-title";
+    title.textContent=`تقرير توافق tkinter / ttk (${d.strict?"الوضع الصارم Strict":"الوضع المرن Lenient"})`;
+    head.appendChild(title);
+    const body=document.createElement("div"); body.style.marginTop="10px"; body.style.fontSize="13px";
+    const badge=(st)=>{
+      if(st==="full") return `<span style="color:#10B981;font-weight:700">✔ مدعوم</span>`;
+      if(st==="partial") return `<span style="color:#F59E0B;font-weight:700">◐ جزئي</span>`;
+      if(st==="na") return `<span style="color:#94A3B8;font-weight:700">⛔ غير منطقي للهاتف</span>`;
+      if(st==="lenient") return `<span style="color:#38BDF8;font-weight:700">🛡️ لا ينهار</span>`;
+      return `<span style="color:#EF4444;font-weight:700">✖ ناقص</span>`;
+    };
+    const catNames={core:"النواة (P0)",geometry:"التخطيط (Layout)",ttk:"عناصر ttk (P1)",misc:"الأحداث والخيارات",submodules:"الوحدات الفرعية",mobile_na:"ميزات سطح المكتب فقط"};
+    let html="";
+    const mat=d.matrix||{};
+    for(const [cat,items] of Object.entries(mat)){
+      html+=`<div style="margin:10px 0 6px;font-weight:700;opacity:.9">${catNames[cat]||cat}</div><div style="display:flex;flex-wrap:wrap;gap:6px">`;
+      for(const [name,st] of Object.entries(items)){
+        html+=`<span style="display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border:1px solid rgba(148,163,184,.28);border-radius:6px;font-size:12px"><bdi dir="ltr" style="font-family:monospace">${String(name).replace(/</g,"&lt;")}</bdi>${badge(st)}</span>`;
+      }
+      html+=`</div>`;
+    }
+    const warns=d.warnings||[];
+    if(warns.length){
+      html+=`<div style="margin:14px 0 6px;font-weight:700;color:#F59E0B">تحذيرات آخر تشغيل (${warns.length})</div><ul style="margin:0;padding-right:18px;font-size:12px;line-height:1.7">`;
+      for(const w of warns){ html+=`<li>${String(w.message||w.key||"").replace(/</g,"&lt;")}</li>`; }
+      html+=`</ul>`;
+    } else {
+      html+=`<div style="margin:14px 0 0;font-size:12px;color:#10B981">✔ لا توجد تحذيرات توافق مسجلة في آخر تشغيل.</div>`;
+    }
+    body.innerHTML=html;
+    const actions=document.createElement("div"); actions.className="tk-msg-actions";
+    const closeBtn=document.createElement("button"); closeBtn.type="button"; closeBtn.className="btn default"; closeBtn.textContent="إغلاق";
+    const close=()=>{ if(overlay.parentNode) overlay.remove(); };
+    closeBtn.onclick=close;
+    overlay.addEventListener("pointerdown",e=>{ if(e.target===overlay) close(); });
+    actions.appendChild(closeBtn);
+    card.append(head, body, actions); overlay.appendChild(card); document.body.appendChild(overlay);
+  }catch(e){ toast("err","خطأ","تعذّر قراءة تقرير التوافق",2200); }
 }
 function _tkStructure(win){
   return JSON.stringify({
@@ -6514,15 +6779,31 @@ function renderTKCanvas(w){
   const ctx = cv.getContext("2d");
   ctx.fillStyle = w.bg || "#fff";
   ctx.fillRect(0, 0, CW, CH);
+  const drawArrow=(x1,y1,x2,y2,color,w)=>{
+    const ang=Math.atan2(y2-y1,x2-x1), len=Math.max(8,w*4);
+    ctx.beginPath();
+    ctx.moveTo(x2,y2);
+    ctx.lineTo(x2-len*Math.cos(ang-Math.PI/6), y2-len*Math.sin(ang-Math.PI/6));
+    ctx.lineTo(x2-len*Math.cos(ang+Math.PI/6), y2-len*Math.sin(ang+Math.PI/6));
+    ctx.closePath();
+    ctx.fillStyle=color; ctx.fill();
+  };
   (w.items || []).forEach(it => {
-    ctx.strokeStyle = it.c || "#000";
+    ctx.strokeStyle = it.c || "";
     ctx.fillStyle = it.fill || "transparent";
     ctx.lineWidth = Number(it.w || 1);
+    ctx.lineCap = (it.capstyle === "round" || it.capstyle === "projecting") ? (it.capstyle==="projecting"?"square":"round") : "butt";
     ctx.setLineDash(Array.isArray(it.dash) ? it.dash.map(Number) : []);
     if(it.t === "p" && it.pts && it.pts.length){
       ctx.beginPath();
       it.pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
-      ctx.stroke();
+      if(it.c) ctx.stroke();
+      ctx.setLineDash([]);
+      if(it.pts.length >= 2 && it.c && it.arrow && it.arrow !== "none"){
+        const n=it.pts.length;
+        if(it.arrow==="last"||it.arrow==="both") drawArrow(it.pts[n-2][0],it.pts[n-2][1],it.pts[n-1][0],it.pts[n-1][1],it.c,Number(it.w||1));
+        if(it.arrow==="first"||it.arrow==="both") drawArrow(it.pts[1][0],it.pts[1][1],it.pts[0][0],it.pts[0][1],it.c,Number(it.w||1));
+      }
     } else if(it.t === "o" && it.b){
       const [x1, y1, x2, y2] = it.b;
       ctx.beginPath();
@@ -6551,7 +6832,10 @@ function renderTKCanvas(w){
       const anc=String(it.anchor||"center").toLowerCase();
       ctx.textAlign=anc.includes("w")?"left":anc.includes("e")?"right":"center";
       ctx.textBaseline=anc.includes("n")?"top":anc.includes("s")?"bottom":"middle";
-      ctx.fillText(it.s || "", it.x, it.y);
+      const lines=String(it.s||"").split("\n");
+      const lh=f.size*1.25;
+      const startY=lines.length>1?(it.y-((lines.length-1)*lh)/2):it.y;
+      lines.forEach((ln,idx)=>ctx.fillText(ln, it.x, startY+idx*lh));
       ctx.textAlign="left";
       ctx.textBaseline="alphabetic";
     } else if(it.t === "g" && it.pts){
@@ -6694,8 +6978,18 @@ function renderPygame(p){
     _previewLayoutDirty = false;
   }
 
-  const ctx = cv.getContext("2d");
+  const ctx = cv.getContext("2d", { alpha: false });
   if(!ctx) return;
+
+  // تخطي إعادة رسم نفس رقم الإطار دون داعٍ لتنعيم الأداء
+  const frameId = typeof p.frame === "number" ? p.frame : -1;
+  if(!sizeChanged && wasShown && frameId >= 0 && window._pgLastRenderedFrame === frameId && window._pgLastRenderedW === W && window._pgLastRenderedH === H){
+    return;
+  }
+  window._pgLastRenderedFrame = frameId;
+  window._pgLastRenderedW = W;
+  window._pgLastRenderedH = H;
+
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
   const ops = Array.isArray(p.ops) ? p.ops : [];
@@ -6703,6 +6997,7 @@ function renderPygame(p){
     ctx.fillStyle = "#000";
     ctx.fillRect(0, 0, W, H);
   }
+  let _pgLastFont = "";
 
   for(let i = 0; i < ops.length; i++){
     const op = ops[i];
@@ -6767,7 +7062,8 @@ function renderPygame(p){
     } else if(k === "t"){
       const [, col, txt, x, y, sz, bg, bold] = op;
       const fs = Math.max(8, sz || 18);
-      ctx.font = `${bold ? "700" : "400"} ${fs}px system-ui, -apple-system, sans-serif`;
+      const nextFont = `${bold ? "700" : "400"} ${fs}px system-ui, -apple-system, sans-serif`;
+      if(nextFont !== _pgLastFont){ ctx.font = nextFont; _pgLastFont = nextFont; }
       ctx.textBaseline = "top";
       ctx.textAlign = "left";
       if(bg){
@@ -7428,6 +7724,10 @@ function syncSettingsUI(){
   $("#setAutoIndent").checked = S.autoIndent !== false;
   $("#setLintUnderline").checked = S.lintUnderline !== false;
   $("#setAutoSave").checked = !!S.autoSave;
+  const stEl = $("#setTkStrict");
+  if(stEl){
+    fetch("/api/tk/compat").then(r=>r.json()).then(d=>{ if(d && d.ok) stEl.checked = !!d.strict; }).catch(()=>{});
+  }
   $$("#setIndent button").forEach(b => b.classList.toggle("active", Number(b.dataset.v) === Number(S.indent)));
   $("#setWsPath").value = WS;
   const curPath = CURRENT_WS_PATH || (String(WS).startsWith("/") ? WS
@@ -8252,6 +8552,22 @@ function bindSettings(){
   bindToggle("setAutoIndent", "autoIndent");
   bindToggle("setLintUnderline", "lintUnderline");
   bindToggle("setAutoSave", "autoSave");
+  const tkStrictToggle = $("#setTkStrict");
+  if(tkStrictToggle){
+    tkStrictToggle.addEventListener("change", async e => {
+      try{
+        await fetch("/api/tk/strict", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({strict: !!e.target.checked})
+        });
+        toast("ok", e.target.checked ? "تم تفعيل Strict Mode" : "تم تفعيل Lenient Mode",
+              e.target.checked ? "ستظهر AttributeError للمزايا الناقصة" : "تجاوز آمن مع تحذير مرة واحدة", 2200);
+      }catch(err){}
+    });
+  }
+  const compatBtn = $("#btnOpenTkCompat");
+  if(compatBtn) compatBtn.addEventListener("click", openTkCompatModal);
   $$("#setIndent button").forEach(b => b.addEventListener("click", () => {
     S.indent = Number(b.dataset.v); saveSettings(); applySettings(); syncSettingsUI();
   }));

@@ -203,7 +203,7 @@ _SCREEN = None
 _CAPTION = "PyMo Pygame"
 _FRAME_NUM = 0
 _LAST_EMIT = 0.0
-_MIN_EMIT_INTERVAL = 0.008  # يسمح بثبات 60+ FPS دون إسقاط إطارات Clock.tick(60)
+_MIN_EMIT_INTERVAL = 0.004  # يسمح بثبات 60+ FPS دون إسقاط إطارات Clock.tick(60)
 _CLOSED = False
 _LAST_DRAIN_CHECK = 0.0
 

@@ -62,12 +62,25 @@ jobs:
           APK=android/build/PyMo.apk
           ls -la "$APK"
           "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$APK" | head -3
-          unzip -l "$APK" | grep -E "lib/.*libpyra_embed|lib/.*libpython3.10|pyra_env.zip" | head -6
+          unzip -l "$APK" | grep -E "lib/.*libpyra_embed|lib/.*libpython3.10|pyra_env.zip|stdlib.zip" | head -8
           # تأكد أن المكتبات تحت lib/<abi>/ (وإلا لن يثبّتها أندرويد)
           unzip -l "$APK" | grep -q "lib/arm64-v8a/libpython3.10.so" || { echo "✗ lib path wrong"; exit 1; }
           echo "✓ lib/<abi> layout OK"
+          # تأكد من تضمين جميع التحسينات الجديدة داخل stdlib.zip و pyra_env.zip
+          python3 - <<'PYCHK'
+          import zipfile, sys
+          with zipfile.ZipFile("android/assets/stdlib.zip") as z:
+              names = set(z.namelist())
+              for req in ("pyra_server.py", "shim_tk.py", "shim_pygame.py", "pyra_tk_lint.py", "pyra_pip.py"):
+                  assert req in names, f"missing {req} in stdlib.zip"
+          with zipfile.ZipFile("android/assets/pyra_env.zip") as z:
+              names = set(z.namelist())
+              assert "web/embedded-shim.js" in names, "missing web/embedded-shim.js"
+              html = z.read("web/index.html").decode("utf-8", errors="ignore")
+              assert "embedded-shim.js" in html, "index.html does not load embedded-shim.js"
+          print("✓ all PyMo updates verified inside APK assets")
+          PYCHK
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify "$APK"
-
       - name: ضغط ملف APK لتقليل الحجم
         run: |
           mkdir -p dist_zip
@@ -90,7 +103,7 @@ jobs:
           TAG="v5.5-build.${{ github.run_number }}"
           gh release create "$TAG" dist_zip/PyMo-APK.zip \
             --title "PyMo v5.5 (#${{ github.run_number }})" \
-            --notes "نسخة PyMo v5.5 مضغوطة (PyMo-APK.zip) لتوفير البيانات: محرك pygame مدمج بالكامل (32-bit & 64-bit)، فحص الأخطاء الفوري بسطر متموج، التنسيق والحذف الذكي للمسافات مع إعدادات التحكم، نافذة معاينة متجاوبة، وطرفية الأوامر التفاعلية." \
+            --notes "نسخة PyMo v5.5 مضغوطة (PyMo-APK.zip): ترقية شاملة لطبقة توافق tkinter/ttk مع فاحص التوافق الاستباقي، بديل pip النقي التلقائي (يدعم requests واعتمادياته)، طرفية قابلة للتمديد والتقصير مثل VS Code، نص السلحفاة فوق المؤشر مع سرعة fastest تدريجية، وتسريع/تنعيم حركة turtle وpygame بإلغاء تأخير TCP." \
             --latest
 
   emulator-test:
