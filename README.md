@@ -19,7 +19,8 @@
 ## 📲 تنزيل وتثبيت
 
 **رابط التحميل المباشر (يعمل من متصفح الهاتف):**
-👉 **https://github.com/11ma111aos12333-a11y/pyra-ide/releases/download/v5.1/PyMo-v5.1.apk**
+👉 **https://github.com/11ma111aos12333-a11y/pyra-ide/releases/latest/download/PyMo-APK.zip** (نسخة مضغوطة — فُكّ الضغط واستخرج `PyMo.apk`)
+👉 **https://github.com/11ma111aos12333-a11y/pyra-ide/releases/latest/download/PyMo.apk** (تثبيت مباشر)
 
 1. افتح الرابط أعلاه على هاتفك ونزّل `PyMo-v5.1.apk`.
 2. على الهاتف: الإعدادات → التطبيقات → تثبيت من مصادر غير معروفة (لـ PyMo فقط).
