@@ -204,6 +204,16 @@ _CAPTION = "PyMo Pygame"
 _FRAME_NUM = 0
 _LAST_EMIT = 0.0
 _MIN_EMIT_INTERVAL = 0.004  # يسمح بثبات 60+ FPS دون إسقاط إطارات Clock.tick(60)
+# بث الفروقات: كل إطار يرسل الأوامر الجديدة فقط (بدل القائمة كاملة) —
+# يقلل حجم JSON بنسبة كبيرة ويجعل 60fps ناعمة حتى على الهاتف.
+_EMITTED_LEN = 0        # عدد الأوامر المبثوثة سابقًا
+_OPS_EPOCH = 0          # يزداد عند إعادة بناء الرسم (fill كامل / scroll)
+_EMITTED_EPOCH = -1     # حقبة آخر بث
+
+
+def _bump_ops_epoch():
+    global _OPS_EPOCH
+    _OPS_EPOCH += 1
 _CLOSED = False
 _LAST_DRAIN_CHECK = 0.0
 
@@ -237,6 +247,7 @@ def reset():
     global _START_TIME, _INITIALIZED, _FONT_INIT, _SCREEN, _CAPTION
     global _FRAME_NUM, _LAST_EMIT, _CLOSED, _EVENTS_FILE, _EVENTS_OFFSET
     global _MOUSE_VISIBLE, _KEY_REPEAT, _LAST_DRAIN_CHECK
+    global _EMITTED_LEN, _EMITTED_EPOCH
     _START_TIME = time.monotonic()
     _INITIALIZED = False
     _FONT_INIT = False
@@ -244,6 +255,8 @@ def reset():
     _CAPTION = "PyMo Pygame"
     _FRAME_NUM = 0
     _LAST_EMIT = 0.0
+    _EMITTED_LEN = 0
+    _EMITTED_EPOCH = -1
     _CLOSED = False
     _LAST_DRAIN_CHECK = 0.0
     _EVENTS_FILE = os.environ.get("PYRA_UI_EVENTS", "")
@@ -810,6 +823,7 @@ class Surface:
         if rect is None:
             self._ops.clear()
             self._ops.append(["f", cs])
+            _bump_ops_epoch()
             return Rect(0, 0, self._w, self._h)
         rr = Rect(rect)
         self._ops.append(["r", cs, round(rr._x, 1), round(rr._y, 1), round(rr._w, 1), round(rr._h, 1), 0, 0])
@@ -857,6 +871,7 @@ class Surface:
     def get_masks(self): return (0xFF0000, 0x00FF00, 0x0000FF, 0xFF000000)
     def scroll(self, dx=0, dy=0):
         self._ops = [_translate_op(op, dx, dy) for op in self._ops]
+        _bump_ops_epoch()
 
 
 def _translate_op(op, dx, dy):
@@ -922,7 +937,7 @@ def _build_display_module():
         w, h = _SCREEN.get_size() if _SCREEN else (640, 480)
         return types.SimpleNamespace(current_w=w, current_h=h, hw=0, wm=1)
     def flip(force=False):
-        global _FRAME_NUM, _LAST_EMIT
+        global _FRAME_NUM, _LAST_EMIT, _EMITTED_LEN, _EMITTED_EPOCH
         if _SCREEN is None:
             return
         _check_stop_and_drain()
@@ -931,15 +946,47 @@ def _build_display_module():
             return
         _LAST_EMIT = now
         _FRAME_NUM += 1
-        # اقتطاع وقائي لعدد الأوامر في الإطار الواحد
-        ops = _SCREEN._ops[-1200:] if len(_SCREEN._ops) > 1200 else _SCREEN._ops
+        all_ops = _SCREEN._ops
+        total = len(all_ops)
+        # اقتطاع وقائي: عند تجاوز الحد نرسل آخر 1200 مع إعادة بناء كاملة
+        if total > 1200:
+            ops = all_ops[-1200:]
+            _emit({
+                "type": "pygame",
+                "w": _SCREEN._w,
+                "h": _SCREEN._h,
+                "title": _CAPTION,
+                "frame": _FRAME_NUM,
+                "ops": ops,
+                "reset": True,
+                "base": total - len(ops),
+                "total": total,
+            })
+            _EMITTED_LEN = total
+            _EMITTED_EPOCH = _OPS_EPOCH
+            return
+        if _EMITTED_EPOCH == _OPS_EPOCH and _EMITTED_LEN <= total:
+            # فروقات: الأوامر الجديدة فقط منذ آخر إطار
+            delta = all_ops[_EMITTED_LEN:]
+            reset = False
+            base = _EMITTED_LEN
+        else:
+            # إعادة بناء: لقطة كاملة (fill كامل/scroll/أول إطار/شاشة جديدة)
+            delta = all_ops
+            reset = True
+            base = 0
+        _EMITTED_LEN = total
+        _EMITTED_EPOCH = _OPS_EPOCH
         _emit({
             "type": "pygame",
             "w": _SCREEN._w,
             "h": _SCREEN._h,
             "title": _CAPTION,
             "frame": _FRAME_NUM,
-            "ops": ops,
+            "ops": delta,
+            "reset": reset,
+            "base": base,
+            "total": total,
         })
     def update(rectangle=None):
         flip(force=False)

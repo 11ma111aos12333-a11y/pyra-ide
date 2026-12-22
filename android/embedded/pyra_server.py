@@ -448,6 +448,42 @@ def _signature_info(name, obj):
     return {"signatures": sigs, "doc": doc.strip()[:700]}
 
 
+def _last_ws_file():
+    try:
+        return os.path.join(CACHE_DIR, "last_ws")
+    except Exception:
+        return None
+
+
+def _save_last_ws(path):
+    """يحفظ مجلد المشروع المختار حتى لا يُطلب المسار عند كل تشغيل."""
+    f = _last_ws_file()
+    if not f or not path:
+        return
+    try:
+        os.makedirs(CACHE_DIR, exist_ok=True)
+        with open(f, "w", encoding="utf-8") as fh:
+            fh.write(str(path))
+    except Exception:
+        pass
+
+
+def _restore_last_ws():
+    """يستعيد مجلد المشروع الأخير عند الإقلاع (إن كان لا يزال متاحًا)."""
+    global WS
+    f = _last_ws_file()
+    if not f or not os.path.isfile(f):
+        return WS
+    try:
+        with open(f, "r", encoding="utf-8") as fh:
+            saved = fh.read().strip()
+        if saved and os.path.isdir(saved):
+            WS = saved
+    except Exception:
+        pass
+    return WS
+
+
 def safe_ws(rel=""):
     os.makedirs(WS, exist_ok=True)
     real_ws = os.path.realpath(WS)
@@ -522,6 +558,42 @@ def _force_stop_thread(st):
         return False
 
 
+def _merge_pg_raw(prev_raw, cur_raw):
+    """يدمج فروقات pygame (reset/base/total) في لقطة كاملة JSON bytes.
+
+    الإطارات الحديثة من الشيم تأتي كفروقات (الأوامر الجديدة فقط) — والعرض
+    في أندرويد يعتمد آخر لقطة فقط، لذا ندمج الفروقات في لقطة كاملة دائمًا."""
+    try:
+        cur = json.loads(cur_raw)
+    except Exception:
+        return cur_raw
+    if "reset" not in cur:
+        return cur_raw                      # توافق قديم: لقطة كاملة كما هي
+    prev = None
+    if prev_raw:
+        try:
+            prev = json.loads(prev_raw)
+        except Exception:
+            prev = None
+    is_delta = (not cur.get("reset")) and isinstance(prev, dict) \
+        and prev.get("type") == "pygame" and prev.get("w") == cur.get("w") \
+        and prev.get("h") == cur.get("h")
+    if is_delta:
+        ops = list(prev.get("ops") or []) + list(cur.get("ops") or [])
+    else:
+        ops = list(cur.get("ops") or [])
+    if len(ops) > 1200:
+        ops = ops[-1200:]
+    cur["ops"] = ops
+    cur["reset"] = True
+    cur["base"] = 0
+    cur["total"] = len(ops)
+    try:
+        return json.dumps(cur, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    except Exception:
+        return cur_raw
+
+
 class OutWriter:
     def __init__(self, st, kind="out"):
         self.st = st
@@ -552,6 +624,10 @@ class OutWriter:
                     fast_kind = "turtle"
                 if fast_kind is not None:
                     raw_b = raw_str.encode("utf-8")
+                    if fast_kind == "pygame":
+                        # إطار pygame على شكل فروقات — ادمجها في لقطة كاملة
+                        # حتى لا تُفقد الإطارات البينية عند التجميع (polling).
+                        raw_b = _merge_pg_raw(self.st.ui_raw, raw_b)
                     with self.st.lock:
                         self.st.ui = None
                         self.st.ui_raw = raw_b
@@ -1998,6 +2074,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json({"ok": False, "error": str(e)}, 400)
                 _seed_ws(q)
                 WS = q
+                _save_last_ws(q)
                 ws_real = os.path.realpath(WS)
                 root_real = os.path.realpath(WS_ROOT)
                 custom = not (ws_real == root_real or ws_real.startswith(root_real + os.sep))
@@ -2365,6 +2442,7 @@ class _FastHTTPServer(ThreadingHTTPServer):
 def main():
     _log("main() entered")
     ensure_workspace()
+    _restore_last_ws()
     _log("workspace ready: " + WS)
     srv = _FastHTTPServer(("127.0.0.1", PORT), Handler)
     _log("BOUND 127.0.0.1:%d — serving" % PORT)

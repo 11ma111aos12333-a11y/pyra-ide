@@ -16,6 +16,7 @@ Safety (for the owner):
   • مصمم للاستخدام الشخصي/الفريق الصغير — لا تعرّضه للإنترنت المفتوح
 """
 
+import codecs
 import importlib
 import json
 import os
@@ -66,6 +67,7 @@ class RunState:
         self.started = time.time()
         self.turtle_payload = None
         self.tk_payload = None
+        self.pygame_payload = None     # لقطة كاملة مدمجة (frozenset آمنة للإعادة)
         self.input_request = None      # مسار ملف الطلب المنتظر
         self.screen_token = secrets.token_urlsafe(24)
         self.last_shot = os.path.join(workdir, ".pyra_screen_%s.png" % run_id)
@@ -304,7 +306,7 @@ def api_file_save():
     try:
         p = safe_path(d.get("ws", DEFAULT_WORKSPACE), name)
         with open(p, "w", encoding="utf-8") as f:
-            f.write(str(d.get("content", "")))
+            f.write(str(d.get("content", d.get("code", ""))))
         return jsonify({"ok": True})
     except ValueError as e:
         return jsonify({"ok": False, "error": str(e)}), 400
@@ -399,28 +401,40 @@ def api_run():
 
 
 def _pump(stream):
-    """يقرأ المخرجات حرفًا حرفًا ويجمعها أسطرًا، مع إرسال قطع بحجم 64K
+    """يقرأ المخرجات بكتل متاحة فورًا ويجمعها أسطرًا، مع إرسال قطع بحجم 64K
     حتى لا تتجمد الطرفية أثناء توليد مخرجات ضخمة على سطر واحد (JSON مثلًا).
     يعيد (chunk, is_line_end).
-    """
+
+    مهم: stream من Popen(text=True) هو TextIOWrapper بلا read1، وـread(n) عنده
+    يحجب حتى n حرفًا أو EOF — لذا نقرأ من stream.buffer.read1 (كل ما هو متاح
+    فورًا) مع فك ترميز تدريجي يحمي الأحرف متعددة البايتات عند حدود الكتل."""
+    dec = codecs.getincrementaldecoder("utf-8")("replace")
     buf = ""
+    inner = getattr(stream, "buffer", None)
+    read1 = getattr(inner, "read1", None)
+    if read1 is None:
+        read1 = getattr(stream, "read1", None)
     while True:
-        ch = stream.read(1)
-        if not ch:
-            if buf:
-                yield (buf, True)
-            return
-        if isinstance(ch, bytes):
-            ch = ch.decode("utf-8", "replace")
-        if ch in ("\n", "\r"):
-            if buf:
-                yield (buf, True)
-                buf = ""
-            continue
-        buf += ch
-        if len(buf) >= 65536:
-            yield (buf, False)
-            buf = ""
+        if read1 is not None:
+            raw = read1(65536)
+            if not raw:
+                break
+            chunk = dec.decode(raw)
+        else:
+            chunk = stream.read(1)      # تراجع بطيء لكنه صحيح
+            if not chunk:
+                break
+        buf += chunk
+        parts = re.split(r"[\r\n]+", buf)
+        buf = parts.pop()               # الذيل (سطر غير مكتمل)
+        for p in parts:
+            if p:
+                yield (p, True)
+        while len(buf) >= 65536:
+            yield (buf[:65536], False)
+            buf = buf[65536:]
+    if buf:
+        yield (buf, True)
 
 
 def _watchdog(st):
@@ -600,6 +614,26 @@ def _start_light(st, path, headless_sdl=False):
     threading.Thread(target=work, daemon=True).start()
 
 
+def _merge_pg_payload(prev, cur):
+    """يدمج فروقات pygame في لقطة كاملة (reset=True) — تصلح للإعادة والعرض النهائي."""
+    ops = list(cur.get("ops") or [])
+    is_delta = ("reset" in cur) and not cur.get("reset") and isinstance(prev, dict) \
+        and prev.get("type") == "pygame" and prev.get("w") == cur.get("w") \
+        and prev.get("h") == cur.get("h")
+    if is_delta:
+        merged = list(prev.get("ops") or []) + ops
+    else:
+        merged = ops                      # لقطة كاملة (أو أول إطار أو تغيّر حجم)
+    if len(merged) > 1200:
+        merged = merged[-1200:]
+    out = dict(cur)
+    out["ops"] = merged
+    out["reset"] = True
+    out["base"] = 0
+    out["total"] = len(merged)
+    return out
+
+
 def _handle_ui(st, line):
     try:
         obj = json.loads(line[len("@@PYRA-UI@@"):])
@@ -612,6 +646,11 @@ def _handle_ui(st, line):
         return
     if t == "tk":
         st.tk_payload = obj
+        st.lines.put(("ui", obj))
+        return
+    if t == "pygame":
+        # أرسل الفروقات كما هي (خفيفة) لكن احفظ لقطة كاملة للإعادة/النهاية
+        st.pygame_payload = _merge_pg_payload(st.pygame_payload, obj)
         st.lines.put(("ui", obj))
         return
     st.lines.put(("ui", obj))
@@ -812,7 +851,8 @@ def api_stream(rid):
             if kind == "eof":
                 st.eof_sent = True
                 payload = {"status": st.status, "mode": st.mode,
-                           "turtle": st.turtle_payload, "tk": st.tk_payload}
+                           "turtle": st.turtle_payload, "tk": st.tk_payload,
+                           "pygame": st.pygame_payload}
                 yield f"event: eof\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
                 yield "event: end\ndata: {}\n\n"
                 return

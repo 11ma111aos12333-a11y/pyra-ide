@@ -756,14 +756,25 @@ body.dock-resizing,body.dock-resizing *{cursor:ns-resize!important;user-select:n
 @keyframes spin{to{transform:rotate(360deg)}}
 
 /* ═══ النافذة العائمة للمعاينة ═══ */
+.fw-backdrop{
+  position:fixed;inset:0;z-index:8990;
+  background:rgba(2,8,20,.55);
+  backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);
+}
+.fw-backdrop[hidden]{display:none!important}
 .floatwin{
   position:fixed;z-index:9000;display:flex;flex-direction:column;
   width:min(760px,calc(100vw - 20px));height:min(580px,74vh);
   background:var(--bg2);border:1px solid var(--line2);border-radius:var(--r-lg);
-  overflow:hidden;box-shadow:var(--shadow);direction:rtl;
+  overflow:hidden;box-shadow:0 24px 80px rgba(0,0,0,.55),0 4px 18px rgba(0,0,0,.35);direction:rtl;
 }
 .floatwin[hidden]{display:none!important}
-.floatwin.max{left:10px!important;top:10px!important;width:calc(100vw - 20px)!important;height:calc(100vh - 20px)!important}
+.floatwin.max{
+  left:max(8px, env(safe-area-inset-left))!important;
+  top:max(8px, env(safe-area-inset-top))!important;
+  width:calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right))!important;
+  height:calc(100vh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom))!important;
+}
 .floatwin.min{height:auto!important}
 .floatwin.min .fw-body{display:none}
 .fw-head{
@@ -826,6 +837,28 @@ body.dock-resizing,body.dock-resizing *{cursor:ns-resize!important;user-select:n
   position:absolute;left:0;bottom:0;width:16px;height:16px;cursor:nesw-resize;z-index:5;
   background:linear-gradient(45deg,transparent 46%,var(--line2) 46%,var(--line2) 56%,transparent 56%);
 }
+
+/* زر أدوات العرض (للشاشات الصغيرة فقط) + نافذة البرنامج بلا إطار داخلي */
+.fw-tools-btn{
+  width:28px;height:28px;display:none;align-items:center;justify-content:center;
+  background:var(--bg2);border:1px solid var(--line);border-radius:6px;color:var(--muted);
+  font:600 13px var(--ui);cursor:pointer;padding:0;flex:none;
+}
+.floatwin.tools-hidden .fw-tools{display:none}
+@media (max-width: 820px){
+  .fw-tools-btn{display:inline-flex}
+  .floatwin.tools-hidden .fw-head{gap:0}
+}
+@media (min-width: 821px){
+  .floatwin.tools-hidden .fw-tools{display:flex}
+}
+/* النافذة الداخلية لـtkinter بلا شريط عنوان مكرر — النافذة العائمة هي عنوان البرنامج */
+.tkwindow.chromeless{
+  border:none;border-radius:0;box-shadow:none;
+  background:linear-gradient(180deg,#EEF2F7,#E2E8F0);
+}
+.tkwindow.chromeless .tk-title{display:none}
+.tkwindow.chromeless .tk-body{padding:10px}
 
 /* ═══ الحزم ═══ */
 .pip-hero{padding:14px 16px 6px}
@@ -1766,6 +1799,7 @@ html[data-theme="light"] .shell-chip{background:#FFFFFF}
 </div>
 
 <!-- ═══ نافذة المعاينة العائمة: turtle / tkinter / نافذة حقيقية ═══ -->
+<div class="fw-backdrop" id="fwBackdrop" hidden></div>
 <div class="floatwin" id="floatWin" hidden>
   <div class="fw-head" id="fwHead">
     <div class="fw-titlerow">
@@ -1773,6 +1807,7 @@ html[data-theme="light"] .shell-chip{background:#FFFFFF}
       <span class="fw-title" id="fwTitle">نافذة المعاينة</span>
       <span class="fw-size" id="fwSize">—</span>
       <div class="fw-win-actions">
+        <button id="fwToolsBtn" class="fw-tools-btn" title="أدوات العرض">⚙</button>
         <button id="fwStop" class="fw-stop" title="إيقاف التشغيل" style="display:none">■</button>
         <button id="fwClose" class="fw-x" title="إغلاق النافذة وإيقاف التشغيل">✕</button>
       </div>
@@ -1956,6 +1991,8 @@ function schedulePygameRender(){
 function openFloatWin(kind){
   const fw = $("#floatWin");
   if(!fw || fwDismissed) return;
+  const bd = $("#fwBackdrop");
+  if(bd) bd.hidden = false;
   if(!fwOpen){
     FW_WRAPS.forEach(s => { const el = $(s); if(el) $("#fwBody").appendChild(el); });
     fwOpen = true;
@@ -1965,6 +2002,8 @@ function openFloatWin(kind){
     const h = Math.min(580, Math.round(innerHeight * 0.72));
     fw.style.left = Math.max(8, Math.round((innerWidth - w) / 2)) + "px";
     fw.style.top  = Math.max(8, Math.round((innerHeight - h) / 2)) + "px";
+    // على الهاتف: النافذة تملأ الشاشة مباشرة (بلا نافذة صغيرة داخل شاشة)
+    if(innerWidth <= 820) fw.classList.add("max");
   }
   if(fw.hidden) fw.hidden = false;
   fw.classList.remove("min");
@@ -1988,6 +2027,8 @@ function closeFloatWin(dismissed){
   if(!fw) return;
   fw.hidden = true;
   fw.classList.remove("max", "min");
+  const bd = $("#fwBackdrop");
+  if(bd) bd.hidden = true;
   if(fwOpen){
     const depot = $("#previewDepot");
     FW_WRAPS.forEach(s => { const el = $(s); if(el && depot) depot.appendChild(el); });
@@ -2104,6 +2145,7 @@ $("#fwSizeSel").addEventListener("change", e => {
   _refitActivePreview();
 });
 $("#fwMin").addEventListener("click", () => $("#floatWin").classList.toggle("min"));
+$("#fwToolsBtn").addEventListener("click", () => $("#floatWin").classList.toggle("tools-hidden"));
 $("#fwMax").addEventListener("click", () => {
   $("#floatWin").classList.toggle("max");
   _previewLayoutDirty = true;
@@ -5513,6 +5555,7 @@ async function runCode(){
   showPane("terminal");
   termClear();
   window._pgLastRenderedFrame = -1;
+  window._pgAccum = [];
   window._turtleStaticState = null;
   const mode = $("#runMode").value;
   setState("يشتغل…", "");
@@ -6797,7 +6840,7 @@ function _tkPatchExisting(p,wrap){
     div.style.width=logicalW+"px"; div.style.height=logicalH+"px";
     const aw=Math.max(160,wrap.clientWidth-12),ah=Math.max(120,wrap.clientHeight-12);
     div.style.zoom=String(Math.max(.35,Math.min(1,aw/logicalW,ah/logicalH)));
-    div.querySelector(".tkname").textContent=win.title||"Tk";
+    const nmEl=div.querySelector(".tkname"); if(nmEl) nmEl.textContent=win.title||"Tk";
     const ro=win.options||{};
     div.style.background=ro.bg||ro.background||"";
     div.style.color=ro.fg||ro.foreground||"";
@@ -6899,6 +6942,8 @@ function renderTK(p){
   wrap.innerHTML="";
   wins.forEach(win=>{
     const div=document.createElement("div"); div.className="tkwindow";
+    const single=wins.length===1;
+    if(single) div.classList.add("chromeless");
     div.dataset.wid=String(win.wid||"");
     div.dataset.windowId=String(win.wid||"");
     div.dataset.tkStructure=_tkStructure(win);
@@ -6906,8 +6951,11 @@ function renderTK(p){
     const logicalW=gm?Math.max(220,Number(gm[1])):640;
     const logicalH=gm?Math.max(180,Number(gm[2])):420;
     div.style.width=logicalW+"px";div.style.height=logicalH+"px";div.style.maxWidth="none";
-    div.innerHTML=`<div class="tk-title"><span class="tdots"><i></i><i></i><i></i></span><span class="tkname"></span></div><div class="tk-body"></div>`;
-    div.querySelector(".tkname").textContent=win.title||"Tk";
+    // نافذة واحدة = نافذة البرنامج نفسها (بلا شريط عنوان داخلي مكرر داخل النافذة العائمة)
+    div.innerHTML=single
+      ? `<div class="tk-body"></div>`
+      : `<div class="tk-title"><span class="tdots"><i></i><i></i><i></i></span><span class="tkname"></span></div><div class="tk-body"></div>`;
+    if(!single) div.querySelector(".tkname").textContent=win.title||"Tk";
     const rootOpts=win.options||{};
     if(rootOpts.bg||rootOpts.background) div.style.background=rootOpts.bg||rootOpts.background;
     if(rootOpts.fg||rootOpts.foreground) div.style.color=rootOpts.fg||rootOpts.foreground;
@@ -7050,7 +7098,7 @@ async function startWindowPreview(rid){
     probe.src = url;
   };
   tick();
-  screenTimer = setInterval(tick, 700);
+  screenTimer = setInterval(tick, 130);
 }
 function stopWindowPolling(reset){
   if(screenTimer){ clearInterval(screenTimer); screenTimer = null; }
@@ -7124,6 +7172,7 @@ function renderPygame(p){
 
   // تثبيت التخطيط داخل ذاكرة مؤقتة — صفر إعادة قياس DOM أثناء اللعب بسرعة 60 FPS
   const dpr = Math.min(2, window.devicePixelRatio || 1);
+  let backingResized = false;
   if(_previewLayoutDirty || !_pgLayoutCache || _pgLayoutCache.W !== W || _pgLayoutCache.H !== H
       || _pgLayoutCache.zoom !== fwZoom || _pgLayoutCache.dpr !== dpr){
     wrap.style.overflow = fwZoom > 1.01 ? "auto" : "hidden";
@@ -7138,6 +7187,7 @@ function renderPygame(p){
     const backingW = Math.round(W * dpr), backingH = Math.round(H * dpr);
     if(cv.width !== backingW || cv.height !== backingH){
       cv.width = backingW; cv.height = backingH;
+      backingResized = true;
     }
     if(cv.style.width !== cssW + "px") cv.style.width = cssW + "px";
     if(cv.style.height !== cssH + "px") cv.style.height = cssH + "px";
@@ -7148,9 +7198,9 @@ function renderPygame(p){
   const ctx = cv.getContext("2d", { alpha: false });
   if(!ctx) return;
 
-  // تخطي إعادة رسم نفس رقم الإطار دون داعٍ لتنعيم الأداء
+  // تخطي إعادة رسم نفس رقم الإطار — لكن فقط إذا لم يتغير القماش أو الحجم
   const frameId = typeof p.frame === "number" ? p.frame : -1;
-  if(!sizeChanged && wasShown && frameId >= 0 && window._pgLastRenderedFrame === frameId && window._pgLastRenderedW === W && window._pgLastRenderedH === H){
+  if(!sizeChanged && wasShown && !backingResized && frameId >= 0 && window._pgLastRenderedFrame === frameId && window._pgLastRenderedW === W && window._pgLastRenderedH === H){
     return;
   }
   window._pgLastRenderedFrame = frameId;
@@ -7159,10 +7209,32 @@ function renderPygame(p){
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-  const ops = Array.isArray(p.ops) ? p.ops : [];
-  if(!ops.length || ops[0][0] !== "f"){
-    ctx.fillStyle = "#000";
-    ctx.fillRect(0, 0, W, H);
+  // ——— تجميع الحالة: إطارات فارقية (الأوامر الجديدة فقط) أو لقطات كاملة ———
+  const isDelta = (p.reset === false) && typeof p.total === "number" && Array.isArray(p.ops);
+  if(!Array.isArray(window._pgAccum)) window._pgAccum = [];
+  let drawList, fullRedraw;
+  if(isDelta){
+    const base = typeof p.base === "number" ? p.base : window._pgAccum.length;
+    if(base <= window._pgAccum.length){
+      drawList = p.ops.slice(window._pgAccum.length - base); // تجاهل ما رُسم سابقًا
+    }else{
+      window._pgAccum = []; // فجوة في التسلسل — نبدأ من هذه اللقطة
+      drawList = p.ops;
+    }
+    window._pgAccum = window._pgAccum.concat(drawList);
+    fullRedraw = backingResized || !wasShown || sizeChanged;
+  }else{
+    window._pgAccum = (Array.isArray(p.ops) ? p.ops : []).slice();
+    drawList = window._pgAccum;
+    fullRedraw = true;
+  }
+  const ops = fullRedraw ? window._pgAccum : drawList;
+
+  if(fullRedraw){
+    if(!ops.length || ops[0][0] !== "f"){
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, W, H);
+    }
   }
   let _pgLastFont = "";
 
@@ -9120,7 +9192,8 @@ async function init(){
       WS = String(WS).startsWith("/") ? (d.path || WS) : (d.name || WS);
       CURRENT_WS_PATH = d.path || WS;
     }
-    else if(d && d.error){ WS = "my_workspace"; saveSettings(); }
+    // لا تمسح المسار المحفوظ عند فشل المزامنة (صلاحية/انتقال مؤقت) —
+    // يبقى المجلد المختار محفوظًا حتى لا يُطلب المسار في كل مرة.
   }catch(e){}
   await loadWorkspaces();
   await refreshFiles();
