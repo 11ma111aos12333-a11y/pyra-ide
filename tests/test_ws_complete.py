@@ -10,6 +10,12 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
+# خادم أندرويد المدمج (pyra_server) يسكن في android/embedded — نضيفه للمسار
+# بعد الجذر حتى تظل نسخ الويب (shim_pygame …) هي المُستورَدة أولاً.
+EMBED_DIR = os.path.join(ROOT, "android", "embedded")
+if EMBED_DIR not in sys.path:
+    sys.path.append(EMBED_DIR)
+
 import pyra_ws_complete as wsc
 
 
