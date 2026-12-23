@@ -13,6 +13,8 @@ PyMo Light — shim لمحاكاة tkinter و turtle فوق قماش (canvas) د
 """
 
 import builtins
+import importlib.machinery
+import importlib.util
 import json
 import math
 import os
@@ -69,6 +71,47 @@ def _warn_once(cls_name, attr, detail=None):
         pass
 
 
+# ───────────── tkinter كحزمة حقيقية: وحدات فرعية قابلة للاستيراد ─────────────
+# مكتبات مثل customtkinter تستورد `tkinter.constants` و`tkinter.font` وغيرها؛
+# لذا نجعل tkinter حزمة (بـ__path__) ونسجّل الوحدات الفرعية الشائعة، ونوفّر
+# حاملًا تسامحيًا لأي وحدة فرعية أخرى (tkinter.dnd, tkinter.commondialog ...).
+class _TkSubmoduleLoader:
+    def create_module(self, spec):
+        m = types.ModuleType(spec.name)
+        m.__path__ = []
+        def _getattr(attr, _n=spec.name):
+            if attr.startswith("__") and attr.endswith("__"):
+                raise AttributeError(attr)
+            return _NoopProxy(_n, attr)
+        m.__getattr__ = _getattr
+        return m
+
+    def exec_module(self, module):
+        pass
+
+
+class _TkSubmoduleFinder:
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname.startswith("tkinter.") or fullname.startswith("Tkinter."):
+            return importlib.machinery.ModuleSpec(fullname, _TkSubmoduleLoader(), is_package=True)
+        return None
+
+
+# ثوابت tk القياسية الناقصة عن exports (لـ from tkinter.constants import *)
+_TK_EXTRA_CONSTS = {
+    "ANCHOR": "anchor", "BASELINE": "baseline", "BELOW": "below", "BEST": "best",
+    "BLACK": "black", "BUTT": "butt", "CASCADE": "cascade", "CHECKBUTTON": "checkbutton",
+    "COMMAND": "command", "FIRST": "first", "INSIDE": "inside", "LAST": "last",
+    "MITER": "miter", "MOVING": "moving", "NUMERIC": "numeric", "OFF": "0", "ON": "1",
+    "OUTSIDE": "outside", "PAGES": "pages", "PIXELS": "pixels", "PROJECTING": "projecting",
+    "ROUND": "round", "SEL": "sel", "SEL_FIRST": "sel.first", "SEL_LAST": "sel.last",
+    "SEPARATOR": "separator", "UNDERLINE": "underline", "UNITS": "units",
+    "WHITE": "white", "EWM": "ewm", "MENU": "menu", "MESSAGE": "message",
+    "TEXT": "text", "VARIABLE": "variable", "VISUAL": "visual", "WINDOW": "window",
+    "WRITABLE": "writable", "TCL_GLOBAL_ONLY": 1, "TCL_LIST_ELEMENT": 2,
+}
+
+
 class _NoopProxy:
     """كائن بديل مرن يُعيد دالة صامتة + تحذير مرة واحدة بدل AttributeError."""
     def __init__(self, cls_name, attr):
@@ -78,6 +121,20 @@ class _NoopProxy:
 
     def __call__(self, *args, **kwargs):
         return _NoopProxy(self._cls, self._attr)
+    def __eq__(self, other): return self is other
+    def __ne__(self, other): return self is not other
+    def __lt__(self, other):
+        try: return float(self) < other
+        except Exception: return NotImplemented
+    def __le__(self, other):
+        try: return float(self) <= other
+        except Exception: return NotImplemented
+    def __gt__(self, other):
+        try: return float(self) > other
+        except Exception: return NotImplemented
+    def __ge__(self, other):
+        try: return float(self) >= other
+        except Exception: return NotImplemented
 
     def __getattr__(self, sub):
         if sub.startswith("__") and sub.endswith("__"):
@@ -370,11 +427,25 @@ def _offset_to_tk_index(text_str, offset):
     return f"{line}.{col}"
 
 
+class ChildrenMap(dict):
+    """قاموس أبناء كما في tkinter الحقيقي (tkcalendar تستدعي .values())،
+    مع دعم قوائم المُسلسِل الداخلي (append/remove/الiterate على الأدوات)."""
+    def __iter__(self):
+        return iter(self.values())
+    def append(self, w):
+        self[f"!{type(w).__name__.lower()}{getattr(w, '_id', id(w))}"] = w
+    def remove(self, w):
+        for k, v in list(self.items()):
+            if v is w:
+                del self[k]
+                return
+
+
 class _Misc:
     def __init__(self, master=None, **kw):
         self._id = _new_id()
         self.master = master if master is not None else _DEFAULT_ROOT[0]
-        self.children = []
+        self.children = ChildrenMap()
         self._own_children = []
         self._opts = dict(kw)
         self._values = {}
@@ -391,9 +462,11 @@ class _Misc:
         if self.master is not None and hasattr(self.master, "_own_children"):
             if self not in self.master._own_children:
                 self.master._own_children.append(self)
+            if hasattr(self.master, "children"):
+                self.master.children[f"!{type(self).__name__.lower()}{self._id}"] = self
         root = _find_root(self.master)
-        if root is not None and root is not self and self not in root.children:
-            root.children.append(self)
+        if root is not None and root is not self:
+            root.children.append(self)  # المُسلسِل يمشي على كل أبناء الجذر
             self._in_root = root
         self._is_root = False
         self._bind_vars_from_kw(kw)
@@ -3070,6 +3143,23 @@ def install():
         setattr(tk, k, v)
     tk.__getattr__ = lambda attr: (_NoopProxy("tkinter", attr) if not (attr.startswith("__") and attr.endswith("__")) else (_ for _ in ()).throw(AttributeError(attr)))
 
+    # ── tkinter كحزمة: from tkinter.constants import * ولغات الاستيراد الفرعية ──
+    tk.__path__ = []
+    tk.__package__ = "tkinter"
+    tk.TkVersion = 8.6
+    tk.TclVersion = 8.6
+    consts = types.ModuleType("tkinter.constants")
+    for k, v in exports.items():
+        if isinstance(v, (str, bool, int, float)) or v is None:
+            setattr(consts, k, v)
+    for k, v in _TK_EXTRA_CONSTS.items():
+        if not hasattr(consts, k):
+            setattr(consts, k, v)
+    try:
+        consts.__all__ = [k for k in dir(consts) if k.isupper()]
+    except Exception:
+        pass
+
     mb = types.ModuleType("tkinter.messagebox")
     def _dialog(fn_name):
         def f(title="", message="", **k):
@@ -3240,6 +3330,7 @@ def install():
         setattr(turbo, n, f)
 
     sys.modules["tkinter"] = tk
+    sys.modules["tkinter.constants"] = consts
     sys.modules["tkinter.messagebox"] = mb
     sys.modules["tkinter.simpledialog"] = sd
     sys.modules["tkinter.colorchooser"] = cc
@@ -3249,6 +3340,18 @@ def install():
     sys.modules["tkinter.scrolledtext"] = st_mod
     sys.modules["turtle"] = turbo
     sys.modules["Tkinter"] = tk
+    # اربط الوحدات الفرعية كسمات أيضًا (tkinter.font.Font عبر السلاسل)
+    tk.constants = consts
+    tk.messagebox = mb
+    tk.simpledialog = sd
+    tk.colorchooser = cc
+    tk.filedialog = fd
+    tk.ttk = tt
+    tk.font = fnt
+    tk.scrolledtext = st_mod
+    # حامل تسامحي لأي وحدة فرعية أخرى (tkinter.dnd, tkinter.commondialog ...)
+    if not any(isinstance(f, _TkSubmoduleFinder) for f in sys.meta_path):
+        sys.meta_path.insert(0, _TkSubmoduleFinder())
 
     if not _ATEXIT_REGISTERED[0]:
         _ATEXIT_REGISTERED[0] = True

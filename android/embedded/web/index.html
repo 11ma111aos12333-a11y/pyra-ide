@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
-<script src="/static/embedded-shim.js"></script>
+  <script src="/static/embedded-shim.js"></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>PyMo ⚡ — استوديو بايثون</title>
@@ -1314,6 +1314,7 @@ html[data-theme="light"] .shell-chip{background:#FFFFFF}
         <span class="txt">إيقاف</span>
       </button>
       <span class="tb-sep hide-sm"></span>
+      <button class="btn icon ghost" id="btnKeyDeck" title="لوحة المفاتيح الكاملة" aria-label="لوحة المفاتيح">⌨</button>
       <button class="btn icon ghost" id="btnTerm" title="إظهار/إخفاء الطرفية" aria-label="الطرفية">
         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
       </button>
@@ -1322,6 +1323,18 @@ html[data-theme="light"] .shell-chip{background:#FFFFFF}
       </button>
     </div>
   </header>
+
+  <!-- ═════ لوحة المفاتيح الكاملة (قابلة للطي) + أزرار مفاتيح عائمة ═════ -->
+  <div id="keyDeck" class="key-deck" hidden>
+    <div class="kd-head">
+      <span class="kd-title">⌨ لوحة المفاتيح — اضغط أي مفتاح ليُضيف زرًا عائمًا يمكنك سحبه وترتيبه</span>
+      <span class="kd-actions">
+        <button id="kdClear" class="kd-btn" title="حذف كل الأزرار العائمة">مسح الكل</button>
+        <button id="kdClose" class="kd-btn kd-close" title="إغلاق اللوحة">✕</button>
+      </span>
+    </div>
+    <div class="kd-body" id="kdBody"></div>
+  </div>
 
   <div class="main">
     <div class="side-backdrop" id="sideBackdrop"></div>
@@ -5556,6 +5569,7 @@ async function runCode(){
   termClear();
   window._pgLastRenderedFrame = -1;
   window._pgAccum = [];
+  window._pgFramesPending = [];
   window._turtleStaticState = null;
   const mode = $("#runMode").value;
   setState("يشتغل…", "");
@@ -5627,6 +5641,8 @@ function openStream(rid){
     }
     if(p.type === "pygame" && currentRun && currentRun.mode !== "window"){
       lastPreview.pygame = p;
+      if(!Array.isArray(window._pgFramesPending)) window._pgFramesPending = [];
+      window._pgFramesPending.push(p);
       schedulePygameRender();
     }
   });
@@ -5649,6 +5665,10 @@ function handleUI(p){
     lastPreview.tk = p;
   } else if(p.type === "pygame"){
     lastPreview.pygame = p;
+    if(state.running){
+      if(!Array.isArray(window._pgFramesPending)) window._pgFramesPending = [];
+      window._pgFramesPending.push(p);
+    }
   } else if(p.type === "msgbox"){
     renderTKMessageBox(p);
   } else if(p.type === "promptbox"){
@@ -7136,7 +7156,13 @@ function _pgRoundRectPath(ctx, x, y, w, h, r){
 }
 
 function renderPygame(p){
-  if(!p || fwDismissed) return;
+  if(fwDismissed) return;
+  // اجمع كل الإطارات المعلقة (فروقات pygame) — لا نفقد أي إطار بين رسم وآخر
+  const frames = Array.isArray(window._pgFramesPending) ? window._pgFramesPending : [];
+  window._pgFramesPending = [];
+  if(p && frames.indexOf(p) === -1) frames.push(p);
+  if(!frames.length) return;
+  p = frames[frames.length - 1];
   bindPygameInputs();
   lastPreview.pygame = p;
   const wrap = $("#pygameWrap"), cv = $("#pygameCanvas");
@@ -7209,25 +7235,30 @@ function renderPygame(p){
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-  // ——— تجميع الحالة: إطارات فارقية (الأوامر الجديدة فقط) أو لقطات كاملة ———
-  const isDelta = (p.reset === false) && typeof p.total === "number" && Array.isArray(p.ops);
+  // ——— تجميع الحالة عبر كل الإطارات المعلقة: فروقات (الأوامر الجديدة فقط) أو لقطات كاملة ———
   if(!Array.isArray(window._pgAccum)) window._pgAccum = [];
-  let drawList, fullRedraw;
-  if(isDelta){
-    const base = typeof p.base === "number" ? p.base : window._pgAccum.length;
-    if(base <= window._pgAccum.length){
-      drawList = p.ops.slice(window._pgAccum.length - base); // تجاهل ما رُسم سابقًا
+  let drawList = [], fullRedraw = false;
+  for(const f of frames){
+    const isDelta = (f.reset === false) && typeof f.total === "number" && Array.isArray(f.ops);
+    if(isDelta){
+      const base = typeof f.base === "number" ? f.base : window._pgAccum.length;
+      let part;
+      if(base <= window._pgAccum.length){
+        part = f.ops.slice(window._pgAccum.length - base); // تجاهل ما رُسم سابقًا
+      }else{
+        window._pgAccum = []; // فجوة في التسلسل — نبدأ من هذه اللقطة
+        part = f.ops;
+        fullRedraw = true;
+      }
+      window._pgAccum = window._pgAccum.concat(part);
+      drawList = drawList.concat(part);
     }else{
-      window._pgAccum = []; // فجوة في التسلسل — نبدأ من هذه اللقطة
-      drawList = p.ops;
+      window._pgAccum = (Array.isArray(f.ops) ? f.ops : []).slice();
+      drawList = [];
+      fullRedraw = true;
     }
-    window._pgAccum = window._pgAccum.concat(drawList);
-    fullRedraw = backingResized || !wasShown || sizeChanged;
-  }else{
-    window._pgAccum = (Array.isArray(p.ops) ? p.ops : []).slice();
-    drawList = window._pgAccum;
-    fullRedraw = true;
   }
+  fullRedraw = fullRedraw || backingResized || !wasShown || sizeChanged;
   const ops = fullRedraw ? window._pgAccum : drawList;
 
   if(fullRedraw){
@@ -9254,6 +9285,196 @@ async function init(){
   }});
 }
 init();
+</script>
+
+<style>
+/* ═════ لوحة المفاتيح الكاملة + أزرار عائمة ═════ */
+.key-deck{position:fixed;top:52px;left:0;right:0;z-index:9050;background:var(--panel);border-bottom:1px solid var(--line2);box-shadow:0 14px 40px rgba(0,0,0,.45);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);animation:kdIn .18s ease}
+@keyframes kdIn{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+.kd-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line2)}
+.kd-title{font:600 13px var(--ui);color:var(--txt)}
+.kd-actions{display:flex;gap:8px}
+.kd-btn{background:var(--panel2);color:var(--txt);border:1px solid var(--line2);border-radius:10px;padding:6px 12px;font:600 12px var(--ui);cursor:pointer}
+.kd-btn:hover{border-color:var(--acc);color:var(--acc)}
+.kd-close{width:30px;height:30px;padding:0;display:grid;place-items:center}
+.kd-body{max-height:42vh;overflow-y:auto;padding:12px 14px;display:flex;flex-wrap:wrap;gap:14px 18px}
+.kd-sec{flex:1 1 250px;min-width:230px}
+.kd-sec h4{margin:0 0 8px;font:600 11px var(--ui);color:var(--muted);letter-spacing:.3px}
+.kd-row{display:flex;flex-wrap:wrap;gap:6px}
+.kd-chip{min-width:36px;height:34px;padding:0 10px;display:inline-flex;align-items:center;justify-content:center;border-radius:10px;font:700 12.5px var(--ui);cursor:pointer;border:1px solid transparent;transition:transform .08s ease, filter .12s ease;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.kd-chip:hover{transform:translateY(-1px);filter:brightness(1.12)}
+.kd-chip:active{transform:scale(.94)}
+.kd-chip[data-cat="edit"]{background:#ef444420;color:#f87171;border-color:#ef444445}
+.kd-chip[data-cat="arrows"]{background:#f59e0b20;color:#fbbf24;border-color:#f59e0b45}
+.kd-chip[data-cat="nav"]{background:#14b8a620;color:#2dd4bf;border-color:#14b8a645}
+.kd-chip[data-cat="func"]{background:#a855f720;color:#c084fc;border-color:#a855f745}
+.kd-chip[data-cat="ctrl"]{background:#3b82f620;color:#60a5fa;border-color:#3b82f645}
+.kd-chip[data-cat="letters"]{background:#22c55e18;color:#4ade80;border-color:#22c55e40}
+.kd-chip[data-cat="digits"]{background:#eab30818;color:#fde047;border-color:#eab30840}
+.kd-chip[data-cat="sym"]{background:#ec489920;color:#f472b6;border-color:#ec489945}
+
+.vkey{position:fixed;z-index:9070;min-width:46px;height:46px;padding:0 12px;display:flex;align-items:center;justify-content:center;border-radius:13px;background:linear-gradient(160deg,#2b3550,#1b2338);border:1px solid #3b4a72;color:#e8eefc;font:700 15px var(--ui);box-shadow:0 8px 22px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.08);cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none;transition:transform .07s ease, box-shadow .12s ease}
+.vkey.down{transform:scale(.93);box-shadow:0 3px 10px rgba(0,0,0,.4), inset 0 2px 6px rgba(0,0,0,.35)}
+.vkey.dragging{opacity:.9;cursor:grabbing;transform:scale(1.05);box-shadow:0 16px 34px rgba(0,0,0,.5)}
+.vkey .vk-x{position:absolute;top:-8px;left:-8px;width:20px;height:20px;border-radius:50%;background:#ef4444;color:#fff;font:700 11px/20px var(--ui);text-align:center;box-shadow:0 3px 8px rgba(0,0,0,.4);cursor:pointer}
+.vkey .vk-l{pointer-events:none}
+</style>
+
+<script>
+/* ═════ لوحة المفاتيح: بطاقة كاملة المفاتيح + أزرار عائمة قابلة للسحب والترتيب ═════ */
+(function(){
+  const CATS = [
+    { id:"edit", title:"الإدخال والتحرير", keys:[
+      ["Enter","Enter"],["Escape","Esc"],["Tab","Tab"],["Space","Space"],
+      ["Backspace","⌫"],["Delete","Del"],["Insert","Ins"],["CapsLock","Caps"]
+    ]},
+    { id:"arrows", title:"الأسهم", keys:[
+      ["ArrowLeft","←"],["ArrowRight","→"],["ArrowUp","↑"],["ArrowDown","↓"]
+    ]},
+    { id:"nav", title:"التنقل", keys:[
+      ["Home","Home"],["End","End"],["PageUp","PgUp"],["PageDown","PgDn"]
+    ]},
+    { id:"func", title:"مفاتيح الوظائف", keys: Array.from({length:12}, (_,i)=>["F"+(i+1), "F"+(i+1)]) },
+    { id:"ctrl", title:"مفاتيح التحكم", keys:[
+      ["ShiftLeft","Shift"],["ControlLeft","Ctrl"],["AltLeft","Alt"],["MetaLeft","Win"]
+    ]},
+    { id:"letters", title:"الأحرف", keys: Array.from({length:26}, (_,i)=>["Key"+String.fromCharCode(65+i), String.fromCharCode(65+i)]) },
+    { id:"digits", title:"الأرقام", keys: Array.from({length:10}, (_,i)=>["Digit"+i, String(i)]) },
+    { id:"sym", title:"الرموز", keys:[
+      ["Minus","-"],["Equal","="],["BracketLeft","["],["BracketRight","]"],
+      ["Backslash","\\"],["Semicolon",";"],["Quote","'"],["Backquote","`"],
+      ["Comma",","],["Period","."],["Slash","/"]
+    ]}
+  ];
+  const KEY_FROM_CODE = {
+    Enter:"Enter", Escape:"Escape", Tab:"Tab", Space:" ", Backspace:"Backspace",
+    Delete:"Delete", Insert:"Insert", CapsLock:"CapsLock",
+    ArrowLeft:"ArrowLeft", ArrowRight:"ArrowRight", ArrowUp:"ArrowUp", ArrowDown:"ArrowDown",
+    Home:"Home", End:"End", PageUp:"PageUp", PageDown:"PageDown",
+    ShiftLeft:"Shift", ControlLeft:"Control", AltLeft:"Alt", MetaLeft:"Meta",
+    Minus:"-", Equal:"=", BracketLeft:"[", BracketRight:"]", Backslash:"\\",
+    Semicolon:";", Quote:"'", Backquote:"`", Comma:",", Period:".", Slash:"/"
+  };
+  function keyFromCode(code){
+    if(KEY_FROM_CODE[code]) return KEY_FROM_CODE[code];
+    if(/^Key[A-Z]$/.test(code)) return code.slice(3).toLowerCase();
+    if(/^Digit[0-9]$/.test(code)) return code.slice(5);
+    return code;
+  }
+  function dispatchKey(code, type){
+    const key = keyFromCode(code);
+    const ev = new KeyboardEvent(type, { key, code, bubbles:true, cancelable:true, composed:true, view:window });
+    const ae = document.activeElement;
+    const typing = ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.isContentEditable);
+    (typing ? ae : window).dispatchEvent(ev);
+  }
+
+  // ——— الأزرار العائمة ———
+  function saveVKeys(){
+    try{
+      const arr = [...document.querySelectorAll(".vkey")].map(el => ({
+        code: el.dataset.code,
+        label: el.querySelector(".vk-l").textContent,
+        x: Math.round(parseFloat(el.style.left) || 0),
+        y: Math.round(parseFloat(el.style.top) || 0)
+      }));
+      localStorage.setItem("pymo.vkeys", JSON.stringify(arr));
+    }catch(_){}
+  }
+  function wireVKey(el, code){
+    let dragging = false, moved = false, sx = 0, sy = 0, ox = 0, oy = 0, rep = 0;
+    const stopRep = () => { if(rep){ clearInterval(rep); rep = 0; } };
+    el.addEventListener("pointerdown", e => {
+      if(e.target.classList.contains("vk-x")) return;
+      e.preventDefault();
+      try{ el.setPointerCapture(e.pointerId); }catch(_){}
+      dragging = true; moved = false;
+      sx = e.clientX; sy = e.clientY;
+      ox = parseFloat(el.style.left) || 0; oy = parseFloat(el.style.top) || 0;
+      el.classList.add("down");
+      dispatchKey(code, "keydown");
+      // ضغط مستمر: دورات keyup/keydown كل 110ms (كالكيبورد الحقيقي)
+      rep = setInterval(() => { dispatchKey(code, "keyup"); dispatchKey(code, "keydown"); }, 110);
+    });
+    el.addEventListener("pointermove", e => {
+      if(!dragging) return;
+      const dx = e.clientX - sx, dy = e.clientY - sy;
+      if(!moved && Math.abs(dx) + Math.abs(dy) > 8){ moved = true; el.classList.add("dragging"); stopRep(); }
+      if(moved){
+        el.style.left = Math.max(2, Math.min(innerWidth - el.offsetWidth - 2, ox + dx)) + "px";
+        el.style.top = Math.max(2, Math.min(innerHeight - el.offsetHeight - 2, oy + dy)) + "px";
+      }
+    });
+    const end = () => {
+      if(!dragging) return;
+      dragging = false;
+      el.classList.remove("down", "dragging");
+      stopRep();
+      dispatchKey(code, "keyup");
+      if(moved) saveVKeys();
+    };
+    el.addEventListener("pointerup", end);
+    el.addEventListener("pointercancel", end);
+    el.querySelector(".vk-x").addEventListener("pointerdown", e => {
+      e.stopPropagation(); e.preventDefault();
+      el.remove(); saveVKeys();
+    });
+  }
+  function addVKey(code, label, x, y){
+    if(document.querySelectorAll(".vkey").length >= 60) return null;
+    const el = document.createElement("div");
+    el.className = "vkey";
+    el.dataset.code = code;
+    const lk = document.createElement("span"); lk.className = "vk-l"; lk.textContent = label;
+    const x2 = document.createElement("span"); x2.className = "vk-x"; x2.title = "حذف"; x2.textContent = "✕";
+    el.appendChild(x2); el.appendChild(lk);
+    const n = document.querySelectorAll(".vkey").length;
+    el.style.left = (typeof x === "number" ? x : Math.round(innerWidth / 2 - 26 + (n % 7) * 54)) + "px";
+    el.style.top = (typeof y === "number" ? y : Math.round(innerHeight - 160 - Math.floor(n / 7) * 54)) + "px";
+    document.body.appendChild(el);
+    wireVKey(el, code);
+    saveVKeys();
+    return el;
+  }
+  function loadVKeys(){
+    try{
+      const arr = JSON.parse(localStorage.getItem("pymo.vkeys") || "[]");
+      (Array.isArray(arr) ? arr : []).slice(0, 60).forEach(k => addVKey(k.code, k.label, k.x, k.y));
+    }catch(_){}
+  }
+
+  // ——— البطاقة ———
+  const deck = document.getElementById("keyDeck");
+  const body = document.getElementById("kdBody");
+  CATS.forEach(cat => {
+    const sec = document.createElement("div");
+    sec.className = "kd-sec";
+    const h = document.createElement("h4"); h.textContent = cat.title;
+    const row = document.createElement("div"); row.className = "kd-row";
+    cat.keys.forEach(([code, label]) => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "kd-chip";
+      chip.dataset.cat = cat.id;
+      chip.textContent = label;
+      chip.title = code + " — اضغط لإضافة زر عائم";
+      chip.addEventListener("pointerdown", e => e.preventDefault());
+      chip.addEventListener("click", () => addVKey(code, label));
+      row.appendChild(chip);
+    });
+    sec.appendChild(h); sec.appendChild(row);
+    body.appendChild(sec);
+  });
+  const toggle = () => { deck.hidden = !deck.hidden; };
+  document.getElementById("btnKeyDeck").addEventListener("click", toggle);
+  document.getElementById("kdClose").addEventListener("click", () => { deck.hidden = true; });
+  document.getElementById("kdClear").addEventListener("click", () => {
+    document.querySelectorAll(".vkey").forEach(el => el.remove());
+    saveVKeys();
+  });
+  window.addVKey = addVKey;
+  loadVKeys();
+})();
 </script>
 </body>
 </html>

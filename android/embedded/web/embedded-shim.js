@@ -89,7 +89,17 @@
           }
           const curType = d.ui_type || (d.ui && d.ui.type) || this._lastUiType;
           if (curType) this._lastUiType = curType;
-          if (d.ui && d.ui.type){
+          if (Array.isArray(d.ui_frames)){
+            // فروقات pygame صغيرة — مرّرها واحدة واحدة (المتسلسل يتراكمها)
+            if (typeof d.ui_seq === 'number') this.uiseq = d.ui_seq;
+            for (const f of d.ui_frames){
+              if (f && f.type){
+                this._lastUiObj = f;
+                this._lastUiType = f.type;
+                this._fire('ui', f);
+              }
+            }
+          } else if (d.ui && d.ui.type){
             this._lastUiObj = d.ui;
             if (d.ui_seq !== this.uiseq){
               this.uiseq = d.ui_seq;

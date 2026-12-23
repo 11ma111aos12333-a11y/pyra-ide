@@ -1187,7 +1187,8 @@ def _build_event_module():
     mod = _make_module("pygame.event")
     def get(eventtype=None, pump=True, exclude=None):
         if pump:
-            _check_stop_and_drain(force=True)
+            # مُthroطِل 5ms مثل flip() — لا ضغط I/O على الهاتف مع نداءات event.get() المتكررة
+            _check_stop_and_drain()
         if not _EVENT_QUEUE:
             return []
         if eventtype is None:

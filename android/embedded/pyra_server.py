@@ -14,6 +14,7 @@ pyra_server.py — خادم PyMo المدمج داخل تطبيق أندرويد
 """
 
 import ast
+import collections
 import json
 import os
 import shlex
@@ -510,6 +511,7 @@ class RunState:
         self.ui_raw = None            # JSON bytes مخزّنة مسبقًا لتجنّب إعادة الترميز كل إطار
         self.ui_type = None
         self.ui_seq = 0
+        self.ui_backlog = collections.deque(maxlen=400)  # فروقات pygame خام (seq, raw_str)
         self.stop_flag = threading.Event()   # إيقاف تعاوني للكود الجاري
 
     def push(self, kind, s=""):
@@ -535,6 +537,15 @@ class RunState:
             except Exception:
                 ui_obj = None
         return lines, npos, ui_seq, ui_type, ui_obj
+
+    def ui_frames_since(self, since):
+        """فروقات pygame الخام منذ since. None = فجوة/غير pygame → استخدم اللقطة الكاملة."""
+        with self.lock:
+            if self.ui_type == "pygame" and self.ui_backlog:
+                first = self.ui_backlog[0][0]
+                if since >= first - 1:
+                    return [s for seq, s in self.ui_backlog if seq > since]
+            return None
 
 
 def _force_stop_thread(st):
@@ -633,6 +644,9 @@ class OutWriter:
                         self.st.ui_raw = raw_b
                         self.st.ui_type = fast_kind
                         self.st.ui_seq += 1
+                        if fast_kind == "pygame":
+                            # احتفظ بالفروقات الخام لبثّها صغيرة عبر /poll بدل اللقطة المدمجة
+                            self.st.ui_backlog.append((self.st.ui_seq, raw_str))
                     return
                 payload = json.loads(raw_str)
                 raw_b = raw_str.encode("utf-8")
@@ -1758,6 +1772,19 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception:
                     uiseq = -1
                 lines, npos, ui_seq, ui_type, ui_raw, ui_obj, st_status, st_finished = st.snapshot_raw(pos, uiseq)
+                # مسار فروقات pygame: كل إطار يُرسل صغيرًا بدل لقطة مدمجة كاملة (سرعة الهاتف)
+                pg_frames = None
+                if ui_type == "pygame" and uiseq >= 0 and not st_finished:
+                    pg_frames = st.ui_frames_since(uiseq)
+                if pg_frames is not None:
+                    raw_frames = b",".join(s.encode("utf-8") for s in pg_frames)
+                    base = json_bytes({
+                        "ok": True, "lines": lines, "pos": npos,
+                        "status": st_status, "finished": st_finished,
+                        "ui_seq": ui_seq, "ui_type": ui_type,
+                    })
+                    return self.send_raw_json(
+                        base[:-1] + b',"ui_frames":[' + raw_frames + b']}')
                 if ui_raw is not None:
                     base = json_bytes({
                         "ok": True, "lines": lines, "pos": npos,
