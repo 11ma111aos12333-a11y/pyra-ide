@@ -6329,11 +6329,12 @@ function _tkFontInfo(font){
   let family = "Arial", size = 13, style = "";
   if(Array.isArray(font)){
     family = font[0] || family;
-    size = Number(font[1]) || size;
+    // الحجم السالب في tkinter = بكسل — خذ القيمة المطلقة
+    size = Math.abs(Number(font[1]) || size);
     style = String(font[2] || "");
   } else if(typeof font === "string" && font.trim()){
     const m = font.trim().match(/^(.*?)(?:\s+(\d+))?(?:\s+(bold|italic|underline|overstrike))?$/i);
-    if(m){ family = m[1] || family; size = Number(m[2]) || size; style = m[3] || ""; }
+    if(m){ family = m[1] || family; size = Math.abs(Number(m[2]) || size); style = m[3] || ""; }
     else family = font;
   }
   return {family, size:Math.max(8,Math.min(48,size)), style};
@@ -6375,16 +6376,26 @@ function _tkApplyStyle(el,w,kind){
   }
   if(!["canvas","progressbar","separator"].includes(kind)){
     const width = Number(o.width);
+    const height = Number(o.height);
+    const pxMode = String(o.kind||"").toLowerCase().startsWith("ctk");
+    // أدوات customtkinter تقيس بالبكسل — وgrid/pack/place يفرض الحجم النهائي
+    const laid = pxMode && ((o._grid && Object.keys(o._grid).length) ||
+                 (o._place && Object.keys(o._place).length) ||
+                 (o._pack && ["x","y","both"].includes(String(o._pack.fill||""))));
+    if(pxMode){
+      if(!laid && Number.isFinite(width) && width > 0){ el.style.width=width+"px"; el.style.minWidth=Math.min(width,80)+"px"; }
+      if(!laid && Number.isFinite(height) && height > 0){ el.style.height=height+"px"; el.style.minHeight=Math.min(height,60)+"px"; }
+    } else {
     if(Number.isFinite(width) && width > 0){
       const px = Math.max(18, Math.round(width * f.size * 0.62 + 18 + padx*2));
       el.style.width=px+"px"; el.style.minWidth=px+"px";
       if(kind.includes("entry") || kind.includes("text") || kind.includes("combobox")) el.style.maxWidth="100%";
     }
-    const height = Number(o.height);
     if(Number.isFinite(height) && height > 0){
       const px = Math.max(24, Math.round(height * f.size * 1.35 + pady*2));
       el.style.minHeight=px+"px";
       if(el.tagName==="BUTTON") el.style.height=px+"px";
+    }
     }
   }
   if(o.wraplength) el.style.maxWidth=Math.max(100,_tkPx(o.wraplength))+"px";
@@ -6520,7 +6531,11 @@ function _tkSyncNotebookTabs(el, w){
 }
 function _tkCreateWidget(w){
   let el=null, childBox=null;
-  const kind=String(w.kind||"").toLowerCase();
+  const rawKind=String(w.kind||"").toLowerCase();
+  // customtkinter: كل أداة ctk* تُبنى من كانفس + أبناء حقيقيين (entry/label/canvas)
+  // — عاملها كحاوية frame (أو كانفس للـctkcanvas) وتتولّى الأبناء الباقي.
+  let kind=rawKind;
+  if(rawKind.startsWith("ctk")) kind = rawKind==="ctkcanvas" ? "canvas" : "frame";
   const text=String(w.text==null?"":w.text);
   if(["button","ttk_button"].includes(kind)){
     el=document.createElement("button"); el.type="button"; el.className="tkw btnw";
@@ -6611,6 +6626,11 @@ function _tkCreateWidget(w){
   }
   if(el){
     el.dataset.wid=String(w.wid==null?"":w.wid);
+    // ربط النقر لكل أداة تحمل ref (أزرار customtkinter تُنقر عبر كانفسها أو نصها)
+    if(w._click && !el.onclick){
+      el.style.cursor="pointer";
+      el.addEventListener("click",(ev)=>{ ev.stopPropagation(); _tkSendCall(w._click,[]); });
+    }
     _tkApplyStyle(el,w,kind);
     const pack=w._pack||{};
     if(pack.expand) el.style.flexGrow="1";
@@ -7010,7 +7030,9 @@ function renderTKCanvas(w){
   const cv = document.createElement("canvas");
   const CW = w.width || 400, CH = w.height || 300;
   cv.width = CW; cv.height = CH;
-  cv.style.cssText = "background:" + (w.bg || "#fff") + ";border:1px solid #8b9bbd;border-radius:5px;max-width:100%";
+  const noBorder = ("highlightthickness" in w) && !Number(w.highlightthickness);
+  cv.style.cssText = "background:" + (w.bg || "#fff") + ";" +
+    (noBorder ? "border:none" : "border:1px solid #8b9bbd") + ";border-radius:5px;max-width:100%";
   const ctx = cv.getContext("2d");
   ctx.fillStyle = w.bg || "#fff";
   ctx.fillRect(0, 0, CW, CH);
@@ -7024,6 +7046,27 @@ function renderTKCanvas(w){
     ctx.fillStyle=color; ctx.fill();
   };
   (w.items || []).forEach(it => {
+    // تخطّي حروف زوايا customtkinter (F/G) — أثر بصري غير مرغوب
+    if(Array.isArray(it.tags) && it.tags.includes("ctk_aa_circle_font_element")) return;
+    // customtkinter: مستطيلان متقاطعان (أفقي + عمودي) → مستطيل مدوّر واحد أنيق
+    if(it.t === "r" && it.b && Array.isArray(it.tags)){
+      const tg = it.tags.join(" ");
+      if(/border_rectangle_2|inner_rectangle_2/.test(tg)) return;
+      const m = tg.match(/(border|inner)_rectangle_1/);
+      if(m){
+        const mate = (w.items||[]).find(x => x !== it && Array.isArray(x.tags) && x.tags.includes(m[1] + "_rectangle_2"));
+        const b2 = (mate && mate.b) || it.b;
+        const x1 = Math.min(it.b[0], b2[0]), y1 = Math.min(it.b[1], b2[1]);
+        const x2 = Math.max(it.b[2], b2[2]), y2 = Math.max(it.b[3], b2[3]);
+        const r = Math.min(8, Math.max(0, (x2 - x1) / 2), Math.max(0, (y2 - y1) / 2));
+        ctx.beginPath();
+        if(ctx.roundRect) ctx.roundRect(x1, y1, x2 - x1, y2 - y1, r);
+        else ctx.rect(x1, y1, x2 - x1, y2 - y1);
+        if(it.fill && it.fill !== "transparent"){ ctx.fillStyle = it.fill; ctx.fill(); }
+        if(it.c && Number(it.w) > 0){ ctx.strokeStyle = it.c; ctx.lineWidth = Number(it.w); ctx.stroke(); }
+        return;
+      }
+    }
     ctx.strokeStyle = it.c || "";
     ctx.fillStyle = it.fill || "transparent";
     ctx.lineWidth = Number(it.w || 1);
