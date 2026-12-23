@@ -6626,6 +6626,10 @@ function _tkCreateWidget(w){
   }
   if(el){
     el.dataset.wid=String(w.wid==null?"":w.wid);
+    // التراص حسب ترتيب الإنشاء (wid) كما في tkinter — الخلفيات تُنشأ أولًا
+    // فتبقى خلف الأزرار، لا فوقها (مشكلة customtkinter على أندرويد).
+    el.style.position="relative";
+    el.style.zIndex=String(Math.min(9999, Number(w.wid)||0));
     // ربط النقر لكل أداة تحمل ref (أزرار customtkinter تُنقر عبر كانفسها أو نصها)
     if(w._click && !el.onclick){
       el.style.cursor="pointer";

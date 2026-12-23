@@ -104,3 +104,28 @@ class TestTkPackage(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestTtkPreviewRendering(unittest.TestCase):
+    """انحدار: أدوات customtkinter تُرسم بترتيب طبقات صحيح (الخلفيات خلف الأزرار)."""
+
+    def _extract_render_tk(self):
+        src = open(os.path.join(ROOT, "static", "index.html"), encoding="utf-8").read()
+        self.assertIn("startsWith(\"ctk\")", src)
+        self.assertIn("zIndex", src)
+        self.assertIn("ctk_aa_circle_font_element", src)
+
+    def test_renderer_has_ctk_support_and_stacking(self):
+        self._extract_render_tk()
+
+    def test_shim_children_map_keeps_order(self):
+        shim_tk.reset()
+        shim_tk.install()
+        import tkinter as tk
+        root = tk.Tk()
+        f = tk.Frame(root)
+        bg = tk.Canvas(f)   # يُنشأ أولًا (خلفية)
+        btn = tk.Button(f)  # يُنشأ ثانيًا (فوق)
+        wids = [w._id for w in f.children.values()]
+        self.assertLess(wids[0], wids[1], "الترتيب حسب الإنشاء يجب أن يُحفظ")
+        root.destroy()
