@@ -1313,7 +1313,6 @@ html[data-theme="light"] .shell-chip{background:#FFFFFF}
         <span class="txt">إيقاف</span>
       </button>
       <span class="tb-sep hide-sm"></span>
-      <button class="btn icon ghost" id="btnKeyDeck" title="لوحة المفاتيح الكاملة" aria-label="لوحة المفاتيح">⌨</button>
       <button class="btn icon ghost" id="btnTerm" title="إظهار/إخفاء الطرفية" aria-label="الطرفية">
         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
       </button>
@@ -1819,6 +1818,7 @@ html[data-theme="light"] .shell-chip{background:#FFFFFF}
       <span class="fw-title" id="fwTitle">نافذة المعاينة</span>
       <span class="fw-size" id="fwSize">—</span>
       <div class="fw-win-actions">
+        <button id="fwKeyDeckBtn" class="fw-tools-btn" title="لوحة المفاتيح — أزرار عائمة للتطبيق">⌨</button>
         <button id="fwToolsBtn" class="fw-tools-btn" title="أدوات العرض">⚙</button>
         <button id="fwStop" class="fw-stop" title="إيقاف التشغيل" style="display:none">■</button>
         <button id="fwClose" class="fw-x" title="إغلاق النافذة وإيقاف التشغيل">✕</button>
@@ -9465,7 +9465,9 @@ init();
     body.appendChild(sec);
   });
   const toggle = () => { deck.hidden = !deck.hidden; };
-  document.getElementById("btnKeyDeck").addEventListener("click", toggle);
+  // الأيقونة داخل نافذة التطبيق المنبثقة (لوحة المفاتيح خاصة بالبرامج لا بالواجهة)
+  const deckBtn = document.getElementById("fwKeyDeckBtn") || document.getElementById("btnKeyDeck");
+  if(deckBtn) deckBtn.addEventListener("click", toggle);
   document.getElementById("kdClose").addEventListener("click", () => { deck.hidden = true; });
   document.getElementById("kdClear").addEventListener("click", () => {
     document.querySelectorAll(".vkey").forEach(el => el.remove());

@@ -3110,6 +3110,72 @@ class ScrolledText(Text):
     def place(self, **kw): self.frame.place(**kw); super().pack(fill="both", expand=True)
 
 
+class Event:
+    """حدث tkinter (tkinter.Event) — يُستخدم في التلميحات النوعية والمعالجات."""
+
+    def __init__(self, **kw):
+        self.serial = kw.get("serial", 0)
+        self.num = kw.get("num", 0)
+        self.focus = kw.get("focus", 0)
+        self.height = kw.get("height", 0)
+        self.width = kw.get("width", 0)
+        self.keycode = kw.get("keycode", 0)
+        self.state = kw.get("state", 0)
+        self.time = kw.get("time", 0)
+        self.type = kw.get("type", "")
+        self.widget = kw.get("widget", None)
+        self.x = kw.get("x", 0)
+        self.y = kw.get("y", 0)
+        self.x_root = kw.get("x_root", 0)
+        self.y_root = kw.get("y_root", 0)
+        self.char = kw.get("char", "")
+        self.keysym = kw.get("keysym", "")
+        self.keysym_num = kw.get("keysym_num", 0)
+        self.delta = kw.get("delta", 0)
+
+    def __repr__(self):
+        return f"<Event {self.type} keysym={self.keysym!r} x={self.x} y={self.y}>"
+
+
+class EventType:
+    """أنواع الأحداث كما في tkinter.EventType (قيم نصية مطابقة)."""
+    KeyPress = Key = "2"
+    KeyRelease = "3"
+    ButtonPress = Button = "4"
+    ButtonRelease = "5"
+    Motion = "6"
+    Enter = "7"
+    Leave = "8"
+    FocusIn = "9"
+    FocusOut = "10"
+    Keymap = "11"
+    Expose = "12"
+    GraphicsExpose = "13"
+    NoExpose = "14"
+    Visibility = "15"
+    Create = "16"
+    Destroy = "17"
+    Activate = "18"
+    Deactivate = "19"
+    Map = "20"
+    Unmap = "21"
+    MapRequest = "22"
+    Reparent = "23"
+    Configure = "24"
+    ConfigureRequest = "25"
+    Gravity = "26"
+    ResizeRequest = "27"
+    Circulate = "28"
+    CirculateRequest = "29"
+    Property = "30"
+    SelectionClear = "31"
+    SelectionRequest = "32"
+    Selection = "33"
+    Colormap = "34"
+    VirtualEvent = "36"
+    MouseWheel = "38"
+
+
 # ────────────────────────── التثبيت ──────────────────────────
 def install():
     """حقن tkinter و turtle في sys.modules."""
@@ -3123,6 +3189,9 @@ def install():
         "Listbox": Listbox, "Scrollbar": Scrollbar, "Variable": Variable, "StringVar": StringVar,
         "IntVar": IntVar, "DoubleVar": DoubleVar, "BooleanVar": BooleanVar,
         "PhotoImage": PhotoImage, "BitmapImage": PhotoImage, "TclError": Exception,
+        "Event": Event, "EventType": EventType,
+        "Misc": _Misc, "Widget": _Misc, "BaseWidget": _Misc,
+        "Pack": _Misc, "Place": _Misc, "Grid": _Misc, "Wm": _Misc,
         "W": "w", "E": "e", "N": "n", "S": "s", "NW": "nw", "NE": "ne", "SW": "sw", "SE": "se",
         "NSEW": "nsew", "EW": "ew", "NS": "ns",
         "LEFT": "left", "RIGHT": "right", "TOP": "top", "BOTTOM": "bottom", "CENTER": "center",

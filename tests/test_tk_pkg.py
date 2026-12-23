@@ -73,6 +73,27 @@ class TestTkPackage(unittest.TestCase):
         finally:
             root.destroy()
 
+    def test_event_class_complete(self):
+        # تحذير المستخدم: tkinter.Event غير مدعوم — يجب ألّا يظهر again
+        from contextlib import redirect_stderr
+        import io
+        buf = io.StringIO()
+        with redirect_stderr(buf):
+            e = self.tk.Event(x=5, y=9, keysym="Return", char="\r", type="KeyPress")
+            # تلميحات نوعية شائعة كما في كود المستخدم
+            def handler(ev: self.tk.Event): return ev.keysym
+            _ = self.tk.EventType.KeyPress
+        self.assertNotIn("Event", buf.getvalue(), "لا يجب أن يظهر تحذير عن tkinter.Event")
+        self.assertEqual(handler(e), "Return")
+        self.assertEqual(e.x, 5)
+        self.assertIn("Return", repr(e))
+        self.assertEqual(self.tk.EventType.KeyRelease, "3")
+
+    def test_widget_annotation_aliases(self):
+        # def f(w: tk.Widget) — أسماء شائعة في التلميحات
+        for name in ("Misc", "Widget", "BaseWidget", "Pack", "Place", "Grid", "Wm"):
+            self.assertTrue(hasattr(self.tk, name), f"tkinter.{name} يجب أن تتوفر")
+
     def test_noop_proxy_comparisons_safe(self):
         p = shim_tk._NoopProxy("T", "x")
         self.assertFalse(p == 1)          # لا تكرار لانهائي في __eq__
