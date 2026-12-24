@@ -75,5 +75,11 @@ fi
 echo "── صفحة الواجهة (أول 200 حرف) ──"
 curl -s -m 30 http://127.0.0.1:18000/ | head -c 200 || true
 echo
+
+echo "── اختبار رسم customtkinter في متصفح حقيقي ──"
+adb shell am start -a android.intent.action.VIEW -d "http://127.0.0.1:8000/static/tk_test.html" >/dev/null 2>&1 || true
+sleep 12
+adb exec-out screencap -p > tk_test.png
+echo "tk_test.png saved ($(wc -c < tk_test.png) bytes)"
 adb exec-out screencap -p > boot_final.png
 echo "done"

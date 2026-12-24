@@ -150,4 +150,5 @@ jobs:
           path: |
             boot1.png
             boot_final.png
+            tk_test.png
           if-no-files-found: warn
