@@ -156,7 +156,7 @@ jobs:
             tk_test2.png
           if-no-files-found: warn
 
-      - name: دفع اللقطات إلى الفرع (للفحص المباشر)
+      - name: دفع اللقطات إلى فرع منفصل (للفحص المباشر)
         if: always()
         run: |
           mkdir -p screenshots
@@ -164,8 +164,7 @@ jobs:
           ls -la screenshots/
           git config user.name "ci-screenshot-bot"
           git config user.email "ci@users.noreply.github.com"
-          git add -f screenshots/ 2>/dev/null || true
-          if ! git diff --cached --quiet; then
-            git commit -m "CI: emulator screenshots (tkinter render variants)"
-            git push origin HEAD:${GITHUB_REF_NAME}
-          fi
+          git checkout -B ci-screenshots
+          git add -f screenshots/
+          git commit -m "CI: emulator screenshots (tkinter render variants)" || true
+          git push -f origin ci-screenshots
