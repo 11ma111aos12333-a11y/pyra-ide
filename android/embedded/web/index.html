@@ -697,6 +697,7 @@ body.dock-resizing,body.dock-resizing *{cursor:ns-resize!important;user-select:n
   background:linear-gradient(180deg,#EEF2F7,#E2E8F0);border-radius:10px;overflow:hidden;
   box-shadow:0 18px 44px rgba(0,0,0,.45);width:max-content;min-width:300px;max-width:100%;
   color:#0F172A;border:1px solid #CBD5E1;margin:0 auto;display:flex;flex-direction:column;min-height:180px;
+  direction:ltr; /* تخطيطات التطبيقات LTR دائمًا — لا ترث اتجاه صفحة IDE العربية */
 }
 .tk-title{background:#E2E8F0;padding:8px 12px;font-size:12px;font-weight:700;color:#334155;display:flex;align-items:center;gap:8px;border-bottom:1px solid #CBD5E1}
 .tk-title .tdots{display:flex;gap:5px}
@@ -707,7 +708,7 @@ body.dock-resizing,body.dock-resizing *{cursor:ns-resize!important;user-select:n
 .tk-row{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;min-width:0}
 .tk-row.tk-grid,.tk-body.tk-grid,.tk-framebody.tk-grid{display:grid;grid-template-columns:repeat(var(--tk-cols,2),minmax(0,1fr));gap:6px;align-items:stretch;min-width:0;max-width:100%;box-sizing:border-box}
 .tk-frame{display:flex;flex-direction:column;gap:6px;min-width:0;width:100%;border:1px solid #CBD5E1;border-radius:7px;padding:8px;box-sizing:border-box}
-.tk-framebody{display:flex;flex-direction:column;gap:6px;min-width:0;width:100%;box-sizing:border-box}
+.tk-framebody{display:flex;flex-direction:column;gap:6px;min-width:0;width:100%;box-sizing:border-box;flex:1 1 auto;min-height:0}
 .tkw{font-size:13px;color:#0F172A;white-space:pre-wrap;box-sizing:border-box;max-width:100%;unicode-bidi:plaintext}
 .tk-body>.tkw:not(.entryw):not(.textw):not(.scaleinput):not(.tk-frame):not(.tk-nb):not(.tk-tree-wrap):not(.progw):not(.tk-sep),
 .tk-framebody>.tkw:not(.entryw):not(.textw):not(.scaleinput):not(.tk-frame):not(.tk-nb):not(.tk-tree-wrap):not(.progw):not(.tk-sep){align-self:center;text-align:center}
@@ -6352,11 +6353,20 @@ function _tkApplyStyle(el,w,kind){
   else if(["label","ttk_label","message","button","ttk_button"].includes(kind)) el.style.textAlign="center";
   const st = String((o._grid && o._grid.sticky) || "").toLowerCase();
   if(o.anchor){
+    // تحليل دقيق: "center" يحوي حرفي n/e فلا يجوز استخدام includes عليها مباشرة
     const a=String(o.anchor).toLowerCase();
-    if(a.includes("w")) {el.style.alignSelf="flex-start";el.style.textAlign="left";}
-    else if(a.includes("e")) {el.style.alignSelf="flex-end";el.style.textAlign="right";}
-    else if(a.includes("center") || a==="n" || a==="s") el.style.alignSelf="center";
-    if(a.includes("n")) el.style.verticalAlign="top";
+    const hasW=a.includes("w"), hasE=a.includes("e"), hasN=a.includes("n"), hasS=a.includes("s");
+    if(a==="center" || a==="c"){
+      el.style.alignSelf="center"; el.style.justifySelf="center"; el.style.textAlign="center";
+    } else if(hasW||hasE||hasN||hasS){
+      if(hasW && !hasE){ el.style.justifySelf="start"; el.style.textAlign="left"; }
+      else if(hasE && !hasW){ el.style.justifySelf="end"; el.style.textAlign="right"; }
+      if(hasN && !hasS){ el.style.alignSelf="flex-start"; el.style.verticalAlign="top"; }
+      else if(hasS && !hasN){ el.style.alignSelf="flex-end"; }
+      else el.style.alignSelf="center";
+    } else {
+      el.style.alignSelf="center";
+    }
   } else if(st){
     if(st.includes("w") && !st.includes("e") && ["label","ttk_label","message"].includes(kind)) el.style.textAlign="left";
     else if(st.includes("e") && !st.includes("w") && ["label","ttk_label","message"].includes(kind)) el.style.textAlign="right";
@@ -6448,16 +6458,18 @@ function _tkGridTemplate(count, cfg){
       uniformMaxMin[u] = Math.max(uniformMaxMin[u] || 0, ms);
     }
   }
+  // دلالة tkinter: حجم المحتوى حدٌّ أدنى لا يُكسر (لا مثل fr الخام في CSS
+  // التي تسحق النصوص) — والوزن يوزّع المساحة الزائدة فقط.
   const parts = [];
   for(let i=0;i<count;i++){
     const c = cfg ? cfg[String(i)] : null;
     const w = Number(c && c.weight || 0);
     const u = c && c.uniform ? String(c.uniform) : "";
     const ms = u ? (uniformMaxMin[u] || 0) : Math.max(0, Number(c && c.minsize || 0) + Number(c && c.pad || 0));
-    if(u) parts.push(`minmax(${ms}px, ${Math.max(1, w || 1)}fr)`);
-    else if(w > 0) parts.push(`minmax(${ms}px, ${w}fr)`);
-    else if(hasWeight) parts.push(ms > 0 ? `minmax(${ms}px, auto)` : "auto");
-    else parts.push(ms > 0 ? `minmax(${ms}px, 1fr)` : "minmax(0, 1fr)");
+    if(u) parts.push(`minmax(min-content, ${Math.max(1, w || 1)}fr)`);
+    else if(w > 0) parts.push(`minmax(min-content, ${w}fr)`);
+    else if(hasWeight) parts.push(ms > 0 ? `minmax(max(${ms}px, min-content), auto)` : "auto");
+    else parts.push(ms > 0 ? `minmax(${ms}px, min-content)` : "auto");
   }
   return parts.join(" ");
 }
@@ -6607,6 +6619,8 @@ function _tkCreateWidget(w){
     _tkSyncTreeRows(el,w);
   } else if(kind==="canvas"){
     el=renderTKCanvas(w);
+    // كانفس customtkinner الزخرفي لا يفرض حجمًا أدنى (كما في tkinter حيث يُقلَّص)
+    if(rawKind==="ctkcanvas"){ el.style.contain="size"; el.style.minWidth="0"; el.style.minHeight="0"; }
   } else if(["frame","labelframe","ttk_frame","ttk_labelframe","panedwindow"].includes(kind)){
     el=document.createElement(kind.includes("labelframe")?"fieldset":"div");
     el.className="tkw tk-frame";
