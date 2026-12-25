@@ -885,6 +885,17 @@ class _Misc:
             opt_fg = _lookup_option_db(wcls, ("foreground", "Foreground", "fg"))
             if isinstance(opt_fg, str) and opt_fg:
                 spec["fg"] = opt_fg
+        # CTkButton لا يمرّر command إلى tkinter.Button؛ يحتفظ به في
+        # self._command ويستدعيه من _on_release بعد حدث Enter. على الهاتف
+        # قد لا يحدث Enter أصلًا، لذلك نصدّر invoke() مباشرة كمرجع نقر ثابت.
+        # invoke() يقرأ الأمر والحالة الحالية، فيعمل أيضًا بعد configure().
+        if wcls == "CTkButton" and callable(getattr(self, "_command", None)):
+            click_ref = getattr(self, "_pyra_ctk_click_ref", "")
+            if not click_ref:
+                click_ref = _cmd(self.invoke)
+                self._pyra_ctk_click_ref = click_ref
+            spec["_click"] = click_ref
+            spec["state"] = getattr(self, "_state", spec.get("state", "normal"))
         if self._pack: spec["_pack"] = self._pack
         if self._grid: spec["_grid"] = self._grid
         if self._place: spec["_place"] = self._place
