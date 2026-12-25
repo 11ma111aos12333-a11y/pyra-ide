@@ -6682,18 +6682,19 @@ function _tkDoGridLayout(container){
     cols = Math.max(cols, (Number(g.column) || 0) + Math.max(1, Number(g.columnspan) || 1));
     rows = Math.max(rows, (Number(g.row) || 0) + Math.max(1, Number(g.rowspan) || 1));
   });
-  // 1) قياس الأحجام الطبيعية للمحتوى
+  // 1) قياس الأحجام الطبيعية للمحتوى — يجب كسر تمدّد flex (align-items:stretch)
+  //    وإلا قرأنا «العرض الممدود الكامل» لا الحجم الحقيقي للمحتوى!
   const nat = new Map();
+  const _measure = (el) => {
+    const prev = el.getAttribute("style") || "";
+    el.style.cssText = prev + ";position:static!important;display:inline-block!important;width:auto!important;height:auto!important;min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;flex:0 0 auto!important;align-self:flex-start!important";
+    const m = { w: el.offsetWidth, h: el.offsetHeight };
+    el.setAttribute("style", prev);
+    return m;
+  };
   kids.forEach(w => {
     const rec = map.get(String(w.wid)); if(!rec || !rec.el) return;
-    const el = rec.el;
-    el.style.position = "static";
-    el.style.display = "inline-block";
-    el.style.width = "auto";
-    el.style.height = "auto";
-    el.style.maxWidth = "none";
-    el.style.maxHeight = "none";
-    nat.set(w.wid, { w: el.offsetWidth, h: el.offsetHeight });
+    nat.set(w.wid, _measure(rec.el));
   });
   // 2) أحجام المسارات: وزن يوزّع الزائد + حجم المحتوى حدٌّ أدنى (دلالة tkinter)
   const contentW = new Array(cols).fill(0), contentH = new Array(rows).fill(0);
@@ -6709,13 +6710,17 @@ function _tkDoGridLayout(container){
     const weights = [], mins = [];
     for(let i = 0; i < count; i++){
       const c = cfg ? cfg[String(i)] : null;
-      weights.push(Math.max(1, Number(c && c.weight || 0)) || 1);
+      const wRaw = Number(c && c.weight || 0);
+      weights.push(wRaw > 0 ? wRaw : 0);
       mins.push(Math.max(content[i] || 0, Number(c && c.minsize || 0)));
     }
     const minsTotal = mins.reduce((a, b) => a + b, 0);
     const avail = Math.max(total, minsTotal);
     const extra = Math.max(0, avail - minsTotal);
-    const sumW = weights.reduce((a, b) => a + b, 0) || 1;
+    let sumW = weights.reduce((a, b) => a + b, 0);
+    if(sumW <= 0){ // لا أوزان: وزّع الزائد بالتساوي
+      return mins.map(m => m + extra / count);
+    }
     return mins.map((m, i) => m + extra * weights[i] / sumW);
   };
   const colSz = track(cols, spec._col_cfg, contentW, cw);
@@ -6750,15 +6755,26 @@ function _tkDoGridLayout(container){
       dy = hasS ? innerH - h2 : hasN ? 0 : (innerH - h2) / 2;
       if(anc === "center" || anc === "c") dy = (innerH - h2) / 2;
     }
+    // مشبك أمان: لا شيء يتجاوز حدود الحاوية مهما كانت القياسات
+    const finalL = Math.max(0, Math.min(x + padx + dx, cw - 4));
+    const finalT = Math.max(0, Math.min(y + pady + dy, ch - 4));
+    const finalW = Math.max(4, Math.min(w2, cw - finalL));
+    const finalH = Math.max(4, Math.min(h2, ch - finalT));
     el.style.position = "absolute";
     el.style.display = "";
     el.style.maxWidth = "none";
     el.style.maxHeight = "none";
-    el.style.left = (x + padx + dx) + "px";
-    el.style.top = (y + pady + dy) + "px";
-    el.style.width = w2 + "px";
-    el.style.height = h2 + "px";
+    el.style.left = finalL + "px";
+    el.style.top = finalT + "px";
+    el.style.width = finalW + "px";
+    el.style.height = finalH + "px";
+    if(window._tkDebugOn){
+      (window._tkGridDebug = window._tkGridDebug || []).push({ cwid: container.dataset && container.dataset.wid, kid: w.wid, nat: n, cell: [cellW, cellH], pos: [finalL, finalT, finalW, finalH] });
+    }
   });
+  if(window._tkDebugOn){
+    (window._tkGridDebug = window._tkGridDebug || []).push({ container: (container.className || "") + "#" + (container.dataset && container.dataset.wid), cw, ch, cols, rows, colSz: colSz.map(v => Math.round(v)), rowSz: rowSz.map(v => Math.round(v)) });
+  }
   // 4) أعِد تخطيط أي شبكة متداخلة (إطارات الأدوات)
   kids.forEach(w => {
     const rec = map.get(String(w.wid));

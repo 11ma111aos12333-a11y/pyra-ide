@@ -14,6 +14,7 @@ h3{margin:6px 8px 2px;font-size:14px;color:#4ade80}
 
 <h3>V1 — المُصيِّر الحالي (تحكم)</h3>
 <div class="variant"><iframe class="frame" src="/" id="f1"></iframe></div>
+<pre id="dbg" style="direction:ltr;text-align:left;background:#111;color:#0f0;font-size:10px;max-height:340px;overflow:auto;padding:6px;border:1px solid #0f0">DIAG…</pre>
 
 <h3>V2 — إصلاح grid (min-content + ارتفاعات محددة + LTR)</h3>
 <div class="variant"><iframe class="frame" src="/" id="f2"></iframe></div>
@@ -72,19 +73,30 @@ function fixV3(win){
 
 (async () => {
   try {
-    const w1 = await prepWindow(document.getElementById("f1"));
-    w1.renderTK(payload);
-    log("V1 rendered");
+    try {
+      const w1 = await prepWindow(document.getElementById("f1"));
+      w1._tkDebugOn = true; w1._tkGridDebug = [];
+      w1.renderTK(payload);
+      log("V1 rendered");
+      setTimeout(() => {
+        try {
+          const d = (w1._tkGridDebug || []).map(x => JSON.stringify(x)).join("\n");
+          document.getElementById("dbg").textContent = d || "no debug data (engine did not run?)";
+        } catch(e){ document.getElementById("dbg").textContent = "DIAG ERR " + e.message; }
+      }, 400);
+    } catch(e){ log("V1 ERR " + e.message); }
 
-    const w2 = await prepWindow(document.getElementById("f2"));
-    w2.renderTK(payload);
-    fixV2(w2);
-    log("V2 rendered+fixed");
+    try {
+      const w2 = await prepWindow(document.getElementById("f2"));
+      w2.renderTK(payload);
+      try { fixV2(w2); log("V2 rendered+fixed"); } catch(e){ log("V2 FIX ERR " + e.message); }
+    } catch(e){ log("V2 ERR " + e.message); }
 
-    const w3 = await prepWindow(document.getElementById("f3"));
-    w3.renderTK(payload);
-    fixV3(w3);
-    log("V3 rendered+flex");
+    try {
+      const w3 = await prepWindow(document.getElementById("f3"));
+      w3.renderTK(payload);
+      try { fixV3(w3); log("V3 rendered+flex"); } catch(e){ log("V3 FIX ERR " + e.message); }
+    } catch(e){ log("V3 ERR " + e.message); }
   } catch(e){ log("ERR " + e.message); }
 })();
 </script>
