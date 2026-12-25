@@ -6393,8 +6393,13 @@ function _tkApplyStyle(el,w,kind){
                  (o._place && Object.keys(o._place).length) ||
                  (o._pack && ["x","y","both"].includes(String(o._pack.fill||""))));
     if(pxMode){
+      // customtkinter تُقاس بالبكسل. الاحتفاظ بالارتفاع المفضل مهم حتى
+      // لا تتحول حاوية grid إلى ارتفاع المحتوى قبل تحويل أبنائها إلى absolute.
+      // العرض يترك للـflex/grid ليتمدد، أما الارتفاع فيبقى كقيمة أولية فقط.
       if(!laid && Number.isFinite(width) && width > 0){ el.style.width=width+"px"; el.style.minWidth=Math.min(width,80)+"px"; }
-      if(!laid && Number.isFinite(height) && height > 0){ el.style.height=height+"px"; el.style.minHeight=Math.min(height,60)+"px"; }
+      if(Number.isFinite(height) && height > 0 && !el.style.height){ el.style.height=height+"px"; }
+      if(!laid && Number.isFinite(height) && height > 0){ el.style.minHeight=Math.min(height,60)+"px"; }
+      if(laid){ el.style.minWidth="0"; el.style.minHeight="0"; }
     } else {
     if(Number.isFinite(width) && width > 0){
       const px = Math.max(18, Math.round(width * f.size * 0.62 + 18 + padx*2));
@@ -6549,7 +6554,20 @@ function _tkCreateWidget(w){
   let kind=rawKind;
   if(rawKind.startsWith("ctk")) kind = rawKind==="ctkcanvas" ? "canvas" : "frame";
   const text=String(w.text==null?"":w.text);
-  if(["button","ttk_button"].includes(kind)){
+  // زر customtkinter: يُرسم كزر HTML حقيقي ملوّن — لا كانفس ولا شبكة داخلية
+  // (النص واللون ومرجع النقر أُخذت مسبقًا من أبنائه في renderTK)
+  if(rawKind==="ctkbutton"){
+    el=document.createElement("button"); el.type="button"; el.className="tkw btnw ctkbtn";
+    el.textContent=text||"";
+    el.style.border="none"; el.style.borderRadius="6px"; el.style.padding="3px 8px";
+    el.style.cursor="pointer"; el.style.minWidth="0"; el.style.whiteSpace="nowrap";
+    el.style.color=w.fg||"#dce4ee"; el.style.background=w.bg||"#3a3f4b";
+    el.style.fontSize=(w.font&&w.font[1]?Math.min(48,Math.abs(Number(w.font[1])||15)):15)+"px";
+    if(w._click) el.onclick=()=>_tkSendCall(w._click,[]);
+    const bw=Number(w.width), bh=Number(w.height);
+    if(Number.isFinite(bw)&&bw>0) el.style.width=Math.max(30,bw)+"px";
+    if(Number.isFinite(bh)&&bh>0) el.style.height=Math.max(22,bh)+"px";
+  } else if(["button","ttk_button"].includes(kind)){
     el=document.createElement("button"); el.type="button"; el.className="tkw btnw";
     el.textContent=text||"Button";
     el.onclick=()=>_tkSendCall(w._click,[]);
@@ -6628,6 +6646,12 @@ function _tkCreateWidget(w){
       const legend=document.createElement("legend"); legend.textContent=text||String(w.labelwidget||""); el.appendChild(legend);
     }
     childBox=document.createElement("div"); childBox.className="tk-framebody"; el.appendChild(childBox);
+    if(rawKind.startsWith("ctk")){
+      // customtkinter frame/entry ليست إطار tkinter مرئيًا: لا حدود ولا حشو
+      // إضافيين، ويجب أن تملأ حاوية الأبناء الارتفاع المحدد للعنصر.
+      el.style.border="none"; el.style.padding="0"; el.style.gap="0"; el.style.overflow="hidden";
+      childBox.style.flex="1 1 0"; childBox.style.minHeight="0"; childBox.style.minWidth="0";
+    }
   } else if(kind==="scale"){
     el=document.createElement("input"); el.type="range"; el.className="tkw scaleinput";
     const from=Number(w.from_==null?0:w.from_), to=Number(w.to==null?100:w.to);
@@ -6825,7 +6849,9 @@ function _tkLayoutChildren(container,records,byParent,map,parentSpec,pending){
   }
   if(placeKids.length>0){
     container.style.position="relative";
-    if(!container.style.minHeight) container.style.minHeight="160px";
+    const ctkParent=parentSpec && String(parentSpec.kind||"").toLowerCase().startsWith("ctk");
+    if(ctkParent) container.style.minHeight="0";
+    else if(!container.style.minHeight) container.style.minHeight="160px";
     placeKids.forEach(w=>{
       const rec=map.get(String(w.wid)); if(!rec||!rec.el) return;
       const pl=w._place||{};
@@ -6976,7 +7002,8 @@ function _tkStructure(win){
 }
 function _tkExpectedTag(kind, w){
   kind=String(kind||"").toLowerCase();
-  if(["button","ttk_button"].includes(kind)) return "BUTTON";
+  if(["button","ttk_button","ctkbutton"].includes(kind)) return "BUTTON";
+  if(kind==="ctkcanvas") return "CANVAS";
   if(kind==="checkbutton"||kind==="radiobutton") return "LABEL";
   if(kind==="combobox") return ((Array.isArray(w&&w.values)&&w.values.length) || String(w&&w.state||"").toLowerCase()==="readonly") ? "SELECT" : "INPUT";
   if(kind==="spinbox") return (Array.isArray(w&&w.values)&&w.values.length) ? "SELECT" : "INPUT";
@@ -7005,13 +7032,18 @@ function _tkPatchExisting(p,wrap){
     const ro=win.options||{};
     div.style.background=ro.bg||ro.background||"";
     div.style.color=ro.fg||ro.foreground||"";
+    const foldedChildren=new Set((win.widgets||[])
+      .filter(x=>String(x.kind||"").toLowerCase()==="ctkbutton")
+      .map(x=>String(x.wid)));
     for(const w of win.widgets||[]){
+      // أبناء CTkButton دُمجوا في الزر HTML؛ لا نطلب عناصر DOM منفصلة لهم.
+      if(foldedChildren.has(String(w._parent))) continue;
       const el=[...div.querySelectorAll("[data-wid]")].find(x=>x.dataset.wid===String(w.wid));
       const kind=String(w.kind||"").toLowerCase();
       if(["title","geometry","scrollbar","menu"].includes(kind)) continue;
       if(!el||el.tagName!==_tkExpectedTag(kind, w)) return false;
       _tkApplyStyle(el,w,kind);
-      if(["button","ttk_button","label","ttk_label","message"].includes(kind)){
+      if(["button","ttk_button","ctkbutton","label","ttk_label","message"].includes(kind)){
         const text=String(w.text==null?(kind.includes("button")?"Button":""):w.text);
         if(el.textContent!==text) el.textContent=text||((kind.includes("button"))?"Button":"");
         if("disabled" in el) el.disabled=String(w.state||"").toLowerCase()==="disabled";
@@ -7063,7 +7095,7 @@ function _tkPatchExisting(p,wrap){
         el.min=Number(w.from_==null?0:w.from_);el.max=Number(w.to==null?100:w.to);
         el.step=Number(w.resolution)||1;
         el.oninput=()=>{const v=Number(el.value);_tkSendCall(w._set,[v]);if(w._command)_tkSendCall(w._command,[v]);};
-      } else if(kind==="canvas"){
+      } else if(kind==="canvas" || kind==="ctkcanvas"){
         const fresh=renderTKCanvas(w),ctx=el.getContext("2d");
         if(el.width!==fresh.width)el.width=fresh.width;if(el.height!==fresh.height)el.height=fresh.height;
         ctx.clearRect(0,0,el.width,el.height);ctx.drawImage(fresh,0,0);
@@ -7075,8 +7107,30 @@ function _tkPatchExisting(p,wrap){
   return true;
 }
 
+function _tkNormalizeCTkButtons(p){
+  // CTkButton في customtkinter يرسم نفسه بكانفس وليبل داخليين. ننقل نصه
+  // ولونه ومرفق نقره إلى مواصفة الزر نفسه قبل إنشاء أي عنصر في الـDOM.
+  (p.windows||[]).forEach(win=>{
+    const specs=win.widgets||[];
+    specs.forEach(w=>{
+      if(String(w.kind||"").toLowerCase()!=="ctkbutton") return;
+      const kids=specs.filter(k=>String(k._parent)===String(w.wid));
+      const lbl=kids.find(k=>String(k.kind||"").toLowerCase()==="label");
+      const cvs=kids.find(k=>String(k.kind||"").toLowerCase()==="ctkcanvas");
+      if(lbl){
+        if((w.text==null||w.text==="") && lbl.text!=null) w.text=lbl.text;
+        const b=lbl.bg||lbl.background; if(b) w.bg=b;
+        const f=lbl.fg||lbl.foreground; if(f) w.fg=f;
+        if(lbl.font && !w.font) w.font=lbl.font;
+        if(!w._click && lbl._click) w._click=lbl._click;
+      }
+      if(cvs && !w._click && cvs._click) w._click=cvs._click;
+    });
+  });
+}
 function renderTK(p){
   if(!p || fwDismissed) return;
+  _tkNormalizeCTkButtons(p);
   openFloatWin("tk");
   const wrap=$("#tkWrap");
   wrap.classList.add("show");
@@ -7093,7 +7147,12 @@ function renderTK(p){
     const gm=String(wins[0].geo||"640x420").match(/^(\d+)x(\d+)/);
     _fitFloatToContent(gm?Number(gm[1]):640,gm?Number(gm[2]):420);
   }
-  if(_tkPatchExisting(p,wrap)) return;
+  if(_tkPatchExisting(p,wrap)){
+    const grids=[...wrap.querySelectorAll("[data-tkgrid]")];
+    grids.forEach(c=>_tkDoGridLayout(c));
+    requestAnimationFrame(()=>requestAnimationFrame(()=>grids.forEach(c=>{if(c.isConnected)_tkDoGridLayout(c);})));
+    return;
+  }
   // حافظ على تركيز Entry/Text والاختيار أثناء تحديثات after/config.
   const active=wrap.contains(document.activeElement)?document.activeElement:null;
   const activeWid=active&&active.dataset?active.dataset.wid:null;
@@ -7140,8 +7199,12 @@ function renderTK(p){
     wrap.appendChild(div);
   });
   if(!wrap.children.length) wrap.innerHTML=`<div class="tkw" style="color:#8fa3c8">لم تُنشئ النافذة عناصر قابلة للعرض.</div>`;
-  // الآن وقد أصبحت النافذة في الـDOM: نفّذ التخطيط الشبكي بالبكسل (قياس فعلي)
-  pendingGrids.forEach(_tkDoGridLayout);
+  // الآن وقد أصبحت النافذة في الـDOM: نفّذ التخطيط الشبكي بالبكسل (قياس فعلي).
+  // Flex يحتاج إطارًا واحدًا ليستقر ارتفاع الحاوية قبل القياس؛ بدون هذه المراجعة
+  // قد نقرأ ارتفاع المحتوى العادي للأزرار ونوزّعه على صفوف ضخمة.
+  const runPendingGrids=()=>pendingGrids.forEach(c=>{ if(c.isConnected) _tkDoGridLayout(c); });
+  runPendingGrids();
+  requestAnimationFrame(()=>requestAnimationFrame(runPendingGrids));
   wrap.scrollTop=oldScroll;
   if(activeWid){
     const next=wrap.querySelector(`[data-wid="${CSS.escape(activeWid)}"]`);
