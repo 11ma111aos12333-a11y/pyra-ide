@@ -765,6 +765,7 @@ def run_python(st, path):
 
     def work():
         st.status = "running"
+        tk_shim = None
         st.thread_id = threading.get_ident()
         run_ws = WS
         cwd_acquired = False
@@ -800,6 +801,7 @@ def run_python(st, path):
         os.environ["PYRA_UI_EVENTS"] = st.ui_events or ""
         # حقن شيمات tkinter/turtle/pygame (تثبيت مرة واحدة وتصفير فوري بين التشغيلات)
         _ensure_shims_ready(do_reset=True)
+        tk_shim = sys.modules.get("shim_tk")
         g = {"__name__": "__main__", "__file__": path, "__builtins__": builtins}
         try:
             with open(path, "r", encoding="utf-8", errors="replace") as f:
@@ -824,6 +826,8 @@ def run_python(st, path):
                 _evict_ws_modules(run_ws, script_dir)
             except Exception as e:
                 sys.stderr.write("[PyMo] cwd: %s\n" % e)
+            if tk_shim is not None:
+                tk_shim._begin_widget_batch()
             try:
                 exec(code, g)
                 st.status = "stopped" if st.stop_flag.is_set() else "done"
@@ -850,6 +854,11 @@ def run_python(st, path):
                     sys.modules["shim_tk"]._flush_turtle_now()
             except Exception:
                 pass
+            if tk_shim is not None:
+                try:
+                    tk_shim._end_widget_batch()
+                except Exception:
+                    pass
             if used_tracer:
                 try:
                     sys.settrace(None)

@@ -33,6 +33,12 @@ _refs = {}
 _VALUE_ONLY_REFS = set()
 _next = [0]
 
+# أثناء بناء الواجهة قد تستدعي customtkinter مئات دوال الرسم. لا نُرسل
+# لقطة كاملة بعد كل استدعاء: نعلّم فقط أن هناك تغيرًا، ثم نُصدر لقطة واحدة
+# عند mainloop/update/نهاية الحدث. هذا يهمّ خصوصًا على متصفح الهاتف.
+_WIDGET_BATCH_DEPTH = 0
+_WIDGET_FLUSH_DIRTY = False
+
 # جدولة after() الحقيقية (بدل التنفيذ الفوري الذي يسبب RecursionError)
 _AFTER_JOBS = []
 _CANCELLED_AFTER = set()
@@ -777,27 +783,28 @@ class _Misc:
 
     def update_idletasks(self):
         _run_after_jobs()
-        _flush_widgets()
+        _flush_widgets(force=True)
 
     def update(self):
         _run_after_jobs()
-        _flush_widgets()
+        _flush_widgets(force=True)
 
     def wait_variable(self, name=None):
         _run_after_jobs()
-        _flush_widgets()
+        _flush_widgets(force=True)
 
     def wait_window(self, window=None):
         target = window or self
         ev = os.environ.get("PYRA_UI_EVENTS", "")
         while not getattr(target, "_destroyed", False):
             _run_after_jobs()
+            _flush_widgets_if_dirty()
             if ev and os.path.exists(ev + ".stop"):
                 break
             time.sleep(0.03)
 
     def wait_visibility(self, window=None):
-        _flush_widgets()
+        _flush_widgets(force=True)
 
     def after(self, ms, fn=None, *a):
         if fn is None:
@@ -1003,7 +1010,40 @@ def _walk(w):
         yield from _walk(c)
 
 
-def _flush_widgets():
+def _begin_widget_batch():
+    """ابدأ تجميع تحديثات Tk خلال تنفيذ السكربت."""
+    global _WIDGET_BATCH_DEPTH
+    with _STATE_LOCK:
+        _WIDGET_BATCH_DEPTH += 1
+
+
+def _end_widget_batch():
+    """أنهِ التجميع وأصدر آخر حالة إن كانت هناك تغييرات معلّقة."""
+    global _WIDGET_BATCH_DEPTH, _WIDGET_FLUSH_DIRTY
+    with _STATE_LOCK:
+        _WIDGET_BATCH_DEPTH = max(0, _WIDGET_BATCH_DEPTH - 1)
+        flush = _WIDGET_BATCH_DEPTH == 0 and _WIDGET_FLUSH_DIRTY
+        if flush:
+            _WIDGET_FLUSH_DIRTY = False
+    if flush:
+        _flush_widgets(force=True)
+
+
+def _flush_widgets_if_dirty():
+    """أصدر لقطة معلّقة فقط؛ لا نعيد إرسال نفس الشجرة بعد كل after()."""
+    with _STATE_LOCK:
+        dirty = _WIDGET_FLUSH_DIRTY
+    if dirty:
+        _flush_widgets(force=True)
+
+
+def _flush_widgets(force=False):
+    global _WIDGET_FLUSH_DIRTY
+    with _STATE_LOCK:
+        if _WIDGET_BATCH_DEPTH and not force:
+            _WIDGET_FLUSH_DIRTY = True
+            return
+        _WIDGET_FLUSH_DIRTY = False
     if "tk" in _closed:
         return
     with _STATE_LOCK:
@@ -2493,7 +2533,7 @@ def _ui_loop(until=None, flush_initial=True):
     """حلقة معالجة أحداث الواجهة (أزرار/نقرات/مؤقتات after) في وضع PyMo Light."""
     if flush_initial:
         _flush_turtle()
-        _flush_widgets()
+        _flush_widgets(force=True)
     ev = os.environ.get("PYRA_UI_EVENTS", "")
     if not ev:
         return
@@ -2506,7 +2546,7 @@ def _ui_loop(until=None, flush_initial=True):
     while (not os.path.exists(ev + ".stop") and not _window_gone()
            and (until is None or not until.is_set())):
         if _run_after_jobs():
-            _flush_widgets()
+            _flush_widgets_if_dirty()
         if os.path.exists(ev):
             try:
                 with open(ev, "r", encoding="utf-8") as f:
@@ -2538,7 +2578,7 @@ def _ui_loop(until=None, flush_initial=True):
                                     except Exception:
                                         _report_callback_exc("WM_DELETE_WINDOW")
                             if handled_proto and any(not getattr(r, "_destroyed", False) for r in _ROOTS) and "tk" not in _closed:
-                                _flush_widgets()
+                                _flush_widgets(force=True)
                                 continue
                             _close_window("turtle")
                             _close_window("tk")
@@ -2557,7 +2597,7 @@ def _ui_loop(until=None, flush_initial=True):
                                 _report_callback_exc(f"event({ref})")
                             if ref not in _VALUE_ONLY_REFS:
                                 _flush_turtle()
-                                _flush_widgets()
+                                _flush_widgets_if_dirty()
                             scr = _DEFAULT_SCREEN[0]
                             if (scr is not None and getattr(scr, "_exit_on_click", False)
                                     and ref in _CLICK_BINDS):
@@ -3457,13 +3497,15 @@ def _flush_turtle_now():
     if _TURTLES or _DEFAULT_SCREEN[0] is not None:
         _flush_turtle()
     if _ROOTS:
-        _flush_widgets()
+        _flush_widgets(force=True)
 
 
 def reset():
     """تصفير الحالة بين تشغيلين — ضروري في أندرويد المدمج (مفسّر واحد دائم)."""
-    global _TTK_THEME
+    global _TTK_THEME, _WIDGET_BATCH_DEPTH, _WIDGET_FLUSH_DIRTY
     with _STATE_LOCK:
+        _WIDGET_BATCH_DEPTH = 0
+        _WIDGET_FLUSH_DIRTY = False
         _TTK_STYLES.clear()
         _TTK_THEME = "default"
         _refs.clear()
@@ -3512,7 +3554,7 @@ def call_ref(cid, args):
     try:
         fn(*(args or []))
         _flush_turtle()
-        _flush_widgets()
+        _flush_widgets(force=True)
         return {"ok": True}
     except Exception as e:
         return {"ok": False, "error": str(e)}

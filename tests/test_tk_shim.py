@@ -394,6 +394,32 @@ class TestTkShimRegression(unittest.TestCase):
         app._on_close()
         self.assertTrue(app._destroyed)
 
+    def test_33_widget_batch_coalesces_snapshots(self):
+        r = self.tk.Tk()
+        canvas = self.tk.Canvas(r)
+        emitted = []
+        original_emit = shim_tk._emit
+        shim_tk._emit = emitted.append
+        try:
+            shim_tk._begin_widget_batch()
+            canvas.create_rectangle(0, 0, 10, 10)
+            canvas.create_oval(20, 20, 30, 30)
+            self.assertEqual(emitted, [])
+
+            shim_tk._flush_widgets_if_dirty()
+            self.assertEqual(len(emitted), 1)
+            self.assertEqual(emitted[0]["type"], "tk")
+
+            canvas.create_line(0, 0, 20, 20)
+            r.update()
+            self.assertEqual(len(emitted), 2)
+            shim_tk._end_widget_batch()
+            self.assertEqual(len(emitted), 2)
+        finally:
+            shim_tk._end_widget_batch()
+            shim_tk._emit = original_emit
+            r.destroy()
+
 
 if __name__ == "__main__":
     unittest.main()

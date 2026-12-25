@@ -91,11 +91,13 @@ def main():
         src = f.read()
 
     gui_mode = os.environ.get("PYRA_GUI", "") in ("light", "always")
+    tk_shim = None
     if gui_mode:
         try:
             import shim_tk
-            shim_tk.reset()
-            shim_tk.install()
+            tk_shim = shim_tk
+            tk_shim.reset()
+            tk_shim.install()
         except Exception:
             traceback.print_exc()
         try:
@@ -112,6 +114,8 @@ def main():
     g = {"__name__": "__main__", "__file__": target, "__builtins__": builtins}
     code = compile(src, target, "exec")
     rc = 0
+    if tk_shim is not None:
+        tk_shim._begin_widget_batch()
     try:
         exec(code, g)
     except SystemExit as e:
@@ -125,10 +129,13 @@ def main():
         traceback.print_exc()
         rc = 1
     finally:
-        if gui_mode:
+        if tk_shim is not None:
             try:
-                import shim_tk
-                shim_tk._flush_turtle_now()
+                tk_shim._flush_turtle_now()
+            except Exception:
+                pass
+            try:
+                tk_shim._end_widget_batch()
             except Exception:
                 pass
         sys.stdout.flush()
