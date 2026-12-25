@@ -8,9 +8,10 @@
 <script>
 try{
   var _ps = JSON.parse(localStorage.getItem("pyra_settings_v1") || "{}");
-  var _light = _ps.theme === "light" || (_ps.theme === "auto" && matchMedia("(prefers-color-scheme: light)").matches);
-  document.documentElement.dataset.theme = _light ? "light" : "dark";
-}catch(e){}
+  var _theme = _ps.theme || "aurora";
+  var _light = _theme === "light" || (_theme === "auto" && matchMedia("(prefers-color-scheme: light)").matches);
+  document.documentElement.dataset.theme = _light ? "light" : (_theme === "dark" ? "dark" : "aurora");
+}catch(e){document.documentElement.dataset.theme = "aurora"}
 </script>
 <link rel="icon" type="image/png" href="/static/icon_pymo_192.png?v=pymo2">
 <link rel="apple-touch-icon" href="/static/icon_pymo_512.png?v=pymo2">
@@ -1218,6 +1219,228 @@ html[data-theme="light"] #shellLog .sh-err{color:#B91C1C}
 html[data-theme="light"] #shellLog .sh-sys{color:#B45309}
 html[data-theme="light"] .shell-chip{background:#FFFFFF}
 
+/* ═══════════ ثيم Aurora — أزرق داكن وبنفسجي وتركوازي ═══════════ */
+html[data-theme="aurora"]{
+  color-scheme:dark;
+  --bg:#080D1A;
+  --bg2:#0D1730;
+  --panel:#101B36;
+  --panel2:#172544;
+  --card:#111D3A;
+  --line:#24335A;
+  --line2:#354A78;
+  --text:#F0F5FF;
+  --muted:#A7B6D4;
+  --dim:#7487AB;
+  --acc:#5EEAD4;
+  --acc-hover:#2DD4BF;
+  --acc-soft:rgba(94,234,212,.13);
+  --acc-ink:#062A2A;
+  --acc2:#818CF8;
+  --acc3:#C4B5FD;
+  --danger:#FB7185;
+  --danger-soft:rgba(251,113,133,.13);
+  --warn:#FBBF24;
+  --info:#60A5FA;
+  --shadow:0 18px 50px rgba(0,0,0,.42);
+  --shadow-sm:0 6px 18px rgba(0,0,0,.25);
+  --r-sm:8px;
+  --r-md:12px;
+  --r-lg:18px;
+}
+html[data-theme="aurora"] body{
+  background:
+    radial-gradient(ellipse at 92% -12%,rgba(129,140,248,.20),transparent 42%),
+    radial-gradient(ellipse at 0% 108%,rgba(45,212,191,.11),transparent 40%),
+    var(--bg);
+}
+html[data-theme="aurora"] .app{
+  background:linear-gradient(145deg,rgba(8,13,26,.98),rgba(13,22,48,.98) 55%,rgba(8,13,26,.99));
+}
+html[data-theme="aurora"] .main{background:transparent}
+html[data-theme="aurora"] .editor-zone,
+html[data-theme="aurora"] .editor-wrap{
+  background:linear-gradient(180deg,#0B1428,#080D1A);
+}
+html[data-theme="aurora"] .topbar,
+html[data-theme="aurora"] .settings-head,
+html[data-theme="aurora"] .dock-tabs,
+html[data-theme="aurora"] .shell-bar,
+html[data-theme="aurora"] .shell-input-bar,
+html[data-theme="aurora"] .fw-head,
+html[data-theme="aurora"] .input-row{
+  background:linear-gradient(110deg,rgba(16,27,54,.97),rgba(23,37,68,.94));
+  border-color:rgba(129,140,248,.24);
+  box-shadow:0 8px 28px rgba(0,0,0,.18);
+  backdrop-filter:blur(18px);
+  -webkit-backdrop-filter:blur(18px);
+}
+html[data-theme="aurora"] .brand .logo{
+  border-radius:9px;
+  box-shadow:0 0 0 1px rgba(94,234,212,.28),0 7px 20px rgba(129,140,248,.20);
+}
+html[data-theme="aurora"] .brand h1{color:#F8FAFF;text-shadow:0 0 22px rgba(129,140,248,.18)}
+html[data-theme="aurora"] .tb-crumb .file-crumb{color:#C7D2FE}
+html[data-theme="aurora"] .sidebar,
+html[data-theme="aurora"] .side-foot{
+  background:linear-gradient(180deg,rgba(16,27,54,.98),rgba(10,18,38,.98));
+  border-color:rgba(129,140,248,.20);
+}
+html[data-theme="aurora"] .set-card,
+html[data-theme="aurora"] .modal-card,
+html[data-theme="aurora"] .tk-msg-card,
+html[data-theme="aurora"] .sel-sheet-card,
+html[data-theme="aurora"] .floatwin,
+html[data-theme="aurora"] .toast{
+  background:linear-gradient(145deg,rgba(20,32,62,.97),rgba(13,24,48,.97));
+  border-color:rgba(129,140,248,.25);
+  box-shadow:var(--shadow);
+}
+html[data-theme="aurora"] .settings-view{
+  background:
+    radial-gradient(ellipse at 100% 0,rgba(129,140,248,.16),transparent 42%),
+    radial-gradient(ellipse at 0 100%,rgba(45,212,191,.09),transparent 38%),
+    var(--bg);
+}
+html[data-theme="aurora"] .btn{
+  border-color:rgba(148,163,184,.22);
+  background:linear-gradient(180deg,rgba(30,41,59,.76),rgba(15,23,42,.90));
+  box-shadow:0 4px 12px rgba(0,0,0,.16),inset 0 1px 0 rgba(255,255,255,.035);
+}
+html[data-theme="aurora"] .btn:hover{
+  border-color:rgba(94,234,212,.48);
+  background:linear-gradient(180deg,rgba(39,54,88,.94),rgba(22,34,64,.96));
+  box-shadow:0 7px 18px rgba(0,0,0,.22),0 0 18px rgba(94,234,212,.06);
+  transform:translateY(-1px);
+}
+html[data-theme="aurora"] .btn:active{transform:translateY(0) scale(.98)}
+html[data-theme="aurora"] .btn:disabled{transform:none;box-shadow:none}
+html[data-theme="aurora"] .btn.ghost{
+  background:transparent;border-color:transparent;box-shadow:none;color:var(--muted);
+}
+html[data-theme="aurora"] .btn.ghost:hover{
+  background:var(--acc-soft);border-color:rgba(94,234,212,.20);color:var(--acc);
+}
+html[data-theme="aurora"] .btn.ghost.active{
+  background:var(--acc-soft);border-color:rgba(94,234,212,.28);color:var(--acc);
+}
+html[data-theme="aurora"] .btn-run,
+html[data-theme="aurora"] .btn.primary{
+  background:linear-gradient(135deg,#5EEAD4 0%,#818CF8 100%);
+  border-color:transparent;color:#071526;
+  box-shadow:0 8px 24px rgba(129,140,248,.24),inset 0 1px 0 rgba(255,255,255,.25);
+}
+html[data-theme="aurora"] .btn-run:hover,
+html[data-theme="aurora"] .btn.primary:hover{
+  background:linear-gradient(135deg,#2DD4BF 0%,#A5B4FC 100%);
+  border-color:transparent;box-shadow:0 10px 28px rgba(94,234,212,.24);
+}
+html[data-theme="aurora"] .btn-stop{
+  color:var(--danger);border-color:rgba(251,113,133,.30);background:transparent;box-shadow:none;
+}
+html[data-theme="aurora"] .btn-stop:hover:not(:disabled){
+  background:var(--danger-soft);border-color:rgba(251,113,133,.55);
+}
+html[data-theme="aurora"] .set-input,
+html[data-theme="aurora"] .set-select,
+html[data-theme="aurora"] select.mode,
+html[data-theme="aurora"] .file-search,
+html[data-theme="aurora"] .file-sort,
+html[data-theme="aurora"] .ws-picker-wrap,
+html[data-theme="aurora"] .input-row input,
+html[data-theme="aurora"] #shellCmd,
+html[data-theme="aurora"] .sel-sheet-card textarea,
+html[data-theme="aurora"] .pip-row input{
+  background:#0B1428;border-color:rgba(148,163,184,.25);color:var(--text);
+}
+html[data-theme="aurora"] .set-input:focus,
+html[data-theme="aurora"] .set-select:focus,
+html[data-theme="aurora"] select.mode:focus,
+html[data-theme="aurora"] .file-search:focus,
+html[data-theme="aurora"] .file-sort:focus,
+html[data-theme="aurora"] .ws-picker-wrap:focus-within,
+html[data-theme="aurora"] .input-row input:focus,
+html[data-theme="aurora"] #shellCmd:focus,
+html[data-theme="aurora"] .sel-sheet-card textarea:focus,
+html[data-theme="aurora"] .pip-row input:focus{
+  border-color:var(--acc);box-shadow:0 0 0 3px var(--acc-soft);
+}
+html[data-theme="aurora"] .seg{
+  background:#0B1428;border-color:rgba(129,140,248,.24);border-radius:14px;padding:4px;
+}
+html[data-theme="aurora"] .seg button{border-radius:9px}
+html[data-theme="aurora"] .seg button.active{
+  background:linear-gradient(135deg,rgba(94,234,212,.20),rgba(129,140,248,.24));
+  color:#F0F5FF;box-shadow:0 3px 12px rgba(0,0,0,.20),inset 0 0 0 1px rgba(94,234,212,.16);
+}
+html[data-theme="aurora"] .editor-head{
+  background:linear-gradient(90deg,#0D1730,#111D3A);border-bottom-color:rgba(129,140,248,.22);
+}
+html[data-theme="aurora"] .otab.active{
+  background:#0B1428;color:#F0F5FF;
+}
+html[data-theme="aurora"] .otab.active::after,
+html[data-theme="aurora"] .dtab.active::after{
+  background:linear-gradient(90deg,var(--acc),var(--acc2));
+}
+html[data-theme="aurora"] .dock{background:#0D1730;border-top-color:rgba(129,140,248,.22)}
+html[data-theme="aurora"] .dock-body,
+html[data-theme="aurora"] .fw-body{background:#0A1226}
+html[data-theme="aurora"] .file-list li.active{
+  background:linear-gradient(90deg,rgba(94,234,212,.15),rgba(129,140,248,.12));
+  border-color:rgba(94,234,212,.30);color:var(--text);
+}
+html[data-theme="aurora"] .icon-mini.primary:hover,
+html[data-theme="aurora"] .drop-overlay{
+  background:rgba(94,234,212,.13);border-color:rgba(94,234,212,.36);
+}
+html[data-theme="aurora"] .shell-cwd{border-color:rgba(94,234,212,.26)}
+html[data-theme="aurora"] .toast.ok{border-color:rgba(94,234,212,.42)}
+html[data-theme="aurora"] .demo-card,
+html[data-theme="aurora"] .pypi-card,
+html[data-theme="aurora"] .ws-chip,
+html[data-theme="aurora"] .shell-chip,
+html[data-theme="aurora"] .tpl{
+  border-color:rgba(148,163,184,.22);
+}
+html[data-theme="aurora"] .demo-card:hover,
+html[data-theme="aurora"] .pypi-card:hover{
+  border-color:rgba(129,140,248,.42);background:rgba(23,37,68,.96);
+}
+html[data-theme="aurora"] .modal,
+html[data-theme="aurora"] .tk-msg-overlay,
+html[data-theme="aurora"] .sel-sheet,
+html[data-theme="aurora"] .fw-backdrop{
+  background:rgba(3,7,18,.74);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+}
+html[data-theme="aurora"] ::-webkit-scrollbar-thumb{background:rgba(129,140,248,.34)}
+html[data-theme="aurora"] ::-webkit-scrollbar-thumb:hover{background:rgba(94,234,212,.46)}
+html[data-theme="aurora"] .editor-wrap .CodeMirror,
+html[data-theme="aurora"] .CodeMirror-gutters{background:#0B1428}
+html[data-theme="aurora"] .CodeMirror-linenumber{color:#61718F}
+html[data-theme="aurora"] .CodeMirror-selected{background:rgba(129,140,248,.28)!important}
+html[data-theme="aurora"] .CodeMirror-activeline-background{background:rgba(94,234,212,.045)!important}
+html[data-theme="aurora"] .cm-s-default .cm-keyword{color:#C4B5FD!important}
+html[data-theme="aurora"] .cm-s-default .cm-def,
+html[data-theme="aurora"] .cm-s-default .cm-property{color:#93C5FD!important}
+html[data-theme="aurora"] .cm-s-default .cm-variable{color:#E2E8F0!important}
+html[data-theme="aurora"] .cm-s-default .cm-string{color:#6EE7B7!important}
+html[data-theme="aurora"] .cm-s-default .cm-number,
+html[data-theme="aurora"] .cm-s-default .cm-atom{color:#FBBF24!important}
+html[data-theme="aurora"] .cm-s-default .cm-comment{color:#71809D!important}
+html[data-theme="aurora"] #term,
+html[data-theme="aurora"] #shellLog,
+html[data-theme="aurora"] #shellLog .sh-out{color:#D5E1F5}
+html[data-theme="aurora"] #tkWrap,
+html[data-theme="aurora"] #turtleWrap,
+html[data-theme="aurora"] #pygameWrap{
+  background:radial-gradient(ellipse at 50% 0,rgba(129,140,248,.10),transparent 58%),#0A1226;
+}
+html[data-theme="aurora"] .tkwindow:not(.chromeless){
+  border-color:rgba(129,140,248,.38);border-radius:16px;
+  box-shadow:0 20px 50px rgba(0,0,0,.42),0 0 0 1px rgba(94,234,212,.06);
+}
+
 /* ═══════════ التجاوب مع الهاتف ══════════ */
 .menu-btn{display:none}
 @media (max-width:880px){
@@ -1672,8 +1895,9 @@ html[data-theme="light"] .shell-chip{background:#FFFFFF}
     <section class="set-card">
       <h3>المظهر والخطوط</h3>
       <label>وضع الواجهة</label>
-      <div class="seg" id="setTheme">
-        <button data-v="dark">ليلي</button>
+      <div class="seg" id="setTheme" aria-label="ثيم الواجهة">
+        <button data-v="aurora">أورورا</button>
+        <button data-v="dark">ليلي كلاسيكي</button>
         <button data-v="light">نهاري</button>
         <button data-v="auto">حسب النظام</button>
       </div>
@@ -1874,7 +2098,7 @@ const state = { running: false };
 /* ═══════════ إعدادات المستخدم (محفوظة محليًا) ═══════════ */
 const SETTINGS_KEY = "pyra_settings_v1";
 const DEFAULT_SETTINGS = {
-  theme: "dark", editorFont: "JetBrains Mono", editorSize: 13.5, termSize: 12.8,
+  theme: "aurora", editorFont: "JetBrains Mono", editorSize: 13.5, termSize: 12.8,
   hints: true, pairs: true, wrap: true, lineNumbers: true, indent: 4,
   autoIndent: true, lintUnderline: true,
   autoSave: true, ws: "my_workspace"
@@ -1895,7 +2119,7 @@ function saveSettings(){
 function applySettings(){
   const light = S.theme === "light" ||
     (S.theme === "auto" && window.matchMedia("(prefers-color-scheme: light)").matches);
-  document.documentElement.dataset.theme = light ? "light" : "dark";
+  document.documentElement.dataset.theme = light ? "light" : (S.theme === "dark" ? "dark" : "aurora");
   const fontCss = S.editorFont === "system"
     ? "ui-monospace, Consolas, monospace"
     : `'${S.editorFont}', ui-monospace, Consolas, monospace`;

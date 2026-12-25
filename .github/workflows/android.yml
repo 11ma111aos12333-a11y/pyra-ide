@@ -102,7 +102,8 @@ jobs:
         run: |
           TAG="v5.5-build.${{ github.run_number }}"
           NOTES="⚡ نسخة PyMo v5.5 مضغوطة (PyMo-APK.zip) — تشمل تحسينات الأداء وتجربة الاستخدام:"
-          NOTES="$NOTES"$'\n\n- مخرجات فورية: إصلاح تأخير عرض مخرجات التشغيل و prompt الإدخال — الآن تظهر فورًا\n'
+          NOTES="$NOTES"$'\n\n- ثيم أورورا الجديد: واجهة PyMo داكنة أنيقة بتدرجات زرقاء وبنفسجية ولمسات تركوازية\n'
+          NOTES="$NOTES"$'- مخرجات فورية: إصلاح تأخير عرض مخرجات التشغيل و prompt الإدخال — الآن تظهر فورًا\n'
           NOTES="$NOTES"$'- pygame ناعمة: إطارات فارقية (توفير ~98% في حجم البث عند 60fps) + إصلاح تفريغ مربع العرض بعد تغيير الحجم\n'
           NOTES="$NOTES"$'- نافذة البرنامج الجديدة: خلفية معتمة تفصل شاشة البرنامج عن الـIDE، ملء الشاشة تلقائيًا على الهاتف، ونافذة tkinter بلا شريط عنوان مكرر\n'
           NOTES="$NOTES"$'- حفظ مجلد المشروع تلقائيًا ويستعاد عند كل تشغيل — لا يُطلب المسار مرة أخرى\n'
@@ -157,7 +158,8 @@ jobs:
           if-no-files-found: warn
 
       - name: دفع اللقطات إلى فرع منفصل (للفحص المباشر)
-        if: always()
+        # لا تدفع بناء فروع Arena إلى فرع screenshots؛ يبقى ذلك خاصًا بـmain.
+        if: always() && github.ref == 'refs/heads/main'
         run: |
           mkdir -p screenshots
           cp -f boot1.png boot_final.png tk_test.png tk_test2.png screenshots/ 2>/dev/null || true
