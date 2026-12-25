@@ -6665,7 +6665,107 @@ function _tkCreateWidget(w){
   }
   return {el,childBox,kind,spec:w};
 }
-function _tkLayoutChildren(container,records,byParent,map,parentSpec){
+function _tkDoGridLayout(container){
+  const kids = container._tkGridKids || [];
+  const map = container._tkGridMap || new Map();
+  const spec = container._tkGridSpec || {};
+  if(!kids.length) return;
+  let cw = container.clientWidth, ch = container.clientHeight;
+  if(!cw || !ch){
+    // الحاوية لم تُقَس بعد — أعد المحاولة في الإطار التالي
+    if(!container._tkRetry){ container._tkRetry = 1; requestAnimationFrame(()=>{ _tkDoGridLayout(container); }); }
+    return;
+  }
+  let cols = 1, rows = 1;
+  kids.forEach(w => {
+    const g = w._grid || {};
+    cols = Math.max(cols, (Number(g.column) || 0) + Math.max(1, Number(g.columnspan) || 1));
+    rows = Math.max(rows, (Number(g.row) || 0) + Math.max(1, Number(g.rowspan) || 1));
+  });
+  // 1) قياس الأحجام الطبيعية للمحتوى
+  const nat = new Map();
+  kids.forEach(w => {
+    const rec = map.get(String(w.wid)); if(!rec || !rec.el) return;
+    const el = rec.el;
+    el.style.position = "static";
+    el.style.display = "inline-block";
+    el.style.width = "auto";
+    el.style.height = "auto";
+    el.style.maxWidth = "none";
+    el.style.maxHeight = "none";
+    nat.set(w.wid, { w: el.offsetWidth, h: el.offsetHeight });
+  });
+  // 2) أحجام المسارات: وزن يوزّع الزائد + حجم المحتوى حدٌّ أدنى (دلالة tkinter)
+  const contentW = new Array(cols).fill(0), contentH = new Array(rows).fill(0);
+  kids.forEach(w => {
+    const g = w._grid || {};
+    const c0 = Number(g.column) || 0, r0 = Number(g.row) || 0;
+    const cs = Math.max(1, Number(g.columnspan) || 1), rs = Math.max(1, Number(g.rowspan) || 1);
+    const n = nat.get(w.wid) || { w: 0, h: 0 };
+    if(cs === 1) contentW[c0] = Math.max(contentW[c0], n.w);
+    if(rs === 1) contentH[r0] = Math.max(contentH[r0], n.h);
+  });
+  const track = (count, cfg, content, total) => {
+    const weights = [], mins = [];
+    for(let i = 0; i < count; i++){
+      const c = cfg ? cfg[String(i)] : null;
+      weights.push(Math.max(1, Number(c && c.weight || 0)) || 1);
+      mins.push(Math.max(content[i] || 0, Number(c && c.minsize || 0)));
+    }
+    const minsTotal = mins.reduce((a, b) => a + b, 0);
+    const avail = Math.max(total, minsTotal);
+    const extra = Math.max(0, avail - minsTotal);
+    const sumW = weights.reduce((a, b) => a + b, 0) || 1;
+    return mins.map((m, i) => m + extra * weights[i] / sumW);
+  };
+  const colSz = track(cols, spec._col_cfg, contentW, cw);
+  const rowSz = track(rows, spec._row_cfg, contentH, ch);
+  // 3) موضع كل أداة بالبكسل داخل خليتها (مع sticky وanchor وpad)
+  kids.forEach(w => {
+    const rec = map.get(String(w.wid)); if(!rec || !rec.el) return;
+    const el = rec.el, g = w._grid || {};
+    const c0 = Number(g.column) || 0, r0 = Number(g.row) || 0;
+    const cs = Math.max(1, Number(g.columnspan) || 1), rs = Math.max(1, Number(g.rowspan) || 1);
+    const x = colSz.slice(0, c0).reduce((a, b) => a + b, 0);
+    const y = rowSz.slice(0, r0).reduce((a, b) => a + b, 0);
+    const cellW = colSz.slice(c0, c0 + cs).reduce((a, b) => a + b, 0);
+    const cellH = rowSz.slice(r0, r0 + rs).reduce((a, b) => a + b, 0);
+    const padx = Array.isArray(g.padx) ? Number(g.padx[0] || 0) : Number(g.padx || 0);
+    const pady = Array.isArray(g.pady) ? Number(g.pady[0] || 0) : Number(g.pady || 0);
+    const padx2 = (Array.isArray(g.padx) && g.padx.length > 1) ? Number(g.padx[1] || 0) : padx;
+    const pady2 = (Array.isArray(g.pady) && g.pady.length > 1) ? Number(g.pady[1] || 0) : pady;
+    const innerW = Math.max(4, cellW - padx - padx2), innerH = Math.max(4, cellH - pady - pady2);
+    const st = String(g.sticky || "").toLowerCase();
+    const anc = String(w.anchor || "").toLowerCase();
+    const hasW = st.includes("w"), hasE = st.includes("e"), hasN = st.includes("n"), hasS = st.includes("s");
+    const n = nat.get(w.wid) || { w: 0, h: 0 };
+    let w2 = innerW, h2 = innerH, dx = 0, dy = 0;
+    if(!(hasW && hasE)){
+      w2 = Math.min(innerW, Math.max(n.w, 4));
+      dx = hasE ? innerW - w2 : hasW ? 0 : (innerW - w2) / 2;
+      if(anc === "center" || anc === "c") dx = (innerW - w2) / 2;
+    }
+    if(!(hasN && hasS)){
+      h2 = Math.min(innerH, Math.max(n.h, 4));
+      dy = hasS ? innerH - h2 : hasN ? 0 : (innerH - h2) / 2;
+      if(anc === "center" || anc === "c") dy = (innerH - h2) / 2;
+    }
+    el.style.position = "absolute";
+    el.style.display = "";
+    el.style.maxWidth = "none";
+    el.style.maxHeight = "none";
+    el.style.left = (x + padx + dx) + "px";
+    el.style.top = (y + pady + dy) + "px";
+    el.style.width = w2 + "px";
+    el.style.height = h2 + "px";
+  });
+  // 4) أعِد تخطيط أي شبكة متداخلة (إطارات الأدوات)
+  kids.forEach(w => {
+    const rec = map.get(String(w.wid));
+    if(rec && rec.childBox && rec.childBox._tkGridKids) _tkDoGridLayout(rec.childBox);
+  });
+}
+function _tkLayoutChildren(container,records,byParent,map,parentSpec,pending){
   if(!container) return;
   const isVisualManaged = (w) => {
     const k = String(w.kind || "").toLowerCase();
@@ -6678,32 +6778,19 @@ function _tkLayoutChildren(container,records,byParent,map,parentSpec){
   const placeKids=visibleRecords.filter(w=>w._place && Object.keys(w._place).length && !w._place._hidden);
   const packKids=visibleRecords.filter(w=>w._pack && Object.keys(w._pack).length && !w._pack._hidden);
   if(gridKids.length>0 && packKids.length===0){
-    const cols=Math.max(1,...gridKids.map(w=>Number((w._grid||{}).column||0)+Number((w._grid||{}).columnspan||1)));
-    const rows=Math.max(1,...gridKids.map(w=>Number((w._grid||{}).row||0)+Number((w._grid||{}).rowspan||1)));
-    container.classList.add("tk-grid");
-    container.style.setProperty("--tk-cols",cols);
-    container.style.gridTemplateColumns=_tkGridTemplate(cols, parentSpec && parentSpec._col_cfg);
-    if(parentSpec && parentSpec._row_cfg && Object.keys(parentSpec._row_cfg).length){
-      container.style.gridTemplateRows=_tkGridTemplate(rows, parentSpec._row_cfg);
-    }
+    // تخطيط شبكي حتمي بالبكسل (لا CSS Grid): يُنفَّذ بعد الإضافة للـDOM عبر القياس
+    container.classList.remove("tk-grid");
+    container.style.position="relative";
+    container.setAttribute("data-tkgrid","1");
+    container._tkGridKids=gridKids;
+    container._tkGridSpec=parentSpec||{};
+    container._tkGridMap=map;
     gridKids.forEach(w=>{
       const rec=map.get(String(w.wid)); if(!rec||!rec.el) return;
-      const g=w._grid||{};
-      rec.el.style.gridRow=(Number(g.row||0)+1)+"/span "+Math.max(1,Number(g.rowspan||1));
-      rec.el.style.gridColumn=(Number(g.column||0)+1)+"/span "+Math.max(1,Number(g.columnspan||1));
-      const st=String(g.sticky||"").toLowerCase();
-      if(/[ew]/.test(st)){
-        if(st.includes("e") && st.includes("w")){ rec.el.style.justifySelf="stretch"; rec.el.style.width="100%"; }
-        else if(st.includes("e")) rec.el.style.justifySelf="end";
-        else rec.el.style.justifySelf="start";
-      }
-      if(/[ns]/.test(st)){
-        if(st.includes("n") && st.includes("s")) rec.el.style.alignSelf="stretch";
-        else if(st.includes("n")) rec.el.style.alignSelf="start";
-        else rec.el.style.alignSelf="end";
-      }
       container.appendChild(rec.el);
     });
+    if(pending) pending.push(container);
+    else _tkDoGridLayout(container);
   } else {
     let row=null, rowSide="";
     [...packKids, ...gridKids].forEach(w=>{
@@ -6748,7 +6835,7 @@ function _tkLayoutChildren(container,records,byParent,map,parentSpec){
     const rec=map.get(String(w.wid));
     if(rec && rec.childBox){
       const kids=byParent.get(String(w.wid))||[];
-      _tkLayoutChildren(rec.childBox,kids,byParent,map,w);
+      _tkLayoutChildren(rec.childBox,kids,byParent,map,w,pending);
     }
   });
 }
@@ -6998,6 +7085,7 @@ function renderTK(p){
   try{if(active && typeof active.selectionStart==="number") selection=[active.selectionStart,active.selectionEnd];}catch(e){}
   const oldScroll=wrap.scrollTop;
   wrap.innerHTML="";
+  const pendingGrids=[];
   wins.forEach(win=>{
     const div=document.createElement("div"); div.className="tkwindow";
     const single=wins.length===1;
@@ -7025,7 +7113,7 @@ function renderTK(p){
       if(!byParent.has(parent)) byParent.set(parent,[]);
       byParent.get(parent).push(w);
     });
-    _tkLayoutChildren(body,byParent.get(String(win.wid||""))||specs.filter(w=>w._parent==null||String(w._parent)===String(win.wid||"")),byParent,map,win.options);
+    _tkLayoutChildren(body,byParent.get(String(win.wid||""))||specs.filter(w=>w._parent==null||String(w._parent)===String(win.wid||"")),byParent,map,win.options,pendingGrids);
     if(!body.children.length) body.innerHTML=`<div class="tkw" style="color:#64748b">— نافذة فارغة —</div>`;
     // حافظ على أبعاد geometry منطقيًا، وصغّر محتوى النافذة ككتلة واحدة فقط
     // عند ضيق شاشة الهاتف بدل قصّ العناصر أو إظهار نافذة صغيرة داخل فراغ كبير.
@@ -7036,6 +7124,8 @@ function renderTK(p){
     wrap.appendChild(div);
   });
   if(!wrap.children.length) wrap.innerHTML=`<div class="tkw" style="color:#8fa3c8">لم تُنشئ النافذة عناصر قابلة للعرض.</div>`;
+  // الآن وقد أصبحت النافذة في الـDOM: نفّذ التخطيط الشبكي بالبكسل (قياس فعلي)
+  pendingGrids.forEach(_tkDoGridLayout);
   wrap.scrollTop=oldScroll;
   if(activeWid){
     const next=wrap.querySelector(`[data-wid="${CSS.escape(activeWid)}"]`);

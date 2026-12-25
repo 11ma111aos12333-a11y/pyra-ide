@@ -29,7 +29,12 @@ const log = s => { logEl.textContent += "\n" + s; };
 
 function prepWindow(f){
   return new Promise(res => {
-    f.onload = () => setTimeout(() => res(f.contentWindow), 1500);
+    const done = () => setTimeout(() => res(f.contentWindow), 900);
+    try {
+      const d = f.contentDocument;
+      if (d && d.readyState === "complete") { done(); return; }
+    } catch(e){}
+    f.onload = done;
   });
 }
 
