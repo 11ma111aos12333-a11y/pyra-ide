@@ -321,6 +321,7 @@ class DesktopAIEndpointTests(unittest.TestCase):
             response = self.client.post("/api/ai/models", json={
                 "provider": "openrouter", "apiKey": "secret-test"})
         self.assertEqual(response.status_code, 502)
+        self.assertEqual(response.get_json()["providerStatus"], 401)
         self.assertNotIn("secret-test", response.get_data(as_text=True))
         self.assertIn("[redacted]", response.get_json()["error"])
 
@@ -416,6 +417,16 @@ class AndroidAIEndpointTests(unittest.TestCase):
         self.assertTrue(payload["ok"])
         self.assertNotIn("secret-test", json.dumps(payload))
         fetch.assert_called_once_with("groq", "secret-test", "paid")
+
+    def test_android_models_payload_preserves_provider_status_and_redacts_key(self):
+        with mock.patch.object(self.android.pyra_ai, "fetch_models",
+                               side_effect=pyra_ai.ProviderError("bad secret-test", 401)):
+            payload, status = self.android._ai_models_payload({
+                "provider": "openrouter", "apiKey": "secret-test"})
+        self.assertEqual(status, 502)
+        self.assertEqual(payload["providerStatus"], 401)
+        self.assertNotIn("secret-test", json.dumps(payload))
+        self.assertIn("[redacted]", payload["error"])
 
 
 if __name__ == "__main__":

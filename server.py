@@ -1776,7 +1776,7 @@ def api_ai_models():
         return jsonify(result)
     except pyra_ai.ProviderError as exc:
         error = str(exc).replace(key, "[redacted]") if key else str(exc)
-        return jsonify({"ok": False, "error": error}), 502
+        return jsonify({"ok": False, "error": error, "providerStatus": exc.status}), 502
     except (ValueError, TypeError) as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
 
@@ -1796,7 +1796,7 @@ def api_ai_chat():
         return jsonify({"ok": True, "message": message})
     except pyra_ai.ProviderError as exc:
         error = str(exc).replace(key, "[redacted]") if key else str(exc)
-        return jsonify({"ok": False, "error": error}), 502
+        return jsonify({"ok": False, "error": error, "providerStatus": exc.status}), 502
     except (ValueError, TypeError) as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
 

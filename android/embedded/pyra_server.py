@@ -1122,7 +1122,7 @@ def _ai_models_payload(d):
         return pyra_ai.fetch_models(d.get("provider"), key, d.get("keyType") or "auto"), 200
     except pyra_ai.ProviderError as exc:
         error = str(exc).replace(key, "[redacted]") if key else str(exc)
-        return {"ok": False, "error": error}, 502
+        return {"ok": False, "error": error, "providerStatus": exc.status}, 502
     except (ValueError, TypeError) as exc:
         return {"ok": False, "error": str(exc)}, 400
 
@@ -1140,7 +1140,7 @@ def _ai_chat_payload(d):
         return {"ok": True, "message": message}, 200
     except pyra_ai.ProviderError as exc:
         error = str(exc).replace(key, "[redacted]") if key else str(exc)
-        return {"ok": False, "error": error}, 502
+        return {"ok": False, "error": error, "providerStatus": exc.status}, 502
     except (ValueError, TypeError) as exc:
         return {"ok": False, "error": str(exc)}, 400
 
