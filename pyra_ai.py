@@ -6,7 +6,6 @@ workspace; sensitive tools are gated by ApprovalManager before their handler run
 """
 
 import json
-import math
 import os
 import re
 import secrets
@@ -969,7 +968,8 @@ def _price_number(value):
         number = float(str(value).strip())
     except (TypeError, ValueError):
         return None
-    return number if math.isfinite(number) else None
+    # Keep the shared Android module independent of optional C extensions.
+    return number if number == number and abs(number) != float("inf") else None
 
 
 def _is_price_key(key):
