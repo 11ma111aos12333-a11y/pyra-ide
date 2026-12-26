@@ -1767,6 +1767,20 @@ def api_ai_providers():
     return jsonify({"ok": True, "providers": pyra_ai.provider_public_config()})
 
 
+@app.post("/api/ai/models")
+def api_ai_models():
+    d = request.get_json(force=True, silent=True) or {}
+    key = str(d.get("apiKey") or "")
+    try:
+        result = pyra_ai.fetch_models(d.get("provider"), key, d.get("keyType") or "auto")
+        return jsonify(result)
+    except pyra_ai.ProviderError as exc:
+        error = str(exc).replace(key, "[redacted]") if key else str(exc)
+        return jsonify({"ok": False, "error": error}), 502
+    except (ValueError, TypeError) as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+
 @app.post("/api/ai/chat")
 def api_ai_chat():
     d = request.get_json(force=True, silent=True) or {}

@@ -149,6 +149,88 @@ class AIProviderTests(unittest.TestCase):
             self.assertEqual(result["content"], "fallback")
             self.assertEqual(request.call_count, 2)
 
+    def test_model_catalog_uses_key_filtered_endpoint_and_groups_prices(self):
+        with mock.patch.object(pyra_ai, "_request_get_json", return_value={"data": [
+            {"id": "free-model", "pricing": {"prompt": "0", "completion": "0"}},
+            {"id": "paid-model", "pricing": {"prompt": "0.1", "completion": "0.2"}},
+        ]}) as request:
+            result = pyra_ai.fetch_models("openrouter", "secret-test")
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["free"], ["free-model"])
+        self.assertEqual(result["paid"], ["paid-model"])
+        self.assertEqual(result["counts"]["total"], 2)
+        self.assertIn("/models/user", request.call_args.args[0])
+        self.assertEqual(request.call_args.args[1]["Authorization"], "Bearer secret-test")
+        self.assertNotIn("secret-test", json.dumps(result, ensure_ascii=False))
+
+    def test_model_catalog_follows_openai_pagination(self):
+        def response(url, headers, timeout):
+            if "after=" not in url:
+                return {"data": [{"id": "one"}], "has_more": True, "last_id": "one"}
+            self.assertIn("after=one", url)
+            return {"data": [{"id": "two"}], "has_more": False}
+        with mock.patch.object(pyra_ai, "_request_get_json", side_effect=response) as request:
+            result = pyra_ai.fetch_models("openai", "secret-test")
+        self.assertEqual([m["id"] for m in result["models"]], ["one", "two"])
+        self.assertEqual(request.call_count, 2)
+        self.assertEqual(result["unclassified"], ["one", "two"])
+        with mock.patch.object(pyra_ai, "_request_get_json", side_effect=response):
+            declared = pyra_ai.fetch_models("openai", "secret-test", key_type="paid")
+        self.assertEqual(declared["paid"], ["one", "two"])
+        self.assertTrue(all(m["classificationSource"] == "key_type" for m in declared["models"]))
+
+    def test_model_catalog_uses_gemini_pricing_and_chat_capability(self):
+        catalog = {"models": [
+            {"name": "models/gemini-helium", "baseModelId": "gemini-helium",
+             "displayName": "Helium", "supportedGenerationMethods": ["generateContent"]},
+            {"name": "models/gemini-embedding-001", "baseModelId": "gemini-embedding-001",
+             "supportedGenerationMethods": ["embedContent"]},
+        ]}
+        pricing = """## Helium
+_[`gemini-helium`]_
+| Feature | Free Tier | Paid Tier |
+| Input price | Free of charge | $1.50 |
+| Output price | Free of charge | $7.50 |
+## Embedding
+_[`gemini-embedding-001`]_
+| Feature | Free Tier | Paid Tier |
+| Input price | Free of charge | $0.15 |
+"""
+        with mock.patch.object(pyra_ai, "_request_get_json", return_value=catalog), \
+             mock.patch.object(pyra_ai, "_request_get", return_value=pricing) as docs:
+            result = pyra_ai.fetch_models("gemini", "secret-test")
+        self.assertEqual(result["free"], ["gemini-helium", "gemini-embedding-001"])
+        self.assertEqual(result["paid"], [])
+        self.assertIs(result["models"][1]["supportsChat"], False)
+        self.assertEqual(docs.call_args.args[0], pyra_ai.GEMINI_PRICING_URL)
+
+    def test_model_catalog_uses_groq_explicit_prices_not_rate_limits(self):
+        catalog = {"data": [
+            {"id": "openai/gpt-oss-120b"},
+            {"id": "meta-models/muse-spark-open"},
+            {"id": "example/free-model"},
+        ]}
+        models = """| MODEL ID | PRICE |
+| OpenAI GPT OSS 120B<br>openai/gpt-oss-120b | $0.33 input |
+| Muse Spark Open Enterprise<br>meta-models/muse-spark-open | Contact Sales |
+| Free model<br>example/free-model | $0.00 input |
+"""
+        with mock.patch.object(pyra_ai, "_request_get_json", return_value=catalog), \
+             mock.patch.object(pyra_ai, "_request_get", return_value=models) as docs:
+            result = pyra_ai.fetch_models("groq", "secret-test")
+        self.assertEqual(result["free"], ["example/free-model"])
+        self.assertEqual(result["paid"], ["openai/gpt-oss-120b", "meta-models/muse-spark-open"])
+        docs.assert_called_once_with(pyra_ai.GROQ_MODELS_URL, timeout=20)
+
+    def test_model_catalog_validates_key_and_propagates_provider_errors(self):
+        with self.assertRaises(ValueError):
+            pyra_ai.fetch_models("openai", "")
+        with mock.patch.object(pyra_ai, "_request_get_json",
+                               side_effect=pyra_ai.ProviderError("bad secret-test", 401)):
+            with self.assertRaises(pyra_ai.ProviderError) as caught:
+                pyra_ai.fetch_models("openai", "secret-test")
+            self.assertEqual(caught.exception.status, 401)
+
 
 class DesktopAIEndpointTests(unittest.TestCase):
     def setUp(self):
@@ -209,6 +291,39 @@ class DesktopAIEndpointTests(unittest.TestCase):
             self.client.post("/api/ai/approve", json={"approval_id": approval, "confirmed": True})
             execute.assert_called_once_with("my_workspace", "install_package", {"packages": ["requests"]})
 
+    def test_models_endpoint_passes_key_once_and_never_returns_it(self):
+        result = {"ok": True, "provider": "openrouter", "models": [], "free": [], "paid": []}
+        with mock.patch.object(self.server.pyra_ai, "fetch_models", return_value=result) as fetch:
+            response = self.client.post("/api/ai/models", json={
+                "provider": "openrouter", "apiKey": "secret-test", "keyType": "free"})
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("secret-test", response.get_data(as_text=True))
+        fetch.assert_called_once_with("openrouter", "secret-test", "free")
+
+    def test_models_endpoint_integrates_catalog_and_groups_response(self):
+        catalog = {"data": [
+            {"id": "vendor/free", "pricing": {"prompt": "0", "completion": "0"}},
+            {"id": "vendor/paid", "pricing": {"prompt": "1", "completion": "2"}},
+        ]}
+        with mock.patch.object(self.server.pyra_ai, "_request_get_json", return_value=catalog) as request:
+            response = self.client.post("/api/ai/models", json={
+                "provider": "openrouter", "apiKey": "secret-test"})
+        self.assertEqual(response.status_code, 200)
+        body = response.get_json()
+        self.assertEqual(body["free"], ["vendor/free"])
+        self.assertEqual(body["paid"], ["vendor/paid"])
+        self.assertIn("/models/user", request.call_args.args[0])
+        self.assertNotIn("secret-test", response.get_data(as_text=True))
+
+    def test_models_endpoint_redacts_provider_error(self):
+        with mock.patch.object(self.server.pyra_ai, "fetch_models",
+                               side_effect=pyra_ai.ProviderError("bad secret-test", 401)):
+            response = self.client.post("/api/ai/models", json={
+                "provider": "openrouter", "apiKey": "secret-test"})
+        self.assertEqual(response.status_code, 502)
+        self.assertNotIn("secret-test", response.get_data(as_text=True))
+        self.assertIn("[redacted]", response.get_json()["error"])
+
     def test_chat_uses_mock_and_does_not_return_key(self):
         with mock.patch.object(self.server.pyra_ai, "call_provider", return_value={"role": "assistant", "content": "ok", "tool_calls": []}) as call:
             response = self.client.post("/api/ai/chat", json={"provider": "openai", "model": "m", "apiKey": "secret-test",
@@ -235,6 +350,10 @@ class AIAssetTests(unittest.TestCase):
             for marker in ('id="btnAI"', 'id="aiSettingsCard"', '/static/ai.js', '/static/ai.css'):
                 self.assertIn(marker, desktop)
                 self.assertIn(marker, embedded)
+            with open(os.path.join(ROOT, "static", "ai.js"), encoding="utf-8") as handle:
+                script = handle.read()
+            for marker in ('data-ai-fetch-models', 'جلب المودلات', '/api/ai/models', 'مجانية', 'مدفوعة'):
+                self.assertIn(marker, script)
 
 
 class AndroidAIEndpointTests(unittest.TestCase):
@@ -287,6 +406,16 @@ class AndroidAIEndpointTests(unittest.TestCase):
             payload, status = self.android._ai_approve_payload({"approval_id": payload["approval_id"], "confirmed": True})
             self.assertEqual(status, 200)
             execute.assert_called_once_with("my_workspace", "write_file", {"path": "android.py", "content": "print(1)"})
+
+    def test_android_models_payload_uses_shared_catalog(self):
+        result = {"ok": True, "provider": "groq", "models": [], "free": [], "paid": []}
+        with mock.patch.object(self.android.pyra_ai, "fetch_models", return_value=result) as fetch:
+            payload, status = self.android._ai_models_payload({
+                "provider": "groq", "apiKey": "secret-test", "keyType": "paid"})
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["ok"])
+        self.assertNotIn("secret-test", json.dumps(payload))
+        fetch.assert_called_once_with("groq", "secret-test", "paid")
 
 
 if __name__ == "__main__":

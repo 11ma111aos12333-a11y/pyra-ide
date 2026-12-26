@@ -6,6 +6,7 @@ workspace; sensitive tools are gated by ApprovalManager before their handler run
 """
 
 import json
+import math
 import os
 import re
 import secrets
@@ -789,3 +790,551 @@ def call_provider(provider, model, api_key, messages, system_extra="", timeout=4
                 raise
             return _openai_call(config["chat_url"], model, api_key, system, messages, timeout)
     return _openai_call(config["url"], model, api_key, system, messages, timeout)
+
+
+# ───────────────────────── جلب المودلات عبر الإنترنت ─────────────────────────
+# The model list is always requested from the provider with the user's key.  The
+# public OpenRouter catalog is used only as a source of price metadata, never as
+# a substitute for the key-filtered catalog.  Pricing documentation is public;
+# no API key is sent to it.
+MODEL_CATALOG_URLS = {
+    "openrouter": "https://openrouter.ai/api/v1/models/user?output_modalities=all",
+    "gemini": "https://generativelanguage.googleapis.com/v1beta/models",
+    "openai": "https://api.openai.com/v1/models?limit=10000",
+    "groq": "https://api.groq.com/openai/v1/models",
+    "grok": "https://api.grok.com/v1/models",
+}
+OPENROUTER_PUBLIC_CATALOG_URL = "https://openrouter.ai/api/v1/models?output_modalities=all"
+GROK_CATALOG_FALLBACK_URL = "https://api.x.ai/v1/models"
+GEMINI_PRICING_URL = "https://ai.google.dev/gemini-api/docs/pricing.md"
+GROQ_MODELS_URL = "https://console.groq.com/docs/models.md"
+GROK_PRICING_URL = "https://docs.x.ai/developers/pricing.md"
+MAX_CATALOG_BYTES = 8 * 1024 * 1024
+MAX_CATALOG_PAGES = 100
+
+
+def _catalog_secret(headers):
+    headers = headers or {}
+    authorization = str(headers.get("Authorization") or "")
+    if authorization.startswith("Bearer "):
+        return authorization[7:]
+    return str(headers.get("x-goog-api-key") or "")
+
+
+def _safe_catalog_text(value, secret):
+    text = str(value or "فشل طلب المزود").strip()
+    if secret:
+        text = text.replace(secret, "[redacted]")
+        try:
+            text = text.replace(urllib.parse.quote(secret, safe=""), "[redacted]")
+        except Exception:
+            pass
+    return text[:1600]
+
+
+def _request_get(url, headers=None, timeout=30):
+    """GET with the same credential redaction as the chat request helper."""
+    headers = dict(headers or {})
+    secret = _catalog_secret(headers)
+    request = urllib.request.Request(url, method="GET", headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            raw = response.read(MAX_CATALOG_BYTES + 1)
+            if len(raw) > MAX_CATALOG_BYTES:
+                raise ProviderError("استجابة المزود كبيرة جدًا", 0)
+            return raw.decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        try:
+            raw = exc.read(MAX_CATALOG_BYTES + 1)
+        except Exception:
+            raw = b""
+        message = ""
+        try:
+            data = json.loads(raw.decode("utf-8", errors="replace"))
+            error = data.get("error") if isinstance(data, dict) else None
+            if isinstance(error, dict):
+                message = error.get("message") or ""
+            elif isinstance(error, str):
+                message = error
+        except Exception:
+            message = ""
+        if not message:
+            message = raw.decode("utf-8", errors="replace").strip()
+        if not message:
+            message = "فشل طلب المزود (HTTP %s)" % exc.code
+        raise ProviderError(_safe_catalog_text(message, secret), exc.code)
+    except ProviderError:
+        raise
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise ProviderError(_safe_catalog_text("تعذّر الاتصال بالمزود: %s" % exc, secret), 0)
+
+
+def _request_get_json(url, headers=None, timeout=30):
+    text = _request_get(url, headers, timeout)
+    try:
+        data = json.loads(text)
+    except Exception:
+        raise ProviderError("استجابة المزود ليست JSON صالحًا", 0)
+    if not isinstance(data, dict):
+        raise ProviderError("استجابة المزود ليست كائنًا صالحًا", 0)
+    return data
+
+
+def _catalog_headers(provider, api_key):
+    if provider == "gemini":
+        return {"x-goog-api-key": api_key}
+    return {"Authorization": "Bearer " + api_key}
+
+
+def _catalog_items(data):
+    items = data.get("data")
+    if items is None:
+        items = data.get("models")
+    if not isinstance(items, list):
+        raise ProviderError("المزود لم يعِد قائمة موديلات صالحة", 0)
+    return items
+
+
+def _fetch_openai_catalog(api_key, timeout):
+    """Follow OpenAI's after/has_more pagination instead of showing one page."""
+    after = None
+    seen_after = set()
+    items = []
+    for _ in range(MAX_CATALOG_PAGES):
+        url = MODEL_CATALOG_URLS["openai"]
+        if after:
+            url += "&after=" + urllib.parse.quote(str(after), safe="")
+        data = _request_get_json(url, {"Authorization": "Bearer " + api_key}, timeout)
+        page = _catalog_items(data)
+        items.extend(page)
+        if len(items) > 100000:
+            raise ProviderError("قائمة الموديلات كبيرة جدًا", 0)
+        if not data.get("has_more"):
+            return {"data": items}
+        next_after = data.get("last_id")
+        if not next_after and page and isinstance(page[-1], dict):
+            next_after = page[-1].get("id")
+        if not next_after or str(next_after) in seen_after:
+            raise ProviderError("ترقيم صفحات الموديلات غير صالح", 0)
+        seen_after.add(str(next_after))
+        after = next_after
+    raise ProviderError("وصلت إلى حد صفحات الموديلات", 0)
+
+
+def _fetch_openrouter_catalog(api_key, timeout):
+    """Fetch the key-filtered catalog, including all output modalities."""
+    offset = 0
+    items = []
+    previous_signature = None
+    for _ in range(MAX_CATALOG_PAGES):
+        url = MODEL_CATALOG_URLS["openrouter"] + "&offset=%d&limit=1000" % offset
+        data = _request_get_json(url, {"Authorization": "Bearer " + api_key}, timeout)
+        page = _catalog_items(data)
+        items.extend(page)
+        if len(page) < 1000:
+            return {"data": items}
+        signature = (len(page), str(page[0].get("id") if page and isinstance(page[0], dict) else ""),
+                     str(page[-1].get("id") if page and isinstance(page[-1], dict) else ""))
+        if signature == previous_signature:
+            raise ProviderError("ترقيم صفحات OpenRouter غير صالح", 0)
+        previous_signature = signature
+        offset += len(page)
+        if offset > 100000:
+            raise ProviderError("قائمة الموديلات كبيرة جدًا", 0)
+    raise ProviderError("وصلت إلى حد صفحات الموديلات", 0)
+
+
+def _fetch_catalog(provider, api_key, timeout):
+    if provider == "openrouter":
+        return _fetch_openrouter_catalog(api_key, timeout)
+    if provider == "openai":
+        return _fetch_openai_catalog(api_key, timeout)
+    url = MODEL_CATALOG_URLS[provider]
+    headers = _catalog_headers(provider, api_key)
+    if provider == "grok":
+        try:
+            return _request_get_json(url, headers, timeout)
+        except ProviderError as exc:
+            # xAI has used both api.grok.com and api.x.ai for compatible APIs.
+            if exc.status not in (404, 405):
+                raise
+            return _request_get_json(GROK_CATALOG_FALLBACK_URL, headers, timeout)
+    return _request_get_json(url, headers, timeout)
+
+
+def _price_number(value):
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = float(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _is_price_key(key):
+    low = str(key).lower()
+    if low in {"min_prompt_tokens", "max_prompt_tokens", "min_completion_tokens", "max_completion_tokens"}:
+        return False
+    return (low in {"prompt", "completion", "input", "output", "request", "image", "web_search"}
+            or "price" in low or low.startswith("cached_")
+            or "cache_read" in low or "cache_write" in low)
+
+
+def _price_values(value, key=""):
+    """Yield numeric price leaves, excluding context/window thresholds."""
+    if isinstance(value, dict):
+        for child_key, child in value.items():
+            if child_key in {"overrides", "pricing"}:
+                yield from _price_values(child, child_key)
+            elif _is_price_key(child_key):
+                number = _price_number(child)
+                if number is not None:
+                    yield number
+                elif isinstance(child, (dict, list)):
+                    yield from _price_values(child, child_key)
+    elif isinstance(value, list):
+        for child in value:
+            yield from _price_values(child, key)
+    elif key and _is_price_key(key):
+        number = _price_number(value)
+        if number is not None:
+            yield number
+
+
+def _category_from_prices(values, allow_zero_free=False):
+    values = list(values)
+    if not values:
+        return None
+    if any(value < 0 for value in values):
+        # OpenRouter uses -1 for dynamic routers whose final price is unknown.
+        return "unknown"
+    if any(value > 0 for value in values):
+        return "paid"
+    # A zero in an unrelated optional modality is not proof of a free model.
+    # OpenRouter explicitly documents zero prompt/completion prices as free.
+    return "free" if allow_zero_free else None
+
+
+def _price_category(raw, provider):
+    if not isinstance(raw, dict):
+        return None, ""
+    for key in ("is_free", "free"):
+        if isinstance(raw.get(key), bool):
+            return ("free" if raw[key] else "paid"), "provider_response"
+    free_tier = raw.get("free_tier")
+    if isinstance(free_tier, bool):
+        return ("free" if free_tier else "paid"), "provider_response"
+    if isinstance(free_tier, str):
+        low = free_tier.strip().lower()
+        if low in {"free", "true", "yes", "available"}:
+            return "free", "provider_response"
+        if low in {"paid", "false", "no", "not_available", "unavailable"}:
+            return "paid", "provider_response"
+    if provider == "openrouter":
+        values = _price_values(raw.get("pricing") or {})
+        category = _category_from_prices(values, allow_zero_free=True)
+    else:
+        values = _price_values(raw)
+        category = _category_from_prices(values)
+    return category, ("provider_response" if category else "")
+
+
+def _model_identifier(raw, provider):
+    if not isinstance(raw, dict):
+        return ""
+    value = raw.get("id") or raw.get("baseModelId") or raw.get("name") or ""
+    value = str(value or "").strip()
+    if provider == "gemini" and value.startswith("models/"):
+        value = value[len("models/"):]
+    return value[:200]
+
+
+def _supports_chat(provider, raw):
+    if not isinstance(raw, dict):
+        return None
+    methods = raw.get("supportedGenerationMethods")
+    if isinstance(methods, list):
+        return "generateContent" in methods
+    endpoints = raw.get("endpoints")
+    if isinstance(endpoints, list):
+        return any(str(endpoint).rstrip("/").endswith(("/chat/completions", "/responses"))
+                   for endpoint in endpoints)
+    modalities = raw.get("output_modalities")
+    if isinstance(modalities, list) and modalities:
+        return "text" in modalities
+    return None
+
+
+def _normalise_catalog_model(raw, provider):
+    model_id = _model_identifier(raw, provider)
+    if not model_id or not isinstance(raw, dict):
+        return None
+    name = raw.get("displayName") or raw.get("name") or model_id
+    if provider == "gemini" and str(name).startswith("models/"):
+        name = model_id
+    name = str(name)[:240]
+    aliases = []
+    for alias in raw.get("aliases") or []:
+        if isinstance(alias, str) and alias.strip():
+            aliases.append(alias.strip()[:200])
+    context = raw.get("context_length")
+    if context is None:
+        context = raw.get("inputTokenLimit")
+    output = raw.get("outputTokenLimit")
+    item = {
+        "id": model_id,
+        "name": name,
+        "category": "unknown",
+        "classificationSource": "unknown",
+        "supportsChat": _supports_chat(provider, raw),
+        "aliases": aliases[:12],
+    }
+    if isinstance(context, (int, float)) and not isinstance(context, bool):
+        item["contextLength"] = int(context)
+    if isinstance(output, (int, float)) and not isinstance(output, bool):
+        item["maxOutputTokens"] = int(output)
+    description = raw.get("description")
+    if isinstance(description, str) and description.strip():
+        item["description"] = description.strip()[:500]
+    return item
+
+
+def _ids_in_text(text, model_ids):
+    return [model_id for model_id in model_ids if model_id and model_id in text]
+
+
+def _parse_gemini_pricing(text, model_ids):
+    """Read the official Free Tier column from Gemini's Markdown pricing page.
+
+    Only generation input/output meters decide whether a model has a free tier.
+    Grounding, caching, and other add-on meters do not make the model itself paid.
+    """
+    result = {}
+    for section in re.split(r"(?m)^##\s+", text or ""):
+        ids = _ids_in_text(section, model_ids)
+        if not ids:
+            continue
+        statuses = []
+        for line in section.splitlines():
+            if not line.lstrip().startswith("|"):
+                continue
+            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            if len(cells) < 2 or "price" not in cells[0].lower():
+                continue
+            meter = cells[0].lower()
+            if not any(word in meter for word in ("input", "output", "thinking")):
+                continue
+            free_cell = cells[1].lower()
+            if "not available" in free_cell or "unavailable" in free_cell:
+                statuses.append("paid")
+            elif "free of charge" in free_cell:
+                statuses.append("free")
+        if not statuses:
+            continue
+        # A core meter unavailable on the free tier means the model is paid;
+        # otherwise an explicitly free core meter is enough for the free group.
+        category = "paid" if "paid" in statuses else "free"
+        for model_id in ids:
+            result[model_id] = category
+    return result
+
+
+def _table_cells(line):
+    if not line.lstrip().startswith("|"):
+        return []
+    return [cell.strip() for cell in line.strip().strip("|").split("|")]
+
+
+def _model_in_cell(model_id, cell):
+    if not model_id or model_id not in cell:
+        return False
+    # Do not match a shorter ID inside a longer model identifier.
+    start = cell.find(model_id)
+    end = start + len(model_id)
+    return end == len(cell) or not (cell[end].isalnum() or cell[end] in "_.-")
+
+
+def _parse_groq_pricing(models_text, model_ids):
+    """Extract only explicit prices from Groq's model table.
+
+    Rate-limit tables are deliberately not consulted: a rate limit is not a
+    free/paid entitlement. Contact Sales is a paid/enterprise sales route, not
+    evidence of a free model.
+    """
+    free = set()
+    paid = set()
+    for line in (models_text or "").splitlines():
+        cells = _table_cells(line)
+        if not cells:
+            continue
+        first = cells[0].replace("`", "")
+        low = re.sub(r"\s+", "", line.lower())
+        prices = [float(value) for value in re.findall(r"\$\s*([0-9]+(?:\.[0-9]+)?)", line)]
+        for model_id in model_ids:
+            if not _model_in_cell(model_id, first):
+                continue
+            if "contactsales" in low:
+                paid.add(model_id)
+            elif prices:
+                if any(value > 0 for value in prices):
+                    paid.add(model_id)
+                else:
+                    free.add(model_id)
+    return free, paid
+
+
+def _parse_dollar_pricing(text, model_ids):
+    """Read explicit per-model rows from xAI's public pricing table."""
+    result = {}
+    for line in (text or "").splitlines():
+        cells = _table_cells(line)
+        if not cells:
+            continue
+        first = cells[0].replace("`", "")
+        prices = [float(value) for value in re.findall(r"\$\s*([0-9]+(?:\.[0-9]+)?)", line)]
+        for model_id in model_ids:
+            if not _model_in_cell(model_id, first):
+                continue
+            if prices:
+                result[model_id] = "paid" if any(value > 0 for value in prices) else "free"
+    return result
+
+
+def _metadata_category(model_id, metadata):
+    # Never infer a price from a similarly named model or a different variant.
+    return metadata.get(model_id)
+
+
+def _pricing_metadata(provider, model_ids, timeout):
+    """Return public price classifications and non-fatal warning messages."""
+    metadata = {}
+    warnings = []
+    if provider == "gemini":
+        try:
+            text = _request_get(GEMINI_PRICING_URL, timeout=min(timeout, 20))
+            metadata = _parse_gemini_pricing(text, model_ids)
+        except ProviderError:
+            warnings.append("تعذّر جلب جدول تسعير Gemini؛ قد تبقى بعض الموديلات غير مصنفة.")
+    elif provider == "groq":
+        try:
+            models_text = _request_get(GROQ_MODELS_URL, timeout=min(timeout, 20))
+            free_ids, paid_ids = _parse_groq_pricing(models_text, model_ids)
+        except ProviderError:
+            warnings.append("تعذّر جلب جدول تسعير Groq؛ قد تبقى بعض الموديلات غير مصنفة.")
+        else:
+            for model_id in model_ids:
+                if model_id in free_ids:
+                    metadata[model_id] = "free"
+                elif model_id in paid_ids:
+                    metadata[model_id] = "paid"
+    elif provider == "openrouter":
+        # This request supplies prices only.  The model IDs still come exclusively
+        # from the authenticated /models/user request above.
+        try:
+            data = _request_get_json(OPENROUTER_PUBLIC_CATALOG_URL, timeout=min(timeout, 20))
+            for raw in _catalog_items(data):
+                model_id = _model_identifier(raw, provider)
+                category, _source = _price_category(raw, provider)
+                if model_id and category:
+                    metadata[model_id] = category
+                    if isinstance(raw, dict):
+                        for alias in raw.get("aliases") or []:
+                            if isinstance(alias, str) and alias.strip():
+                                metadata[alias.strip()] = category
+        except ProviderError:
+            warnings.append("تعذّر جلب أسعار OpenRouter؛ قد تبقى بعض الموديلات غير مصنفة.")
+    elif provider == "grok":
+        try:
+            text = _request_get(GROK_PRICING_URL, timeout=min(timeout, 20))
+            metadata = _parse_dollar_pricing(text, model_ids)
+        except ProviderError:
+            warnings.append("تعذّر جلب جدول تسعير Grok؛ قد تبقى بعض الموديلات غير مصنفة.")
+    return metadata, warnings
+
+
+def fetch_models(provider, api_key, key_type="auto", timeout=30):
+    """Return the provider's live catalog grouped by free/paid price class.
+
+    `key_type` is an explicit user declaration for providers whose API does not
+    expose account tier.  It is used only when no price metadata is available;
+    it never becomes part of a stored setting on the server.
+    """
+    provider = str(provider or "").strip()
+    api_key = str(api_key or "").strip()
+    key_type = str(key_type or "auto").strip().lower()
+    if provider not in PROVIDERS:
+        raise ValueError("مزود غير معروف")
+    if not api_key:
+        raise ValueError("أدخل مفتاح API قبل جلب المودلات")
+    if len(api_key) > 4096:
+        raise ValueError("مفتاح API طويل جدًا")
+    if key_type not in {"auto", "free", "paid"}:
+        raise ValueError("نوع المفتاح غير صالح")
+    try:
+        timeout = max(5, min(60, int(timeout)))
+    except (TypeError, ValueError):
+        timeout = 30
+    raw_data = _fetch_catalog(provider, api_key, timeout)
+    raw_items = _catalog_items(raw_data)
+    models = []
+    raw_by_id = {}
+    seen = set()
+    for raw in raw_items:
+        item = _normalise_catalog_model(raw, provider)
+        if not item or item["id"] in seen:
+            continue
+        seen.add(item["id"])
+        models.append(item)
+        raw_by_id[item["id"]] = raw
+    model_ids = [item["id"] for item in models]
+    needs_pricing = any(item["category"] == "unknown" for item in models)
+    # Read prices from the provider response first; only missing classifications
+    # require an additional public documentation request.
+    for item in models:
+        category, source = _price_category(raw_by_id[item["id"]], provider)
+        if category:
+            item["category"] = category
+            item["classificationSource"] = source
+    needs_pricing = any(item["classificationSource"] == "unknown" for item in models)
+    warnings = []
+    metadata = {}
+    if needs_pricing and provider in {"gemini", "groq", "openrouter", "grok"}:
+        metadata, warnings = _pricing_metadata(provider, model_ids, timeout)
+    for item in models:
+        if item["classificationSource"] == "unknown":
+            category = _metadata_category(item["id"], metadata)
+            if category:
+                item["category"] = category
+                item["classificationSource"] = "pricing_docs"
+        if item["classificationSource"] == "unknown":
+            if key_type in {"free", "paid"}:
+                item["category"] = key_type
+                item["classificationSource"] = "key_type"
+            else:
+                item["category"] = "unknown"
+                item["classificationSource"] = "unknown"
+    free = [item["id"] for item in models if item["category"] == "free"]
+    paid = [item["id"] for item in models if item["category"] == "paid"]
+    unclassified = [item["id"] for item in models if item["category"] == "unknown"]
+    if unclassified:
+        if key_type == "auto":
+            warnings.append("بعض الموديلات لم يتوفر لها تصنيف موثوق؛ اختر نوع المفتاح واعد الجلب.")
+        else:
+            warnings.append("بعض الموديلات بقيت غير مصنفة رغم تحديد نوع المفتاح؛ لا نفترض سعرها.")
+    if not models:
+        warnings.append("المزود استجاب لكن قائمة الموديلات فارغة.")
+    return {
+        "ok": True,
+        "provider": provider,
+        "providerName": PROVIDERS[provider]["name"],
+        "keyType": key_type,
+        "source": "online_provider_api",
+        "models": models,
+        "free": free,
+        "paid": paid,
+        "unclassified": unclassified,
+        "counts": {"total": len(models), "free": len(free), "paid": len(paid),
+                   "unclassified": len(unclassified)},
+        "warnings": warnings,
+    }

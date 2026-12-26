@@ -26,7 +26,7 @@
   const state = {
     providers: FALLBACK_PROVIDERS.slice(), settings: null, chats: [], current: null,
     busy: false, run: 0, pendingApproval: null, els: {}, initialized: false,
-    providersLoaded: false
+    providersLoaded: false, catalog: null, catalogBusy: false, catalogRun: 0
   };
 
   function qs(selector, root) { return (root || document).querySelector(selector); }
@@ -48,7 +48,7 @@
   function providerById(id) { return state.providers.find(p => p.id === id) || FALLBACK_PROVIDERS[0]; }
   function defaultSettings() {
     const p = FALLBACK_PROVIDERS[0];
-    return {provider:p.id, model:p.default_model, apiKeys:{}};
+    return {provider:p.id, model:p.default_model, apiKeys:{}, keyTypes:{}};
   }
   function loadSettings() {
     try {
@@ -56,8 +56,14 @@
       if (raw && typeof raw === 'object') {
         const base = defaultSettings();
         const provider = FALLBACK_PROVIDERS.some(p => p.id === raw.provider) ? raw.provider : base.provider;
+        const keyTypes = {};
+        if (raw.keyTypes && typeof raw.keyTypes === 'object') {
+          Object.keys(raw.keyTypes).forEach(id => {
+            if (['auto','free','paid'].includes(String(raw.keyTypes[id]))) keyTypes[id] = String(raw.keyTypes[id]);
+          });
+        }
         return {provider, model:String(raw.model || providerById(provider).default_model || ''),
-          apiKeys:raw.apiKeys && typeof raw.apiKeys === 'object' ? raw.apiKeys : {}};
+          apiKeys:raw.apiKeys && typeof raw.apiKeys === 'object' ? raw.apiKeys : {}, keyTypes};
       }
     } catch (_) {}
     return defaultSettings();
@@ -136,15 +142,16 @@
     return state.providers.map(p => '<a href="' + esc(safeUrl(p.key_url)) + '" target="_blank" rel="noopener noreferrer">' + esc(p.name) + ' · مفتاح API</a>').join('');
   }
   function configMarkup() {
-    const s = state.settings;
     const options = providerOptionsMarkup();
     const links = providerLinksMarkup();
     return '<div class="ai-config-grid">' +
       '<label>المزود<select data-ai-field="provider">' + options + '</select></label>' +
-      '<label>معرّف النموذج<input data-ai-field="model" dir="ltr" spellcheck="false" placeholder="مثال: openai/gpt-4o-mini"></label>' +
+      '<label>نوع المفتاح<select data-ai-field="keyType"><option value="auto">تلقائي (حسب بيانات المزود)</option><option value="free">مجاني</option><option value="paid">مدفوع</option></select></label>' +
+      '<label class="ai-full">معرّف النموذج<input data-ai-field="model" dir="ltr" spellcheck="false" placeholder="مثال: openai/gpt-4o-mini"></label>' +
       '<label class="ai-full">مفتاح API لهذا المزود<div class="ai-key-wrap"><input data-ai-field="apiKey" type="password" dir="ltr" autocomplete="off" spellcheck="false" placeholder="يُحفظ على هذا الجهاز فقط"><button type="button" class="ai-key-toggle" data-ai-toggle-key title="إظهار/إخفاء المفتاح">👁</button></div></label>' +
-      '<div class="ai-config-actions"><button type="button" class="btn btn-run" data-ai-save>حفظ محلي</button><button type="button" class="btn" data-ai-clear>مسح مفتاح المزود</button></div>' +
-      '<p class="ai-privacy">المفتاح يبقى في التخزين المحلي للمتصفح/التطبيق. يُرسل مؤقتًا مع طلب المزود فقط ولا يُحفظ في المحادثات أو سجل الخادم.</p>' +
+      '<div class="ai-config-actions"><button type="button" class="btn btn-run" data-ai-fetch-models>جلب المودلات</button><button type="button" class="btn btn-run" data-ai-save>حفظ محلي</button><button type="button" class="btn" data-ai-clear>مسح مفتاح المزود</button></div>' +
+      '<div class="ai-model-results" data-ai-model-results aria-live="polite" hidden></div>' +
+      '<p class="ai-privacy">المفتاح يبقى في التخزين المحلي للمتصفح/التطبيق. يُرسل مؤقتًا مع طلب المزود فقط ولا يُحفظ في المحادثات أو سجل الخادم. نوع المفتاح يُستخدم للتصنيف عند غياب بيانات التسعير.</p>' +
       '<div class="ai-provider-links">' + links + '</div></div>';
   }
   function syncConfigFields() {
@@ -153,9 +160,11 @@
       const provider = container.querySelector('[data-ai-field="provider"]');
       const model = container.querySelector('[data-ai-field="model"]');
       const key = container.querySelector('[data-ai-field="apiKey"]');
+      const keyType = container.querySelector('[data-ai-field="keyType"]');
       if (provider) provider.value = s.provider;
       if (model) model.value = s.model || '';
       if (key) key.value = (s.apiKeys && s.apiKeys[s.provider]) || '';
+      if (keyType) keyType.value = (s.keyTypes && s.keyTypes[s.provider]) || 'auto';
     });
     const p = providerById(s.provider);
     if (state.els.providerLabel) state.els.providerLabel.textContent = p.name + ' · ' + (s.model || 'نموذج غير محدد');
@@ -163,6 +172,120 @@
   function renderConfig() {
     qsa('[data-ai-config]').forEach(container => { container.innerHTML = configMarkup(); });
     syncConfigFields();
+    renderModelResults();
+  }
+  function invalidateCatalog() {
+    state.catalogRun += 1;
+    state.catalogBusy = false;
+    state.catalog = null;
+    qsa('[data-ai-fetch-models]').forEach(button => { button.disabled = false; });
+    renderModelResults();
+  }
+  function renderModelResults() {
+    qsa('[data-ai-model-results]', document).forEach(container => {
+      container.innerHTML = '';
+      const catalog = state.catalog;
+      if (!state.settings || !catalog || catalog.provider !== state.settings.provider) {
+        container.hidden = true;
+        return;
+      }
+      container.hidden = false;
+      const provider = providerById(catalog.provider);
+      const head = document.createElement('div'); head.className = 'ai-model-results-head';
+      const title = document.createElement('strong'); title.textContent = 'المودلات المتاحة · ' + (catalog.providerName || provider.name);
+      head.appendChild(title); container.appendChild(head);
+      const note = document.createElement('p'); note.className = 'ai-model-note';
+      const typeLabels = {auto:'تلقائي', free:'مجاني', paid:'مدفوع'};
+      note.textContent = 'المصدر: واجهة ' + (catalog.providerName || provider.name) + ' على الإنترنت · نوع المفتاح: ' + (typeLabels[catalog.keyType] || 'تلقائي');
+      container.appendChild(note);
+      if (catalog.loading || state.catalogBusy) {
+        const loading = document.createElement('div'); loading.className = 'ai-model-loading';
+        loading.innerHTML = '<span class="ai-spinner"></span><span>جارٍ جلب المودلات من المزود…</span>';
+        container.appendChild(loading); return;
+      }
+      if (catalog.error) {
+        const error = document.createElement('div'); error.className = 'ai-model-error'; error.textContent = catalog.error;
+        container.appendChild(error); return;
+      }
+      const models = Array.isArray(catalog.models) ? catalog.models : [];
+      if (models.some(model => model.classificationSource === 'key_type')) {
+        const keyNote = document.createElement('p'); keyNote.className = 'ai-model-note';
+        keyNote.textContent = 'الموديلات التي لم يحدد المزود سعرها صُنفت وفق نوع المفتاح الذي اخترته.';
+        container.appendChild(keyNote);
+      }
+      (catalog.warnings || []).forEach(warning => {
+        const item = document.createElement('p'); item.className = 'ai-model-warning'; item.textContent = warning;
+        container.appendChild(item);
+      });
+      [
+        {key:'free', title:'مجانية'},
+        {key:'paid', title:'مدفوعة'},
+        {key:'unknown', title:'غير مصنفة'}
+      ].forEach(group => {
+        const items = models.filter(model => model.category === group.key);
+        if (group.key === 'unknown' && !items.length) return;
+        const section = document.createElement('section'); section.className = 'ai-model-group ' + group.key;
+        const heading = document.createElement('h4'); heading.textContent = group.title + ' (' + items.length + ')';
+        section.appendChild(heading);
+        if (!items.length) {
+          const empty = document.createElement('p'); empty.className = 'ai-model-empty'; empty.textContent = 'لا توجد موديلات في هذه المجموعة.';
+          section.appendChild(empty);
+        } else {
+          const list = document.createElement('div'); list.className = 'ai-model-list';
+          items.forEach(model => {
+            const button = document.createElement('button'); button.type = 'button'; button.className = 'ai-model-item';
+            button.setAttribute('data-ai-model-id', model.id);
+            button.disabled = model.supportsChat === false;
+            button.title = model.supportsChat === false ? 'هذا النموذج غير مدعوم بواجهة المحادثة' : 'اختيار ' + model.id;
+            const id = document.createElement('span'); id.className = 'ai-model-id'; id.dir = 'ltr'; id.textContent = model.id;
+            button.appendChild(id);
+            if (model.name && model.name !== model.id) {
+              const name = document.createElement('span'); name.className = 'ai-model-name'; name.textContent = model.name;
+              button.appendChild(name);
+            }
+            if (model.supportsChat === false) {
+              const unsupported = document.createElement('small'); unsupported.textContent = 'غير مدعوم للمحادثة';
+              button.appendChild(unsupported);
+            }
+            list.appendChild(button);
+          });
+          section.appendChild(list);
+        }
+        container.appendChild(section);
+      });
+    });
+  }
+  async function fetchModels() {
+    if (state.catalogBusy || !state.settings) return;
+    const settings = state.settings;
+    const provider = settings.provider;
+    const apiKey = (settings.apiKeys && settings.apiKeys[provider]) || '';
+    if (!apiKey) {
+      openChat();
+      openConfig(true);
+      toast('err', 'مفتاح API مطلوب', 'أدخل مفتاح ' + providerById(provider).name + ' ثم اضغط جلب المودلات.');
+      return;
+    }
+    const keyType = (settings.keyTypes && settings.keyTypes[provider]) || 'auto';
+    const run = ++state.catalogRun;
+    state.catalogBusy = true;
+    state.catalog = {provider, loading:true, keyType};
+    qsa('[data-ai-fetch-models]').forEach(button => { button.disabled = true; });
+    renderModelResults();
+    try {
+      const data = await aiRequest('/api/ai/models', {provider, apiKey, keyType});
+      if (run !== state.catalogRun) return;
+      if (!data.ok) throw new Error(data.error || 'لم تنجح عملية جلب المودلات');
+      state.catalog = Object.assign({provider}, data);
+    } catch (error) {
+      if (run === state.catalogRun) state.catalog = {provider, error:String(error.message || error)};
+    } finally {
+      if (run === state.catalogRun) {
+        state.catalogBusy = false;
+        qsa('[data-ai-fetch-models]').forEach(button => { button.disabled = false; });
+        renderModelResults();
+      }
+    }
   }
   function bindConfig(container) {
     container.addEventListener('input', event => {
@@ -174,14 +297,29 @@
         if (!state.settings.model || state.settings.model === providerById(old).default_model) {
           state.settings.model = providerById(state.settings.provider).default_model || '';
         }
-        renderConfig();
+        invalidateCatalog(); renderConfig();
       } else if (field === 'apiKey') {
         state.settings.apiKeys = state.settings.apiKeys || {};
         state.settings.apiKeys[state.settings.provider] = event.target.value;
+        invalidateCatalog();
+      } else if (field === 'keyType') {
+        state.settings.keyTypes = state.settings.keyTypes || {};
+        state.settings.keyTypes[state.settings.provider] = event.target.value;
+        invalidateCatalog();
       } else if (field === 'model') state.settings.model = event.target.value;
     });
     container.addEventListener('change', event => {
-      if (event.target && event.target.getAttribute('data-ai-field') === 'provider') renderConfig();
+      const field = event.target && event.target.getAttribute('data-ai-field');
+      if (field === 'provider') renderConfig();
+      if (field === 'keyType' && state.settings) {
+        const value = event.target.value;
+        const current = (state.settings.keyTypes && state.settings.keyTypes[state.settings.provider]) || 'auto';
+        if (value !== current) {
+          state.settings.keyTypes = state.settings.keyTypes || {};
+          state.settings.keyTypes[state.settings.provider] = value;
+          invalidateCatalog();
+        }
+      }
     });
     container.addEventListener('click', async event => {
       const toggle = event.target.closest('[data-ai-toggle-key]');
@@ -190,6 +328,16 @@
         if (input) input.type = input.type === 'password' ? 'text' : 'password';
         return;
       }
+      const modelButton = event.target.closest('[data-ai-model-id]');
+      if (modelButton) {
+        const id = modelButton.getAttribute('data-ai-model-id');
+        const model = (state.catalog && state.catalog.models || []).find(item => item.id === id);
+        if (!model || model.supportsChat === false) { toast('err', 'النموذج غير متاح للمحادثة', 'اختر نموذجًا يدعم GenerateContent/Chat Completions.'); return; }
+        state.settings.model = id; syncConfigFields();
+        toast('ok', 'تم اختيار النموذج', 'اضغط حفظ محلي لتثبيت الاختيار.');
+        return;
+      }
+      if (event.target.closest('[data-ai-fetch-models]')) { await fetchModels(); return; }
       if (event.target.closest('[data-ai-save]')) {
         if (persistSettings()) { syncConfigFields(); toast('ok', 'تم الحفظ محليًا', 'يمكنك الآن استخدام ' + providerById(state.settings.provider).name); }
       }
@@ -197,7 +345,7 @@
         const ok = typeof pyraDialog === 'function' ? await pyraDialog({title:'مسح المفتاح', message:'سيُمسح مفتاح ' + providerById(state.settings.provider).name + ' من هذا الجهاز.', input:false, okText:'مسح'}) : true;
         if (!ok) return;
         if (state.settings.apiKeys) delete state.settings.apiKeys[state.settings.provider];
-        persistSettings(); renderConfig();
+        invalidateCatalog(); persistSettings(); renderConfig();
       }
     });
   }
@@ -210,6 +358,8 @@
         select.innerHTML = providerOptionsMarkup();
         select.value = state.settings.provider;
       }
+      const keyType = container.querySelector('[data-ai-field="keyType"]');
+      if (keyType) keyType.value = (state.settings.keyTypes && state.settings.keyTypes[state.settings.provider]) || 'auto';
       const links = container.querySelector('.ai-provider-links');
       if (links) links.innerHTML = providerLinksMarkup();
     });
@@ -519,7 +669,7 @@
       return previousBack ? previousBack() : false;
     };
     renderAll(); setStatus('جاهز', false);
-    window.PyraAI = {openChat, closeChat, newChat, openConfig, sendMessage:sendAIMessage, openArtifact};
+    window.PyraAI = {openChat, closeChat, newChat, openConfig, sendMessage:sendAIMessage, openArtifact, fetchModels};
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();

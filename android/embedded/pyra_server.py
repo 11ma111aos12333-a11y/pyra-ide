@@ -1116,6 +1116,17 @@ def _ai_execute(workspace, tool, args):
     return pyra_ai.execute_tool(root, tool, args, _ai_handlers(root))
 
 
+def _ai_models_payload(d):
+    key = str(d.get("apiKey") or "")
+    try:
+        return pyra_ai.fetch_models(d.get("provider"), key, d.get("keyType") or "auto"), 200
+    except pyra_ai.ProviderError as exc:
+        error = str(exc).replace(key, "[redacted]") if key else str(exc)
+        return {"ok": False, "error": error}, 502
+    except (ValueError, TypeError) as exc:
+        return {"ok": False, "error": str(exc)}, 400
+
+
 def _ai_chat_payload(d):
     key = str(d.get("apiKey") or "")
     try:
@@ -2226,6 +2237,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"ok": False, "error": "forbidden"}, 403)
         d = self.read_body()
         try:
+            if p == "/api/ai/models":
+                payload, status = _ai_models_payload(d)
+                return self.send_json(payload, status)
             if p == "/api/ai/chat":
                 payload, status = _ai_chat_payload(d)
                 return self.send_json(payload, status)
