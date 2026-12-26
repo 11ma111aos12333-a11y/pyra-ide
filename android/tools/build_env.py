@@ -236,6 +236,11 @@ def main():
         except Exception as e:
             print(f"  ⚠ {name}: {e}")
 
+    # شهادة CA مطلوبة لrequests HTTPS على أندرويد؛ لا نتركها للتنزيل الاختياري.
+    ca_bundle = os.path.join(sitepkg, "certifi", "cacert.pem")
+    if not os.path.isfile(ca_bundle):
+        raise RuntimeError("certifi/cacert.pem مفقود؛ لا يمكن بناء بيئة TLS آمنة")
+
     # ننسخ pip داخل stdlib_dir (يُستورد من stdlib.zip)
     for item in os.listdir(sitepkg):
         if item.endswith(".dist-info") or item.endswith(".pth") or item == "pip":
@@ -337,6 +342,13 @@ print("compiled", ok, "errors", err)
             if os.path.exists(src):
                 add_zip(src, f)
         # (pip تم نسخه داخل stdlib_dir مسبقًا)
+        # نحتفظ بنسخة داخل stdlib.zip لحزم certifi؛ أما OpenSSL فيحتاج نسخة
+        # مستقلة مُستخرجة إلى القرص، ونضيفها أدناه إلى pyra_env.zip.
+        ca_bundle = os.path.join(sitepkg, "certifi", "cacert.pem")
+        add_zip(ca_bundle, "certifi/cacert.pem")
+    with zipfile.ZipFile(stdlib_zip_out) as z:
+        if "certifi/cacert.pem" not in z.namelist():
+            raise RuntimeError("stdlib.zip لا يحتوي على certifi/cacert.pem")
     print(f"  ✓ stdlib.zip {os.path.getsize(stdlib_zip_out)//1024} KB")
 
     # ── 7) pyra_env.zip صغير: web + workspace + sitepkg فارغ
@@ -361,9 +373,14 @@ print("compiled", ok, "errors", err)
         gm_src = os.path.join(ROOT, "embedded", "workspace", "gold_monitor_gui.py")
         if os.path.isfile(gm_src):
             z.write(gm_src, "workspace/gold_monitor_gui.py")
+        # نسخة مباشرة من CA لتكون متاحة حتى قبل استخراج Python standard library.
+        z.write(ca_bundle, "certifi/cacert.pem")
         z.writestr("sitepkg/.keep", "")
+    with zipfile.ZipFile(zpath) as z:
+        if "certifi/cacert.pem" not in z.namelist():
+            raise RuntimeError("pyra_env.zip لا يحتوي على certifi/cacert.pem")
     n_small = len(zipfile.ZipFile(zpath).namelist())
-    print(f"✓ pyra_env.zip: {os.path.getsize(zpath)//1024} KB / {n_small} ملف (فقط web+workspace)")
+    print(f"✓ pyra_env.zip: {os.path.getsize(zpath)//1024} KB / {n_small} ملف (web+workspace+CA)")
     for abi in ABIS:
         d = os.path.join(jni_root, abi)
         sz = sum(os.path.getsize(os.path.join(d, x)) for x in os.listdir(d))

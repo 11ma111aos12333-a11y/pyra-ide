@@ -91,10 +91,13 @@ jobs:
               all_names = z.namelist()
               names = set(all_names)
               assert len(all_names) == len(names), "duplicate entries in stdlib.zip"
-              for req in ("pyra_server.py", "pyra_ai.py", "shim_tk.py", "shim_pygame.py", "pyra_tk_lint.py", "pyra_pip.py", "pyra_ws_complete.py"):
+              for req in ("pyra_server.py", "pyra_ai.py", "pyra_bootstrap.py", "shim_tk.py", "shim_pygame.py", "pyra_tk_lint.py", "pyra_pip.py", "pyra_ws_complete.py", "certifi/cacert.pem"):
                   assert req in names, f"missing {req} in stdlib.zip"
+              assert z.read("certifi/cacert.pem").startswith(b"-----BEGIN CERTIFICATE-----"), "invalid CA bundle in stdlib.zip"
           with zipfile.ZipFile("android/assets/pyra_env.zip") as z:
               names = set(z.namelist())
+              assert "certifi/cacert.pem" in names, "missing extracted CA bundle"
+              assert z.read("certifi/cacert.pem").startswith(b"-----BEGIN CERTIFICATE-----"), "invalid extracted CA bundle"
               assert "web/embedded-shim.js" in names, "missing web/embedded-shim.js"
               assert "web/ai.js" in names and "web/ai.css" in names, "missing AI assets"
               html = z.read("web/index.html").decode("utf-8", errors="ignore")
