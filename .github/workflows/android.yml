@@ -148,18 +148,28 @@ jobs:
       - name: بناء نواتج الاختبار
         run: echo "تحقق على المحاكي"
 
+      - name: Enable KVM group perms
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo chmod 666 /dev/kvm
+          ls -l /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+
       - name: تشغيل المحاكي واختبار التطبيق
         uses: reactivecircus/android-emulator-runner@v2
         env:
-          ANDROID_I_WANT_MY_TCG: "yes"
+          PYRA_LIVE_PROVIDER_PROBE: ${{ inputs.live_provider_probe }}
         with:
           api-level: 31
           arch: x86_64
           target: google_apis
           disable-animations: true
           disable-spellchecker: true
+          disable-linux-hw-accel: "false"
           emulator-boot-timeout: 1200
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel off -memory 1536 -cores 2 -no-metrics -camera-back none -camera-front none
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel on -memory 1536 -cores 2 -no-metrics -camera-back none -camera-front none
           # android-emulator-runner executes each input line in a separate sh -c.
           # Keep the wrapper on one logical line and retain the useful failure tail.
           script: >-
