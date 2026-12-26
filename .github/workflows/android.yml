@@ -154,7 +154,18 @@ jobs:
           emulator-boot-timeout: 1200
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel off -memory 1536 -cores 2 -no-metrics -camera-back none -camera-front none
           script: |
-            bash android/tools/emulator_test.sh dist/PyMo.apk
+            status=0
+            bash android/tools/emulator_test.sh dist/PyMo.apk > emulator-test.log 2>&1 || status=$?
+            cat emulator-test.log
+            exit "$status"
+
+      - name: رفع سجل المحاكي
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-test-log
+          path: emulator-test.log
+          if-no-files-found: warn
 
       - name: لقطات الشاشة
         uses: actions/upload-artifact@v4
@@ -180,3 +191,13 @@ jobs:
           git add -f screenshots/
           git commit -m "CI: emulator screenshots (tkinter render variants)" || true
           git push -f origin ci-screenshots
+
+      - name: تحقق من نتيجة قبول AI في المحاكي
+        if: always()
+        run: |
+          if [ -f emulator-ai-ok ]; then
+            echo "ANDROID_AI_ACCEPTANCE_OK marker found"
+          else
+            echo "ANDROID_AI_ACCEPTANCE_OK marker missing; see emulator-test.log"
+            exit 1
+          fi
