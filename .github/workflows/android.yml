@@ -154,9 +154,9 @@ jobs:
           emulator-boot-timeout: 1200
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel off -memory 1536 -cores 2 -no-metrics -camera-back none -camera-front none
           # android-emulator-runner executes each input line in a separate sh -c.
-          # Keep the wrapper on one logical line so its status variable is preserved.
+          # Keep the wrapper on one logical line and retain the useful failure tail.
           script: >-
-            bash android/tools/emulator_test.sh dist/PyMo.apk > emulator-test.log 2>&1; status=$?; cat emulator-test.log; exit "$status"
+            bash android/tools/emulator_test.sh dist/PyMo.apk > emulator-test.log 2>&1; status=$?; echo "--- emulator test log tail ---"; tail -160 emulator-test.log; if [ "$status" -ne 0 ]; then echo "::error::Emulator test failed with status $status"; fi; exit "$status"
 
       - name: رفع سجل المحاكي
         if: always()
