@@ -8,6 +8,14 @@ APK="$1"
 adb_cmd() { timeout 15 adb "$@"; }
 adb_poll() { timeout 5 adb "$@"; }
 adb_install() { timeout 90 adb install -r "$APK"; }
+
+echo "── فحص اتصال adb قبل أي انتظار ──"
+if ! adb_poll shell echo ADB_READY 2>/dev/null | grep -q ADB_READY; then
+  adb_cmd devices || true
+  echo "::error title=Android adb preflight::adb device is not ready; no APK test was run"
+  exit 1
+fi
+echo "✓ adb device ready"
 # انتظر جاهزية خدمة الحزم (TCG قد يُقلع بشكل متقطع)
 echo "── انتظار خدمة package ──"
 for i in $(seq 1 40); do
