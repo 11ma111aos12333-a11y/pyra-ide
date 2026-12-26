@@ -10,6 +10,7 @@ import java.io.InputStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.security.MessageDigest;
 
 /**
  * PyBridge — يربط التطبيق بمفسّر بايثون المدمج (libpyra_embed.so + libpython3.10.so).
@@ -23,7 +24,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class PyBridge {
 
     private static final String TAG = "PyraBridge";
-    private static final String ENV_VERSION = "v9-pymo-3.10.19";
+    private static final String ENV_VERSION = "v10-pymo-3.10.19";
     private static volatile boolean loaded = false;
     private static final AtomicBoolean BOOT_STARTED = new AtomicBoolean(false);
 
@@ -48,13 +49,41 @@ public final class PyBridge {
     public static native String nativePyVersion();
     public static native void nativeFinalize();
 
-    /** يستخرج بيئة بايثون من assets مرة واحدة (أو عند تغيير ENV_VERSION). */
+    /**
+     * بصمة محتويات الأصول المضمنة في APK. لا نعتمد على رقم إصدار يدوي فقط:
+     * قد يثبّت المستخدم APK الجديد فوق بيانات قديمة، وعندها يجب تحديث stdlib
+     * وweb/ai.js حتى لو بقي رقم pymo نفسه.
+     */
+    private static String environmentFingerprint(Context ctx) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        for (String name : new String[]{"pyra_env.zip", "stdlib.zip"}) {
+            try (InputStream in = ctx.getAssets().open(name)) {
+                byte[] buffer = new byte[1 << 16];
+                int n;
+                while ((n = in.read(buffer)) != -1) {
+                    if (n > 0) digest.update(buffer, 0, n);
+                }
+            }
+            // يفصل بين محتويات الملفين لتجنّب التباس الحدود.
+            digest.update((byte) 0);
+        }
+        StringBuilder result = new StringBuilder();
+        for (byte b : digest.digest()) {
+            result.append(Character.forDigit((b >> 4) & 0xf, 16));
+            result.append(Character.forDigit(b & 0xf, 16));
+        }
+        return ENV_VERSION + ":" + result.toString();
+    }
+
+    /** يستخرج البيئة عند تغيّر نسخة التطبيق أو محتويات أصوله. */
     public static synchronized File unpack(Context ctx) throws Exception {
         File out = new File(ctx.getFilesDir(), "python");
         File stamp = new File(out, ".env_version");
-        if (stamp.isFile() && ENV_VERSION.equals(readText(stamp).trim())) {
+        String fingerprint = environmentFingerprint(ctx);
+        if (stamp.isFile() && fingerprint.equals(readText(stamp).trim())) {
             return out;
         }
+        Log.i(TAG, "بيئة APK جديدة؛ تحديث stdlib وweb دون لمس مشاريع المستخدم");
         // قبل حذف البيئة القديمة: انقل مشاريع المستخدم وحزم pip المثبتة.
         File oldSitepkg = new File(out, "sitepkg");
         File savedSitepkg = new File(ctx.getFilesDir(), "pymo_sitepkg_backup");
@@ -70,10 +99,11 @@ public final class PyBridge {
         File oldWs = new File(out, "workspace");
         File newWs = new File(ctx.getFilesDir(), "workspace");
         try {
-            String[] kids = newWs.list();
-            if (oldWs.isDirectory() && (kids == null || kids.length == 0)) {
-                copyDir(oldWs, newWs);
-                Log.i(TAG, "نقل مجلد المشاريع القديم → " + newWs);
+            if (oldWs.isDirectory()) {
+                // لا نحذف oldWs قبل نسخ ما ينقص فقط؛ قد تكون المشاريع الجديدة
+                // فيه وقد تكون filesDir/workspace قديمة أو فارغة.
+                copyDir(oldWs, newWs, false);
+                Log.i(TAG, "حفظ مشاريع المستخدم قبل تحديث البيئة");
             }
         } catch (Exception e) {
             Log.w(TAG, "تعذّر نقل مجلد المشاريع: " + e);
@@ -123,7 +153,7 @@ public final class PyBridge {
             }
         }
         FileOutputStream fos = new FileOutputStream(stamp);
-        fos.write(ENV_VERSION.getBytes("UTF-8"));
+        fos.write(fingerprint.getBytes("UTF-8"));
         fos.close();
         Log.i(TAG, "اكتمل الاستخراج → " + out);
         return out;
@@ -181,14 +211,19 @@ public final class PyBridge {
     }
 
     private static void copyDir(File src, File dst) throws Exception {
+        copyDir(src, dst, true);
+    }
+
+    private static void copyDir(File src, File dst, boolean overwrite) throws Exception {
         if (src == null || !src.isDirectory()) return;
         if (!dst.exists() && !dst.mkdirs()) throw new Exception("mkdirs failed: " + dst);
         File[] kids = src.listFiles();
         if (kids == null) return;
         for (File k : kids) {
             File target = new File(dst, k.getName());
-            if (k.isDirectory()) copyDir(k, target);
-            else {
+            if (k.isDirectory()) {
+                copyDir(k, target, overwrite);
+            } else if (overwrite || !target.exists()) {
                 try (FileInputStream in = new FileInputStream(k);
                      FileOutputStream out = new FileOutputStream(target)) {
                     byte[] buf = new byte[1 << 16];

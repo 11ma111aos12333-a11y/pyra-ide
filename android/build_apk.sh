@@ -24,9 +24,15 @@ rm -rf "$BUILD" && mkdir -p "$BUILD"/{gen,classes,dex,res-compiled,apk,jniLibs}
 AAPT2="$BT/aapt2"; D8="$BT/d8"; ZIPALIGN="$BT/zipalign"; APKSIGNER="$BT/apksigner"
 MIN_SDK=24; TARGET_SDK=34; VERSION_CODE=55; VERSION_NAME="5.5"
 
-# ── 0) ضمان وجود الحزم المسبقة (assets + jniLibs + set of libpython)
-if [ ! -f "$ROOT/assets/pyra_env.zip" ] || [ ! -d "$ROOT/build_env/jniLibs" ]; then
-  echo "── 0) تجهيز bite بيئة بايثون ──"
+# ── 0) إعادة تجهيز الحزم المسبقة في البناء اليدوي.
+# CI يبنيها مسبقًا ويعيّن PYRA_ENV_ALREADY_BUILT=1 لتجنّب تكرار التنزيل.
+# لا نكتفي بوجود الملفات القديمة: قد تحتوي على stdlib/web من إصدار سابق.
+if [ "${PYRA_ENV_ALREADY_BUILT:-0}" = "1" ]; then
+  [ -f "$ROOT/assets/pyra_env.zip" ] && [ -f "$ROOT/assets/stdlib.zip" ] && [ -d "$ROOT/build_env/jniLibs" ] || {
+    echo "✗ PYRA_ENV_ALREADY_BUILT=1 لكن حزم البيئة غير موجودة"; exit 1;
+  }
+else
+  echo "── 0) إعادة تجهيز بيئة بايثون من المصدر الحالي ──"
   python3 "$ROOT/tools/build_env.py"
 fi
 

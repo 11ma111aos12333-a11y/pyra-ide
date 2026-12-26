@@ -4,6 +4,12 @@ on:
   push:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      live_provider_probe:
+        description: اختبار حي اختياري لـOpenRouter بمفتاح مزيّف داخل المحاكي
+        required: false
+        default: false
+        type: boolean
 
 jobs:
   build:
@@ -56,6 +62,7 @@ jobs:
 
       - name: بناء APK
         env:
+          PYRA_ENV_ALREADY_BUILT: "1"
           RELEASE_KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
           RELEASE_KS_PASS: ${{ secrets.RELEASE_KS_PASS }}
           RELEASE_KEY_PASS: ${{ secrets.RELEASE_KEY_PASS }}

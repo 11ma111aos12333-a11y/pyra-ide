@@ -51,6 +51,11 @@ adb shell "cat /data/data/com.pyra.ide/files/pyra_py.log 2>/dev/null" | tail -6 
 echo "── إثبات HTTP: adb forward → curl ──"
 adb forward tcp:18000 tcp:8000 || true
 sleep 2
+# Optional live provider probe: uses only a dummy key and never a user credential.
+if [ "${PYRA_LIVE_PROVIDER_PROBE:-0}" = "1" ] || [ "${PYRA_LIVE_PROVIDER_PROBE:-0}" = "true" ]; then
+  echo "── حي OpenRouter: مفتاح مزيّف فقط ──"
+  python3 android/tools/provider_probe.py "http://127.0.0.1:18000" || exit $?
+fi
 ENV_JSON=$(curl -s -m 30 http://127.0.0.1:18000/api/env || true)
 echo "ENV: $ENV_JSON"
 if echo "$ENV_JSON" | grep -q '"embedded": true'; then
