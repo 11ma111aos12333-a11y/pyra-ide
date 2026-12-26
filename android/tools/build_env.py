@@ -27,6 +27,7 @@ BASE = "https://repo1.maven.org/maven2/com/chaquo/python/target/" + VER
 
 HERE = os.path.dirname(os.path.abspath(__file__))          # android/tools
 ROOT = os.path.dirname(HERE)                               # android/
+REPO_ROOT = os.path.dirname(ROOT)                          # repository root
 CACHE = os.path.join(tempfile.gettempdir(), "pyra_env_cache", VER)
 
 # مكتبات مساعدة موجودة في jniLibs الخاص بـchaquopy
@@ -163,7 +164,7 @@ def main():
             shutil.copy(src, stdlib_dir)
             print("  ✓", f)
     # Shared AI provider/tool module (also imported by the desktop server).
-    shared_ai = os.path.join(ROOT, "pyra_ai.py")
+    shared_ai = os.path.join(REPO_ROOT, "pyra_ai.py")
     if os.path.exists(shared_ai):
         shutil.copy(shared_ai, stdlib_dir)
         print("  ✓ pyra_ai.py")
@@ -332,7 +333,7 @@ print("compiled", ok, "errors", err)
                 add_zip(fp, os.path.relpath(fp, stdlib_dir))
         # مصادر PyMo: نحتفظ بها صراحة لzipimport حتى بعد translation إلى pyc.
         for f in ("pyra_server.py", "pyra_ai.py", "shim_tk.py", "shim_pygame.py", "pyra_runner.py", "pyra_bootstrap.py", "pyra_colors.py", "pyra_pypi_top.py", "pyra_tk_lint.py", "pyra_pip.py", "pyra_ws_complete.py"):
-            src = os.path.join(ROOT, f) if f == "pyra_ai.py" else os.path.join(ROOT, "embedded", f)
+            src = os.path.join(REPO_ROOT, f) if f == "pyra_ai.py" else os.path.join(ROOT, "embedded", f)
             if os.path.exists(src):
                 add_zip(src, f)
         # (pip تم نسخه داخل stdlib_dir مسبقًا)
