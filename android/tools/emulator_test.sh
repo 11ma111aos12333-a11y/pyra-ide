@@ -56,7 +56,8 @@ echo "ENV: $ENV_JSON"
 if echo "$ENV_JSON" | grep -q '"embedded": true'; then
   echo "✅✅ دليل قاطع: خادم بايثون المدمج يخدم داخل التطبيق"
 else
-  echo "⚠ لم أستطع تأكيد /api/env"
+  echo "✗ لم أستطع تأكيد /api/env"
+  exit 1
 fi
 echo "── اختبار تشغيل كود فعلي عبر HTTP ──"
 TOKEN=$(curl -s -m 30 http://127.0.0.1:18000/api/pyra-token | python3 -c "import sys,json;print(json.load(sys.stdin).get('token',''))")
@@ -71,10 +72,82 @@ POLL=$(curl -s -m 30 "http://127.0.0.1:18000/api/run/$RID/poll?pos=0")
 echo "POLL: $POLL" | head -c 400
 if echo "$POLL" | grep -q "مرحبا من CI"; then
   echo "✅✅✅ تنفيذ كود بايثون داخل التطبيق يعمل عبر HTTP"
+else
+  echo "✗ فشل تنفيذ كود بايثون داخل التطبيق"
+  exit 1
 fi
 echo "── صفحة الواجهة (أول 200 حرف) ──"
 curl -s -m 30 http://127.0.0.1:18000/ | head -c 200 || true
 echo
+
+echo "── قبول AI داخل أندرويد: assets + approvals + files + lint + run ──"
+python3 - <<'PY'
+import json
+import urllib.request
+
+BASE = "http://127.0.0.1:18000"
+
+def request(path, payload=None, token=None):
+    data = None if payload is None else json.dumps(payload).encode("utf-8")
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["X-Pyra-Token"] = token
+    req = urllib.request.Request(BASE + path, data=data, headers=headers)
+    with urllib.request.urlopen(req, timeout=45) as response:
+        raw = response.read()
+        if path.endswith(".js") or path.endswith(".css") or path == "/":
+            return raw.decode("utf-8", errors="replace")
+        return json.loads(raw.decode("utf-8"))
+
+token = request("/api/pyra-token")["token"]
+selected = request("/api/workspace/select", {"name": "my_workspace"}, token)
+assert selected.get("ok"), selected
+providers = request("/api/ai/providers")
+assert providers.get("ok") and len(providers.get("providers", [])) == 5, providers
+assert next(p for p in providers["providers"] if p["id"] == "groq")["default_model"] == "openai/gpt-oss-120b"
+html = request("/")
+javascript = request("/static/ai.js")
+assert 'id="btnAI"' in html and "/static/ai.js" in html
+assert "openArtifact" in javascript and "askApproval" in javascript
+request("/static/ai.css")
+
+def tool(name, args):
+    result = request("/api/ai/tool", {"workspace": "my_workspace", "tool": name, "args": args}, token)
+    assert result.get("ok") is not False, result
+    return result
+
+def approve(pending, confirmed=True):
+    assert pending.get("approval_required") and pending.get("approval_id"), pending
+    return request("/api/ai/approve", {"approval_id": pending["approval_id"], "confirmed": confirmed}, token)
+
+name = "ci_ai_test.py"
+existing = tool("read_file", {"path": name})
+if existing.get("exists"):
+    assert approve(tool("delete_file", {"path": name})).get("deleted")
+
+content = "print('android-ai-ok')\n"
+pending = tool("write_file", {"path": name, "content": content})
+cancelled = approve(pending, False)
+assert cancelled.get("cancelled"), cancelled
+assert not tool("read_file", {"path": name}).get("exists")
+
+pending = tool("write_file", {"path": name, "content": content})
+written = approve(pending)
+assert written.get("written"), written
+assert tool("read_file", {"path": name}).get("content") == content
+assert tool("lint_file", {"path": name}).get("errors") == []
+
+pending = tool("run_file", {"path": name})
+ran = approve(pending)
+assert ran.get("ok") and "android-ai-ok" in ran.get("output", ""), ran
+assert approve(tool("delete_file", {"path": name})).get("deleted")
+assert not tool("read_file", {"path": name}).get("exists")
+print("ANDROID_AI_ACCEPTANCE_OK: 5 providers, UI assets, cancel/confirm, write/read/lint/run/delete")
+PY
+if [ $? -ne 0 ]; then
+  echo "✗ فشل قبول AI داخل أندرويد"
+  exit 1
+fi
 
 echo "── اختبار رسم customtkinter في متصفح حقيقي (متغيرات V1/V2/V3) ──"
 adb shell am start -a android.intent.action.VIEW -d "http://127.0.0.1:8000/static/tk_test.html" >/dev/null 2>&1 || true

@@ -8,3 +8,6 @@ __pycache__/
 workspaces/
 .venv/
 android/assets/stdlib.zip
+android/embedded/cache/
+android/embedded/tmp/
+android/pyra_srv.log

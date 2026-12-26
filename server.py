@@ -38,6 +38,8 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from flask import (Flask, Response, jsonify, request, send_from_directory,
                    stream_with_context)
 
+import pyra_ai
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 SAMPLES_DIR = os.path.join(BASE_DIR, "samples")
@@ -1665,6 +1667,160 @@ def api_pip_uninstall():
                         "output": (p.stdout + p.stderr)[-4000:]})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500
+
+
+# ───────────────────────────── الوكيل الذكي (AI) ─────────────────────────────
+# Keys never enter this store.  The browser sends a key only with an individual
+# provider request; it is discarded when that request finishes.
+AI_APPROVALS = pyra_ai.ApprovalManager()
+
+
+def _ai_handlers(root):
+    def run_handler(args):
+        path, rel = pyra_ai.resolve_path(root, args["path"])
+        rid = secrets.token_hex(8)
+        st = RunState(rid, "subprocess", os.path.dirname(path))
+        with RUNS_LOCK:
+            RUNS[rid] = st
+        _start_subprocess(st, path)
+        output = []
+        finished = False
+        deadline = time.time() + 12
+        try:
+            while time.time() < deadline and not finished:
+                try:
+                    kind, data = st.lines.get(timeout=0.2)
+                except queue.Empty:
+                    continue
+                if kind in ("out", "err"):
+                    output.append(str(data or ""))
+                elif kind == "input":
+                    # An AI run has no interactive terminal.  Stop rather than
+                    # leaving a background process waiting for input forever.
+                    output.append("\n[أُوقف التشغيل: البرنامج ينتظر إدخالًا]\n")
+                    st.status = "killed"
+                    _kill_tree(st)
+                elif kind == "eof":
+                    finished = True
+            if not finished:
+                st.status = "killed"
+                output.append("\n[انتهت مهلة تشغيل الوكيل]\n")
+                _kill_tree(st)
+                # The worker emits eof after terminating the process.
+                end = time.time() + 2
+                while time.time() < end:
+                    try:
+                        kind, data = st.lines.get(timeout=0.1)
+                    except queue.Empty:
+                        if st.status in ("done", "error", "killed"):
+                            break
+                        continue
+                    if kind in ("out", "err"):
+                        output.append(str(data or ""))
+                    if kind == "eof":
+                        break
+            return {"ok": st.status == "done", "status": st.status,
+                    "path": rel, "output": "".join(output)[-16000:]}
+        finally:
+            with RUNS_LOCK:
+                RUNS.pop(rid, None)
+            _cleanup_run_files(st)
+
+    def pip_handler(args, uninstall=False):
+        packages = pyra_ai._packages([args["name"]] if uninstall else args.get("packages"))
+        if uninstall:
+            cmd = [sys.executable, "-m", "pip", "uninstall", "-y", "--no-input",
+                   "--disable-pip-version-check"] + packages
+            operation = "pip uninstall " + " ".join(packages)
+        else:
+            cmd = [sys.executable, "-m", "pip", "install", "--no-input",
+                   "--disable-pip-version-check", "--upgrade"] + packages
+            operation = "pip install --upgrade " + " ".join(packages)
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", timeout=120)
+            output = (proc.stdout or "") + (proc.stderr or "")
+            if proc.returncode == 0:
+                invalidate_completion_cache()
+            return {"ok": proc.returncode == 0, "operation": operation,
+                    "returncode": proc.returncode, "output": output[-16000:]}
+        except subprocess.TimeoutExpired:
+            return {"ok": False, "operation": operation,
+                    "error": "انتهت مهلة pip (120 ثانية)"}
+        except Exception as exc:
+            return {"ok": False, "operation": operation, "error": str(exc)}
+
+    return {
+        "run_file": run_handler,
+        "install_package": lambda args: pip_handler(args, uninstall=False),
+        "uninstall_package": lambda args: pip_handler(args, uninstall=True),
+    }
+
+
+def _ai_execute(workspace, tool, args):
+    root = workspace_root(workspace)
+    return pyra_ai.execute_tool(root, tool, args, _ai_handlers(root))
+
+
+@app.get("/api/ai/providers")
+def api_ai_providers():
+    return jsonify({"ok": True, "providers": pyra_ai.provider_public_config()})
+
+
+@app.post("/api/ai/chat")
+def api_ai_chat():
+    d = request.get_json(force=True, silent=True) or {}
+    key = str(d.get("apiKey") or "")
+    try:
+        root = workspace_root(d.get("workspace") or DEFAULT_WORKSPACE)
+        files = pyra_ai.project_snapshot(root)
+        context = ("المشروع المحدد: %s\nالملفات المتاحة حاليًا (استعمل الأدوات للقراءة):\n%s"
+                   % (d.get("workspace") or DEFAULT_WORKSPACE,
+                      "\n".join("- " + f["path"] for f in files) or "(لا ملفات)"))
+        message = pyra_ai.call_provider(
+            d.get("provider"), d.get("model"), key, d.get("messages") or [], context)
+        return jsonify({"ok": True, "message": message})
+    except pyra_ai.ProviderError as exc:
+        error = str(exc).replace(key, "[redacted]") if key else str(exc)
+        return jsonify({"ok": False, "error": error}), 502
+    except (ValueError, TypeError) as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+
+@app.post("/api/ai/tool")
+def api_ai_tool():
+    d = request.get_json(force=True, silent=True) or {}
+    workspace = d.get("workspace") or DEFAULT_WORKSPACE
+    tool = str(d.get("tool") or "")
+    args = d.get("args") or {}
+    try:
+        root = workspace_root(workspace)
+        pyra_ai.validate_tool(root, tool, args)
+        if tool in pyra_ai.SENSITIVE_TOOLS:
+            approval_id = AI_APPROVALS.create(workspace, tool, args)
+            return jsonify({"ok": True, "approval_required": True,
+                            "approval_id": approval_id,
+                            "operation": pyra_ai.operation_description(tool, args) + " — المشروع: " + str(workspace)})
+        return jsonify(_ai_execute(workspace, tool, args))
+    except (ValueError, TypeError) as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+
+@app.post("/api/ai/approve")
+def api_ai_approve():
+    d = request.get_json(force=True, silent=True) or {}
+    confirmed = d.get("confirmed") is True
+    entry = AI_APPROVALS.consume(d.get("approval_id"), confirmed)
+    if not entry:
+        return jsonify({"ok": False, "error": "موافقة غير صالحة أو منتهية"}), 400
+    if not confirmed:
+        return jsonify({"ok": False, "cancelled": True,
+                        "error": "ألغى المستخدم العملية؛ لم يتم تنفيذها"})
+    item = entry["item"]
+    try:
+        return jsonify(_ai_execute(item["workspace"], item["tool"], item["args"]))
+    except (ValueError, TypeError) as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
 
 
 @app.errorhandler(404)

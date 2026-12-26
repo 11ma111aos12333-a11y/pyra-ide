@@ -28,6 +28,15 @@ import traceback
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+try:
+    import pyra_ai
+except ImportError:
+    # Local checkout: the shared module lives at repository root.  In the APK
+    # build it is copied beside pyra_server.py into stdlib.zip, so the first
+    # import succeeds there without any filesystem path manipulation.
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+    import pyra_ai
+
 BASE = os.environ.get("PYRA_DATA_DIR") or os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(BASE, "web")
 # مجلد المشاريع الافتراضي قابل للكتابة دائمًا: files/workspace
@@ -58,6 +67,7 @@ for _p in (BASE, LIB, os.path.join(LIB, "lib-dynload"), os.path.join(BASE, "site
     if _p not in sys.path:
         sys.path.insert(0, _p)
 PORT = int(os.environ.get("PYRA_PORT", "8000"))
+HOST = os.environ.get("PYRA_HOST", "127.0.0.1")
 TOKEN = secrets.token_hex(12)
 try:
     from pyra_pypi_top import POPULAR as PYPI_POPULAR
@@ -744,7 +754,7 @@ sys.stderr = ERR_ROUTER
 
 
 # ───────────────────────── تشغيل الكود ─────────────────────────
-def run_python(st, path):
+def run_python(st, path, workspace=None):
     """تشغيل السكربت في خيط داخل نفس المفسّر."""
     import builtins
 
@@ -767,7 +777,7 @@ def run_python(st, path):
         st.status = "running"
         tk_shim = None
         st.thread_id = threading.get_ident()
-        run_ws = WS
+        run_ws = workspace or WS
         cwd_acquired = False
         old_cwd = None
         old_in = builtins.input
@@ -1027,6 +1037,132 @@ def pip_install(pkgs, uninstall=False):
 
     threading.Thread(target=work, daemon=True).start()
     return "job-embedded"
+
+
+# ───────────────────────────── الوكيل الذكي (AI) ─────────────────────────────
+AI_APPROVALS = pyra_ai.ApprovalManager()
+
+
+def _ai_root(workspace):
+    return _ws_path(workspace or WS, check_write=False)
+
+
+def _ai_handlers(root):
+    def run_handler(args):
+        path, rel = pyra_ai.resolve_path(root, args["path"])
+        rid = secrets.token_hex(6)
+        st = RunState(rid)
+        with RUNS_LK:
+            RUNS[rid] = st
+        run_python(st, path, workspace=root)
+        output = []
+        pos = 0
+        deadline = time.time() + 12
+        try:
+            while time.time() < deadline:
+                lines, pos, _ui_seq, _ui_type, _ui_raw, _ui_obj, status, finished = st.snapshot_raw(pos, -1)
+                for line in lines:
+                    if line.get("k") in ("out", "err", "sys"):
+                        output.append(str(line.get("s") or ""))
+                if finished:
+                    break
+                if st.pending_input:
+                    output.append("\n[أُوقف التشغيل: البرنامج ينتظر إدخالًا]\n")
+                    q, box = st.pending_input
+                    box["v"] = ""
+                    q.set()
+                    st.stop_flag.set()
+                    _force_stop_thread(st)
+                time.sleep(0.08)
+            if not st.finished:
+                output.append("\n[انتهت مهلة تشغيل الوكيل]\n")
+                st.stop_flag.set()
+                _force_stop_thread(st)
+                st.status = "stopped"
+                st.finished = True
+            return {"ok": st.status == "done", "status": st.status,
+                    "path": rel, "output": "".join(output)[-16000:]}
+        finally:
+            with RUNS_LK:
+                RUNS.pop(rid, None)
+
+    def pip_handler(args, uninstall=False):
+        packages = pyra_ai._packages([args["name"]] if uninstall else args.get("packages"))
+        job = pip_install(packages, uninstall=uninstall)
+        if job is None:
+            return {"ok": False, "error": "عملية pip جارية بالفعل"}
+        operation = ("pip uninstall " if uninstall else "pip install --upgrade ") + " ".join(packages)
+        deadline = time.time() + 120
+        while time.time() < deadline:
+            if PIP_RUN["done"]:
+                break
+            time.sleep(0.2)
+        lines = list(PIP_RUN["lines"][-500:])
+        if not PIP_RUN["done"]:
+            return {"ok": False, "operation": operation,
+                    "error": "انتهت مهلة pip (120 ثانية)", "output": "".join(lines)[-16000:]}
+        return {"ok": PIP_RUN["code"] == 0, "operation": operation,
+                "returncode": PIP_RUN["code"], "output": "".join(lines)[-16000:]}
+
+    return {
+        "run_file": run_handler,
+        "install_package": lambda args: pip_handler(args, uninstall=False),
+        "uninstall_package": lambda args: pip_handler(args, uninstall=True),
+    }
+
+
+def _ai_execute(workspace, tool, args):
+    root = _ai_root(workspace)
+    return pyra_ai.execute_tool(root, tool, args, _ai_handlers(root))
+
+
+def _ai_chat_payload(d):
+    key = str(d.get("apiKey") or "")
+    try:
+        workspace = d.get("workspace") or WS
+        root = _ai_root(workspace)
+        files = pyra_ai.project_snapshot(root)
+        context = ("المشروع المحدد: %s\nالملفات المتاحة حاليًا (استعمل الأدوات للقراءة):\n%s"
+                   % (workspace, "\n".join("- " + f["path"] for f in files) or "(لا ملفات)"))
+        message = pyra_ai.call_provider(d.get("provider"), d.get("model"), key,
+                                        d.get("messages") or [], context)
+        return {"ok": True, "message": message}, 200
+    except pyra_ai.ProviderError as exc:
+        error = str(exc).replace(key, "[redacted]") if key else str(exc)
+        return {"ok": False, "error": error}, 502
+    except (ValueError, TypeError) as exc:
+        return {"ok": False, "error": str(exc)}, 400
+
+
+def _ai_tool_payload(d):
+    workspace = d.get("workspace") or WS
+    tool = str(d.get("tool") or "")
+    args = d.get("args") or {}
+    try:
+        root = _ai_root(workspace)
+        pyra_ai.validate_tool(root, tool, args)
+        if tool in pyra_ai.SENSITIVE_TOOLS:
+            approval_id = AI_APPROVALS.create(workspace, tool, args)
+            return {"ok": True, "approval_required": True, "approval_id": approval_id,
+                    "operation": pyra_ai.operation_description(tool, args) + " — المشروع: " + str(workspace)}, 200
+        return _ai_execute(workspace, tool, args), 200
+    except (ValueError, TypeError) as exc:
+        return {"ok": False, "error": str(exc)}, 400
+
+
+def _ai_approve_payload(d):
+    confirmed = d.get("confirmed") is True
+    entry = AI_APPROVALS.consume(d.get("approval_id"), confirmed)
+    if not entry:
+        return {"ok": False, "error": "موافقة غير صالحة أو منتهية"}, 400
+    if not confirmed:
+        return {"ok": False, "cancelled": True,
+                "error": "ألغى المستخدم العملية؛ لم يتم تنفيذها"}, 200
+    item = entry["item"]
+    try:
+        return _ai_execute(item["workspace"], item["tool"], item["args"]), 200
+    except (ValueError, TypeError) as exc:
+        return {"ok": False, "error": str(exc)}, 400
 
 
 # ───────────────────────── فحص الأخطاء الفوري (Lint) ─────────────────────────
@@ -1712,6 +1848,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_file(fp)
             if p == "/api/pyra-token":
                 return self.send_json({"ok": True, "token": TOKEN})
+            if p == "/api/ai/providers":
+                return self.send_json({"ok": True, "providers": pyra_ai.provider_public_config()})
             if p == "/api/env":
                 return self.send_json({
                     "ok": True,
@@ -2088,6 +2226,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"ok": False, "error": "forbidden"}, 403)
         d = self.read_body()
         try:
+            if p == "/api/ai/chat":
+                payload, status = _ai_chat_payload(d)
+                return self.send_json(payload, status)
+            if p == "/api/ai/tool":
+                payload, status = _ai_tool_payload(d)
+                return self.send_json(payload, status)
+            if p == "/api/ai/approve":
+                payload, status = _ai_approve_payload(d)
+                return self.send_json(payload, status)
             if p == "/api/workspaces":
                 name = str(d.get("name", "")).strip()
                 if not name:
@@ -2480,9 +2627,9 @@ def main():
     ensure_workspace()
     _restore_last_ws()
     _log("workspace ready: " + WS)
-    srv = _FastHTTPServer(("127.0.0.1", PORT), Handler)
-    _log("BOUND 127.0.0.1:%d — serving" % PORT)
-    sys.stderr.write("PyMo embedded server on http://127.0.0.1:%d\n" % PORT)
+    srv = _FastHTTPServer((HOST, PORT), Handler)
+    _log("BOUND %s:%d — serving" % (HOST, PORT))
+    sys.stderr.write("PyMo embedded server on http://%s:%d\n" % (HOST, PORT))
     sys.stderr.flush()
     try:
         # نبضة حياة كل 20 ثانية — تكشف إن كان serve_forever يعمل بدل التجمّد

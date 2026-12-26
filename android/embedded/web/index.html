@@ -2,6 +2,8 @@
 <html lang="ar" dir="rtl">
 <head>
   <script src="/static/embedded-shim.js"></script>
+<link rel="stylesheet" href="/static/ai.css">
+<script src="/static/ai.js" defer></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>PyMo ⚡ — استوديو بايثون</title>
@@ -1496,6 +1498,9 @@ html[data-theme="aurora"] .tkwindow:not(.chromeless){
   <!-- ═════ شريط علوي هادئ ودقيق ═════ -->
   <header class="topbar">
     <div class="topbar-start">
+      <button class="btn icon ghost" id="btnAI" title="PyMo AI — المحادثة والوكيل" aria-label="PyMo AI">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z"/><path d="m12 7 .8 1.7 1.9.3-1.4 1.3.3 1.9-1.6-.9-1.6.9.3-1.9-1.4-1.3 1.9-.3L12 7Z"/></svg>
+      </button>
       <button class="btn icon ghost menu-btn" id="btnMenu" title="الملفات" aria-label="الملفات">
         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
       </button>
@@ -1841,6 +1846,16 @@ html[data-theme="aurora"] .tkwindow:not(.chromeless){
     </button>
   </div>
   <div class="settings-body">
+
+    <section class="set-card" id="aiSettingsCard">
+      <h3>وكيل PyMo AI</h3>
+      <div class="set-hint">محادثة متكاملة تبحث في مشروعك وتقرأ الأخطاء وتعدّل الملفات بعد موافقتك. المفتاح يبقى محليًا على هذا الجهاز.</div>
+      <div data-ai-config id="aiSettingsConfig"></div>
+      <div class="set-row">
+        <button type="button" class="btn btn-run" id="btnOpenAIChat">فتح محادثة AI</button>
+        <button type="button" class="btn" id="btnAIConfig">إعدادات المزود</button>
+      </div>
+    </section>
 
     <section class="set-card set-collapse-card" id="demoProjectsCard">
       <button type="button" class="set-collapse-head" id="demoProjectsToggle" aria-expanded="false" aria-controls="demoProjectsBody">

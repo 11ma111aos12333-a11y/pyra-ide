@@ -162,6 +162,11 @@ def main():
         if os.path.exists(src):
             shutil.copy(src, stdlib_dir)
             print("  ✓", f)
+    # Shared AI provider/tool module (also imported by the desktop server).
+    shared_ai = os.path.join(ROOT, "pyra_ai.py")
+    if os.path.exists(shared_ai):
+        shutil.copy(shared_ai, stdlib_dir)
+        print("  ✓ pyra_ai.py")
 
     # ── 3.5) pip + أدواته + certifi (كله Python نقي — يعمل على أندرويد)
     print("── pip + certifi ──")
@@ -315,16 +320,21 @@ print("compiled", ok, "errors", err)
     # ZIP_STORED: بلا ضغط عمدًا — zipimport يقدر يقرأ ملفات مخزّنة بدون zlib،
     # وzlib غير متاح قبل تهيئة بايثون (فشل "can't decompress data; zlib not available").
     with zipfile.ZipFile(stdlib_zip_out, "w", zipfile.ZIP_STORED) as z:
-        # كل stdlib
+        written = set()
+        def add_zip(src, arcname):
+            if arcname not in written:
+                z.write(src, arcname)
+                written.add(arcname)
+        # كل stdlib (بما فيها pyra_ai.py أو pyra_ai.pyc بعد الترجمة)
         for r, _d, files in os.walk(stdlib_dir):
             for fn in files:
                 fp = os.path.join(r, fn)
-                z.write(fp, os.path.relpath(fp, stdlib_dir))
-        # ملفات PyMo
-        for f in ("pyra_server.py", "shim_tk.py", "shim_pygame.py", "pyra_runner.py", "pyra_bootstrap.py", "pyra_colors.py", "pyra_pypi_top.py", "pyra_tk_lint.py", "pyra_pip.py", "pyra_ws_complete.py"):
-            src = os.path.join(ROOT, "embedded", f)
+                add_zip(fp, os.path.relpath(fp, stdlib_dir))
+        # مصادر PyMo: نحتفظ بها صراحة لzipimport حتى بعد translation إلى pyc.
+        for f in ("pyra_server.py", "pyra_ai.py", "shim_tk.py", "shim_pygame.py", "pyra_runner.py", "pyra_bootstrap.py", "pyra_colors.py", "pyra_pypi_top.py", "pyra_tk_lint.py", "pyra_pip.py", "pyra_ws_complete.py"):
+            src = os.path.join(ROOT, f) if f == "pyra_ai.py" else os.path.join(ROOT, "embedded", f)
             if os.path.exists(src):
-                z.write(src, f)
+                add_zip(src, f)
         # (pip تم نسخه داخل stdlib_dir مسبقًا)
     print(f"  ✓ stdlib.zip {os.path.getsize(stdlib_zip_out)//1024} KB")
 
