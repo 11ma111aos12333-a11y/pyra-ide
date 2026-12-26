@@ -163,7 +163,7 @@ jobs:
           # android-emulator-runner executes each input line in a separate sh -c.
           # Keep the wrapper on one logical line and retain the useful failure tail.
           script: >-
-            bash android/tools/emulator_test.sh dist/PyMo.apk > emulator-test.log 2>&1; status=$?; echo "--- emulator test log tail ---"; tail -160 emulator-test.log; if [ "$status" -ne 0 ]; then echo "::error::Emulator test failed with status $status"; fi; exit "$status"
+            bash -c 'bash android/tools/emulator_test.sh dist/PyMo.apk 2>&1 | tee emulator-test.log; status=${PIPESTATUS[0]}; echo "--- emulator test log tail ---"; tail -160 emulator-test.log; if [ "$status" -ne 0 ]; then echo "::error::Emulator test failed with status $status"; fi; exit "$status"'
 
       - name: رفع سجل المحاكي
         if: always()
