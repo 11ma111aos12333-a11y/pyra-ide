@@ -153,11 +153,10 @@ jobs:
           disable-spellchecker: true
           emulator-boot-timeout: 1200
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel off -memory 1536 -cores 2 -no-metrics -camera-back none -camera-front none
-          script: |
-            status=0
-            bash android/tools/emulator_test.sh dist/PyMo.apk > emulator-test.log 2>&1 || status=$?
-            cat emulator-test.log
-            exit "$status"
+          # android-emulator-runner executes each input line in a separate sh -c.
+          # Keep the wrapper on one logical line so its status variable is preserved.
+          script: >-
+            bash android/tools/emulator_test.sh dist/PyMo.apk > emulator-test.log 2>&1; status=$?; cat emulator-test.log; exit "$status"
 
       - name: رفع سجل المحاكي
         if: always()
@@ -168,6 +167,7 @@ jobs:
           if-no-files-found: warn
 
       - name: لقطات الشاشة
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: emulator-screenshots
