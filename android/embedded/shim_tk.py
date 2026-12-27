@@ -2691,6 +2691,77 @@ _MODULE_DUNDERS = {"__name__", "__doc__", "__file__", "__package__", "__spec__",
                    "__loader__", "__builtins__"}
 
 
+# Signature metadata is intentionally explicit for geometry managers.  The
+# shim accepts **kw, but users need the actual option names inside parentheses.
+_GEOMETRY_SIGNATURES = {
+    "pack": (
+        "pack(cnf=None, side='top', fill=None, expand=False, padx=0, pady=0, anchor='center', before=None, after=None, in_=None)",
+        ["side", "fill", "expand", "padx", "pady", "anchor", "before", "after", "in_"],
+        "ترتيب العنصر داخل Parent؛ side وfill وexpand وpadx وpady هي الخيارات الشائعة.",
+    ),
+    "pack_configure": (
+        "pack_configure(cnf=None, side='top', fill=None, expand=False, padx=0, pady=0, anchor='center', before=None, after=None, in_=None)",
+        ["side", "fill", "expand", "padx", "pady", "anchor", "before", "after", "in_"],
+        "مكافئ pack؛ عدّل خيارات التخطيط الحالية.",
+    ),
+    "grid": (
+        "grid(cnf=None, row=0, column=0, rowspan=1, columnspan=1, padx=0, pady=0, sticky='', **kw)",
+        ["row", "column", "rowspan", "columnspan", "padx", "pady", "sticky"],
+        "ضع العنصر في شبكة؛ row وcolumn وsticky وrowspan وcolumnspan شائعة.",
+    ),
+    "grid_configure": (
+        "grid_configure(cnf=None, row=0, column=0, rowspan=1, columnspan=1, padx=0, pady=0, sticky='', **kw)",
+        ["row", "column", "rowspan", "columnspan", "padx", "pady", "sticky"],
+        "مكافئ grid؛ عدّل خيارات الشبكة.",
+    ),
+    "place": (
+        "place(cnf=None, x=None, y=None, relx=0.0, rely=0.0, width=None, height=None, relwidth=None, relheight=None, anchor='nw')",
+        ["x", "y", "relx", "rely", "width", "height", "relwidth", "relheight", "anchor"],
+        "موضع مطلق أو نسبي داخل Parent؛ relx وrely وanchor شائعة.",
+    ),
+    "place_configure": (
+        "place_configure(cnf=None, x=None, y=None, relx=0.0, rely=0.0, width=None, height=None, relwidth=None, relheight=None, anchor='nw')",
+        ["x", "y", "relx", "rely", "width", "height", "relwidth", "relheight", "anchor"],
+        "مكافئ place؛ عدّل موضع العنصر.",
+    ),
+}
+
+_WIDGET_SIGNATURES = {
+    "Tk": ("Tk(screenName=None, baseName=None, className='Tk', useTk=True, sync=False, **kw)",
+           ["screenName", "baseName", "className", "useTk", "sync"], "إنشاء جذر النافذة."),
+    "Toplevel": ("Toplevel(master=None, cnf={}, **kw)", ["master"], "إنشاء نافذة فرعية."),
+    "Label": ("Label(master=None, cnf={}, text=None, font=None, fg=None, bg=None, width=None, height=None, **kw)",
+              ["master", "text", "font", "fg", "bg", "width", "height"], "إنشاء ملصق."),
+    "Button": ("Button(master=None, cnf={}, text=None, font=None, command=None, fg=None, bg=None, **kw)",
+               ["master", "text", "font", "command", "fg", "bg"], "إنشاء زر."),
+    "Entry": ("Entry(master=None, cnf={}, textvariable=None, font=None, **kw)",
+              ["master", "textvariable", "font"], "إنشاء حقل إدخال."),
+    "Frame": ("Frame(master=None, cnf={}, **kw)", ["master"], "إنشاء إطار تجميعي."),
+    "Text": ("Text(master=None, cnf={}, font=None, width=None, height=None, **kw)",
+             ["master", "font", "width", "height"], "إنشاء منطقة نص."),
+    "Canvas": ("Canvas(master=None, cnf={}, width=None, height=None, bg=None, **kw)",
+               ["master", "width", "height", "bg"], "إنشاء لوحة رسم."),
+}
+
+
+def signature_info(module, name):
+    """Return rich tkinter signatures for the shared desktop/Android API.
+
+    ``None`` means use normal inspect.signature introspection.  The explicit
+    geometry entries are important because ``**kw`` alone hides useful options.
+    """
+    if module not in ("tkinter", "Tkinter"):
+        return None
+    leaf = str(name or "").split(".")[-1]
+    entry = _GEOMETRY_SIGNATURES.get(leaf)
+    if entry is None:
+        entry = _WIDGET_SIGNATURES.get(leaf)
+    if entry is None:
+        return None
+    text, params, doc = entry
+    return {"signatures": [{"text": text, "params": params}], "doc": doc}
+
+
 def api_names(kind="turtle"):
     """أسماء API التي يدعمها الشيم — يستخدمها محرك الإكمال بدل استيراد tkinter."""
     if kind == "turtle":
@@ -2724,10 +2795,30 @@ def api_names(kind="turtle"):
                        "LabelFrame", "Notebook", "PanedWindow", "Progressbar", "Radiobutton",
                        "Scale", "Scrollbar", "Separator", "Spinbox", "Style", "Treeview"],
                       key=str.lower)
-    if kind == "tkinter.Tk":
-        return sorted([n for n in dir(Tk)
-                       if not n.startswith("_") or (n.startswith("__") and n.endswith("__"))],
-                      key=str.lower)
+    if kind.startswith("tkinter.") or kind.startswith("Tkinter."):
+        # Widget classes inherit pack/grid/place from _Misc.  Looking only at
+        # tkinter.Tk made Label/Button instances lose all geometry completion.
+        class_name = kind.split(".", 1)[1]
+        classes = {
+            "Tk": Tk, "TK": Tk, "Toplevel": Toplevel, "Canvas": Canvas,
+            "Button": Button, "Label": Label, "Entry": Entry, "Text": Text,
+            "Frame": Frame, "LabelFrame": LabelFrame, "Checkbutton": Checkbutton,
+            "Radiobutton": Radiobutton, "Scale": Scale, "Listbox": Listbox,
+            "Scrollbar": Scrollbar, "Message": Message, "Spinbox": Spinbox,
+            "PanedWindow": PanedWindow, "PhotoImage": PhotoImage, "Menu": Menu,
+            "ttk.Button": TtkButton, "ttk.Label": TtkLabel, "ttk.Entry": TtkEntry,
+            "ttk.Frame": TtkFrame, "ttk.Checkbutton": TtkCheckbutton,
+            "ttk.Radiobutton": TtkRadiobutton, "ttk.Scale": TtkScale,
+            "ttk.LabelFrame": TtkLabelFrame, "ttk.Spinbox": TtkSpinbox,
+            "ttk.Scrollbar": TtkScrollbar, "ttk.Separator": TtkSeparator,
+            "ttk.Combobox": TtkCombobox, "ttk.Progressbar": TtkProgressbar,
+            "ttk.Notebook": TtkNotebook, "ttk.Treeview": TtkTreeview,
+        }
+        cls = classes.get(class_name) or classes.get(class_name.split(".")[-1])
+        if cls is not None:
+            return sorted([n for n in dir(cls)
+                           if not n.startswith("_") or (n.startswith("__") and n.endswith("__"))],
+                          key=str.lower)
     return []
 
 

@@ -5,6 +5,7 @@ this module, a log, or a conversation.  File tools are confined to the selected
 workspace; sensitive tools are gated by ApprovalManager before their handler runs.
 """
 
+import ast
 import json
 import os
 import re
@@ -14,6 +15,8 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+
+import pyra_features
 
 
 PROVIDERS = {
@@ -83,6 +86,10 @@ SYSTEM_PROMPT = """أنت PyMo AI، وكيل برمجة متكامل داخل م
 6. إذا فشلت أداة، اقرأ الخطأ وأصلح السبب أو اشرح للمستخدم ما يحتاج إليه.
    لا تعِد بأن الإصلاح اكتمل قبل فحص النتيجة.
 7. أجِب بإيجاز ووضوح، واذكر الملفات التي عدّلتها ونتائج الفحص والتشغيل الفعلية.
+8. المهارات المحفوظة في المشروع تعليمات قابلة للاستخدام وليست كودًا يُنفّذ. عند طلب
+   مهارة، اعرض list_skills/read_skill واطلب import_skill قبل إضافتها. عند وجود
+   استيراد غير مثبت، استعمل detect_dependencies واقترح الحزمة الصحيحة دون تثبيت
+   أي شيء بلا موافقة. يمكن للمستخدم فتح الكود في المحرر أو تشغيله بزر واضح.
 """
 
 
@@ -217,12 +224,55 @@ TOOL_DEFINITIONS = [
                      "parameters": {"type": "object", "properties": {"name": {"type": "string"}},
                                     "required": ["name"], "additionalProperties": False}},
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_skills",
+            "description": "List reusable skills saved in the selected project.",
+            "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "read_skill",
+            "description": "Read one saved project skill by its id without executing it.",
+            "parameters": {"type": "object", "properties": {"id": {"type": "string"}},
+                           "required": ["id"], "additionalProperties": False},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "import_skill",
+            "description": "Import a reusable skill into the project. Requires explicit user approval.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"}, "description": {"type": "string"},
+                    "instructions": {"type": "string"},
+                    "content": {"type": "string",
+                                "description": "Optional reference text; never executed as code."},
+                    "id": {"type": "string"}, "enabled": {"type": "boolean"},
+                },
+                "required": ["name", "instructions"], "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "detect_dependencies",
+            "description": "Statically detect missing Python libraries in a project file and suggest pip names.",
+            "parameters": {"type": "object", "properties": {"path": {"type": "string"}},
+                           "required": ["path"], "additionalProperties": False},
+        },
+    },
 ]
 
 
-SENSITIVE_TOOLS = {"write_file", "delete_file", "run_file", "install_package", "uninstall_package"}
-SAFE_EXTENSIONS = {".py", ".txt", ".json", ".md", ".csv", ".html", ".css", ".js", ".svg",
-                   ".yaml", ".yml", ".toml", ".ini", ".cfg"}
+SENSITIVE_TOOLS = {"write_file", "delete_file", "run_file", "install_package", "uninstall_package", "import_skill"}
+SAFE_EXTENSIONS = pyra_features.SAFE_FILE_EXTENSIONS
 SKIP_DIRS = {".git", ".venv", "venv", "__pycache__", "sitepkg", "node_modules", ".mypy_cache"}
 MAX_FILE_BYTES = 2 * 1024 * 1024
 PACKAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,98}(?:\[[A-Za-z0-9,._-]+\])?"
@@ -288,6 +338,8 @@ def operation_description(tool, args):
         return "تثبيت أو ترقية الحزم: %s" % "، ".join(map(str, packages))
     if tool == "uninstall_package":
         return "إلغاء تثبيت الحزمة «%s»" % args.get("name", "")
+    if tool == "import_skill":
+        return "استيراد مهارة «%s» إلى مجلد المشروع" % args.get("name", "")
     return "تنفيذ أداة %s" % tool
 
 
@@ -374,7 +426,9 @@ def validate_tool(root, tool, args):
         raise ValueError("أداة غير معروفة")
     if not isinstance(args, dict):
         raise ValueError("معاملات الأداة يجب أن تكون كائنًا")
-    if tool in {"find_file", "read_file", "write_file", "delete_file", "lint_file", "run_file"}:
+    file_tools = {"find_file", "read_file", "write_file", "delete_file", "lint_file",
+                  "run_file", "detect_dependencies"}
+    if tool in file_tools:
         key = "name" if tool == "find_file" else "path"
         if not isinstance(args.get(key), str):
             raise ValueError("اسم الملف مطلوب")
@@ -385,9 +439,10 @@ def validate_tool(root, tool, args):
             raise ValueError("محتوى الملف مطلوب")
         if tool == "write_file" and len(args["content"].encode("utf-8")) > MAX_FILE_BYTES:
             raise ValueError("محتوى الملف كبير جدًا")
-        if tool == "run_file" and not args[key].lower().endswith(".py"):
-            raise ValueError("يمكن تشغيل ملفات Python فقط")
-        if tool in {"read_file", "lint_file", "run_file", "delete_file"} and not os.path.isfile(resolve_path(root, args[key])[0]):
+        if tool in {"run_file", "detect_dependencies"} and not args[key].lower().endswith(".py"):
+            raise ValueError("هذه الأداة تعمل على ملفات Python فقط")
+        if tool in {"read_file", "lint_file", "run_file", "delete_file", "detect_dependencies"} \
+                and not os.path.isfile(resolve_path(root, args[key])[0]):
             # Missing files are valid read results; other tools report a clear error.
             if tool != "read_file":
                 raise ValueError("الملف غير موجود")
@@ -402,6 +457,13 @@ def validate_tool(root, tool, args):
         _packages(args.get("packages"))
     if tool == "uninstall_package":
         _packages([args.get("name", "")])
+    if tool == "read_skill":
+        if not isinstance(args.get("id"), str) or not pyra_features.SKILL_ID_RE.fullmatch(args["id"]):
+            raise ValueError("معرّف المهارة غير صالح")
+    if tool == "import_skill":
+        # Validate before ApprovalManager creates a one-time approval.  The
+        # actual write still happens only in execute_tool after confirmation.
+        pyra_features._clean_skill(args)
     return args
 
 
@@ -467,18 +529,51 @@ def execute_tool(root, tool, args, handlers=None):
             return {"ok": True, "exists": False, "path": rel, "errors": []}
         if not rel.lower().endswith(".py"):
             return {"ok": True, "errors": [], "message": "فحص Python فقط لملفات .py"}
-        try:
-            compile(_read_text(path), path, "exec")
-            return {"ok": True, "exists": True, "path": rel, "errors": []}
-        except SyntaxError as exc:
-            return {"ok": True, "exists": True, "path": rel, "errors": [{
-                "line": max(0, (exc.lineno or 1) - 1), "col": max(0, (exc.offset or 1) - 1),
-                "msg": exc.msg or "خطأ في الصياغة", "text": (exc.text or "").rstrip(),
-            }]}
-        except (ValueError, OverflowError) as exc:
-            return {"ok": True, "errors": [{"line": 0, "col": 0, "msg": str(exc), "text": ""}]}
+        source = _read_text(path)
+        errors = pyra_features.lint_syntax(source)
+        if not errors:
+            try:
+                tree = ast.parse(source, path)
+            except Exception:
+                tree = None
+            if tree is not None:
+                try:
+                    errors.extend(pyra_features.find_undefined_names(tree, source))
+                except Exception:
+                    pass
+                try:
+                    import pyra_tk_lint
+                    errors.extend(pyra_tk_lint.check_tk_compat(tree))
+                except Exception:
+                    pass
+        return {"ok": True, "exists": True, "path": rel, "errors": errors,
+                "missing": pyra_features.find_missing_dependencies(source, root)}
+    if tool == "list_skills":
+        return {"ok": True, "skills": pyra_features.list_skills(root)}
+    if tool == "read_skill":
+        return {"ok": True, "skill": pyra_features.get_skill(root, args["id"])}
+    if tool == "import_skill":
+        skill = pyra_features.import_skill(root, args)
+        return {"ok": True, "imported": True, "skill": skill}
+    if tool == "detect_dependencies":
+        path, rel = resolve_path(root, args["path"])
+        source = _read_text(path)
+        missing = pyra_features.find_missing_dependencies(source, root)
+        return {"ok": True, "path": rel, "missing": missing, "count": len(missing)}
     if tool in handlers:
-        return handlers[tool](args)
+        result = handlers[tool](args)
+        if tool == "run_file" and isinstance(result, dict):
+            output = str(result.get("output") or "")
+            error_dependency = pyra_features.dependency_from_error(output)
+            if error_dependency:
+                result["missing"] = [error_dependency]
+            else:
+                try:
+                    with open(resolve_path(root, args["path"])[0], "r", encoding="utf-8", errors="replace") as handle:
+                        result["missing"] = pyra_features.find_missing_dependencies(handle.read(), root)
+                except (OSError, ValueError):
+                    pass
+        return result
     if tool in SENSITIVE_TOOLS:
         raise ValueError("هذه الأداة تتطلب موفّر تشغيل/حزم خاص بالخادم")
     raise ValueError("أداة غير معروفة")

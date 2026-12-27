@@ -3387,19 +3387,27 @@ editor.on("focus", () => {
 });
 
 /* ═════ تلوين الأخطاء النحوية والمسافات والأسماء غير المعرّفة أثناء الكتابة ═════ */
-let _lintMarks = [], _lintLines = [], _lintTimer = null, _lastLintKey = "";
-function clearLint(){
+let _lintMarks = [], _lintLines = [], _lintTimer = null, _lastLintKey = "", _lintGeneration = 0;
+function clearLintMarks(){
   _lintMarks.forEach(m => { try{ m.clear(); }catch(e){} });
   _lintMarks = [];
   _lintLines.forEach(({lh, cls}) => { try{ editor.removeLineClass(lh, "background", cls); }catch(e){} });
   _lintLines = [];
 }
+function clearLint(){
+  // Invalidate any in-flight response before removing old marks.  Otherwise a
+  // slow response for an earlier edit can underline the current buffer.
+  _lintGeneration += 1;
+  _lastLintKey = "";
+  clearLintMarks();
+}
 async function runLint(){
   if(!editor) return;
   if(!_lintOn){ clearLint(); return; }
   const code = editor.getValue();
+  const generation = ++_lintGeneration;
   // مقارنة المحتوى نفسه حتى لا تُتجاهل الأخطاء التي لها نفس طول الكلمة السابقة
-  if(code === _lastLintKey) return;
+  if(code === _lastLintKey && (_lintMarks.length || _lintLines.length)) return;
   _lastLintKey = code;
   try{
     const r = await fetch("/api/lint", {
@@ -3407,8 +3415,10 @@ async function runLint(){
       body: JSON.stringify({code})
     });
     const d = await r.json();
-    if(!d.ok || !_lintOn) return;
-    clearLint();
+    if(!d.ok || !_lintOn || generation !== _lintGeneration || editor.getValue() !== code) return;
+    // Keep the completed content key and generation intact; clearLint() is for
+    // invalidating an edit/toggle, not for applying the current response.
+    clearLintMarks();
     const errs = d.errors || [];
     errs.forEach(e => {
       try{
@@ -3444,6 +3454,7 @@ async function runLint(){
   }catch(e){ /* صامت: الخادم قد يكون مشغولًا */ }
 }
 editor.on("change", (cm, chg) => {
+  _lintGeneration += 1;
   clearTimeout(_lintTimer);
   _lintTimer = setTimeout(runLint, 380);
   // تقليص تلقائي ذكي عند كتابة else/elif/except/finally/case بعد مسافة بادئة
@@ -4154,6 +4165,17 @@ const TURTLE_SIGS = {
   exitonclick:["exitonclick()","الإغلاق بنقرة."], bye:["bye()","إغلاق النافذة."]
 };
 
+// Tk geometry methods accept **kw in the shim, so expose the real option names
+// locally as a fallback as well as through /api/signature on Android.
+const TK_METHOD_SIGS = {
+  pack: ["pack(cnf=None, side='top', fill=None, expand=False, padx=0, pady=0, anchor='center', before=None, after=None, in_=None)", "ترتيب العنصر: side وfill وexpand وpadx وpady وanchor."],
+  pack_configure: ["pack_configure(cnf=None, side='top', fill=None, expand=False, padx=0, pady=0, anchor='center', before=None, after=None, in_=None)", "تعديل خيارات pack."],
+  grid: ["grid(cnf=None, row=0, column=0, rowspan=1, columnspan=1, padx=0, pady=0, sticky='', **kw)", "تخطيط الشبكة: row وcolumn وsticky وrowspan وcolumnspan."],
+  grid_configure: ["grid_configure(cnf=None, row=0, column=0, rowspan=1, columnspan=1, padx=0, pady=0, sticky='', **kw)", "تعديل خيارات grid."],
+  place: ["place(cnf=None, x=None, y=None, relx=0.0, rely=0.0, width=None, height=None, relwidth=None, relheight=None, anchor='nw')", "موضع مطلق أو نسبي: x وy وrelx وrely وanchor."],
+  place_configure: ["place_configure(cnf=None, x=None, y=None, relx=0.0, rely=0.0, width=None, height=None, relwidth=None, relheight=None, anchor='nw')", "تعديل خيارات place."]
+};
+
 const USER_SIGS = {};
 function _parseParamList(s){
   const parts = []; let depth = 0, cur = "", q = null, esc = false;
@@ -4354,7 +4376,9 @@ function _callContext(cm){
   // إذا كان الوسيط الحالي بصيغة keyword=... اتبع اسمه بدل الترتيب
   const seg = text.slice(lastTop + 1, cursorOffset);
   const km = seg.match(/^\s*([A-Za-z_]\w*)\s*=/);
-  return {name, activeIndex:commas, kw: km ? km[1] : null};
+  return {name, activeIndex:commas, kw: km ? km[1] : null,
+    argStart:lastTop + 1, argText:seg, callText:text.slice(top.i + 1, cursorOffset),
+    text, startLine};
 }
 
 function _sigTarget(name){
@@ -4369,6 +4393,12 @@ function _sigTarget(name){
       return {module:al.module, name:nm, key:"sig:" + al.module + "::" + nm, mode:al.mode};
     }
     if(BUILTIN_SIGS[last]) return {local:BUILTIN_SIGS[last], key:"builtin:" + last};
+    // Chained expressions such as tk.Label(root).pack( reduce to the leaf
+    // name in _callContext.  Keep geometry help available for that form too.
+    if(TK_METHOD_SIGS[last] && _moduleImported("tkinter")){
+      const t = TK_METHOD_SIGS[last];
+      return {local:[{text:t[0], params:_sigParams(t[0]), doc:t[1]}], key:"tk:" + last};
+    }
     return {module:"builtins", name:last, key:"builtins:" + last};
   }
   const base = parts[0];
@@ -4385,10 +4415,53 @@ function _sigTarget(name){
   if(target){
     const rest = parts.slice(1).join(".");
     const path = (target.attr ? target.attr + "." : "") + (rest ? rest + "." : "") + last;
+    if((target.module === "tkinter" || target.module === "Tkinter") && TK_METHOD_SIGS[last]){
+      const t = TK_METHOD_SIGS[last];
+      return {local:[{text:t[0], params:_sigParams(t[0]), doc:t[1]}], key:"tk:" + last};
+    }
     return {module:target.module, name:path, key:"sig:" + target.module + "::" + path, mode:target.mode};
+  }
+  if(TK_METHOD_SIGS[last] && _moduleImported("tkinter")){
+    const t = TK_METHOD_SIGS[last];
+    return {local:[{text:t[0], params:_sigParams(t[0]), doc:t[1]}], key:"tk:" + last};
   }
   if(USER_SIGS[last]) return {local:[USER_SIGS[last]], key:"user:" + last};
   return null;
+}
+
+function _tkCallContext(cm){
+  const ctx = _callContext(cm);
+  if(!ctx) return null;
+  const target = _sigTarget(ctx.name);
+  return target && target.local && String(target.key || "").startsWith("tk:") ? ctx : null;
+}
+
+function _tkKeywordHints(cm, ctx){
+  // Only Tk's explicit geometry signatures expose keyword completion here.
+  // Do not turn every Python call into a keyword popup.
+  if(!ctx || ctx.kw || !/^\s*(?:[A-Za-z_]\w*)?\s*$/.test(ctx.argText || "")) return null;
+  const target = _sigTarget(ctx.name);
+  if(!target || !target.local || !String(target.key || "").startsWith("tk:")) return null;
+  const sig = _pickSig(target.local, ctx.activeIndex);
+  if(!sig) return null;
+  const used = new Set();
+  const re = /([A-Za-z_]\w*)\s*=/g;
+  let match;
+  while((match = re.exec(ctx.callText || ""))) used.add(match[1]);
+  const prefixMatch = (ctx.argText || "").match(/([A-Za-z_]\w*)\s*$/);
+  const prefix = prefixMatch ? prefixMatch[1] : "";
+  const list = (sig.params || []).map(_sigParamName).filter((name, index, all) =>
+    name && name !== "kw" && name !== "kwargs" && !used.has(name) &&
+    all.indexOf(name) === index && _prefixMatch(name, prefix)
+  ).map(name => name + "=");
+  if(!list.length) return null;
+  const cur = cm.getCursor();
+  const absolute = (ctx.argStart || 0) + (ctx.argText || "").length - prefix.length;
+  const before = String(ctx.text || "").slice(0, absolute);
+  const lines = before.split("\n");
+  const from = CodeMirror.Pos((ctx.startLine || 0) + lines.length - 1,
+    lines.length ? lines[lines.length - 1].length : 0);
+  return {list, from, to:cur};
 }
 
 function _sigParamName(p){
@@ -4569,6 +4642,10 @@ function pyHints(cm){
 
   const lineText = cm.getRange({line:cur.line, ch:0}, cur);
 
+  const tkCall = _tkCallContext(cm);
+  const tkKeywords = tkCall ? _tkKeywordHints(cm, tkCall) : null;
+  if(tkKeywords) return tkKeywords;
+
   // إكمال الأسماء بعد from X import ... (بما في ذلك ملفات المشروع المحلي)
   const fromCtx = _fromImportContext(cm, cur);
   if(fromCtx){
@@ -4635,6 +4712,15 @@ function pyHints(cm){
     }
     return PY_ATTRS[mod] || PY_ATTRS[objName] || [];
   };
+  // A chained constructor call ends in ').prefix', which the ordinary dotted
+  // attribute expression cannot parse.  Offer the geometry methods there too.
+  const chainedAttr = lineText.match(/\)\.([\p{L}_][\p{L}\p{N}_]*)?$/u);
+  if(chainedAttr && _moduleImported("tkinter")){
+    const typed = chainedAttr[1] || "";
+    const geometry = Object.keys(TK_METHOD_SIGS).concat(["pack_forget", "grid_forget", "place_forget", "pack_info", "grid_info", "place_info"]);
+    const list = _sortCandidates(geometry.filter(x => _prefixMatch(x, typed) && x !== typed), typed).slice(0, 30);
+    if(list.length) return {list, from:CodeMirror.Pos(cur.line, cur.ch - typed.length), to:cur};
+  }
   if(attrM){
     const obj = attrM[1], typed = attrM[2] || "", prefix = typed.toLowerCase();
     let list = [];
@@ -4807,7 +4893,8 @@ function _maybeShowHints(cm, delay){
       const fromStart = /^\s*from\s+[\p{L}_][\p{L}\p{N}_.]*\s+import\s*\(?\s*$/u.test(b2);
       const afterComma = /^\s*from\s+[\p{L}_][\p{L}\p{N}_.]*\s+import\s+.*,\s*$/u.test(b2);
       const inMultiFrom = !fromStart && !afterComma && _fromImportContext(cm, c2) && /(?:^|,|\()\s*$/.test(b2);
-      if(!/[\p{L}_][\p{L}\p{N}_.]*$/u.test(b2) && !impStart && !fromStart && !afterComma && !inMultiFrom) return;
+      const tkCall = _tkCallContext(cm);
+      if(!/[\p{L}_][\p{L}\p{N}_.]*$/u.test(b2) && !impStart && !fromStart && !afterComma && !inMultiFrom && !tkCall) return;
       if(_hintOpen(cm)){
         // القائمة مفتوحة. لا تُحدّثها إن لم يتغيّر النص، حتى لا يقفز
         // التحديد من العنصر الذي اختاره المستخدم إلى عنصر آخر قبل Enter.
@@ -5190,6 +5277,16 @@ function renderFileList(){
   });
 }
 
+function validProjectFileName(value){
+  const name = String(value || "").trim();
+  if(!name || name.startsWith("/") || name.includes("\\") || name.includes("\0")) return false;
+  const parts = name.split("/");
+  return parts.length <= 8 && parts.every(part =>
+    part && part !== "." && part !== ".." && !part.startsWith(".") &&
+    /^[\w\u0600-\u06FF.\- ]+$/u.test(part)
+  );
+}
+
 async function refreshFiles(opts){
   const skipInvalidate = !!(opts && opts.skipInvalidate);
   try{
@@ -5263,8 +5360,8 @@ async function renameFile(oldName){
   newName = String(newName).trim();
   if(!newName || newName === oldName) return;
   if(!newName.includes(".")) newName += (oldName.includes(".") ? oldName.slice(oldName.lastIndexOf(".")) : ".py");
-  if(!/^[\w\u0600-\u06FF.\- ]+$/.test(newName)){
-    toast("err", "اسم غير صالح", "استخدم حروفًا وأرقامًا وشرطة أو نقطة فقط");
+  if(!validProjectFileName(newName)){
+    toast("err", "اسم غير صالح", "استخدم مسارًا نسبيًا داخل المشروع بحروف وأرقام وشرطة ونقطة");
     return;
   }
   try{
@@ -5391,7 +5488,7 @@ $("#btnNewFile").addEventListener("click", async () => {
   n = String(n).trim();
   if(!n) return;
   if(!n.includes(".")) n += ".py";
-  if(!/^[\w\u0600-\u06FF.\- ]+$/.test(n)){ toast("err","اسم غير صالح","حروف وأرقام وشرطة أو نقطة فقط"); return; }
+  if(!validProjectFileName(n)){ toast("err","اسم غير صالح","استخدم مسارًا نسبيًا داخل المشروع بحروف وأرقام وشرطة ونقطة"); return; }
   const starter = n.endsWith(".py") ? `# ${n}\nprint("مرحبًا من ${n}")\n`
     : n.endsWith(".json") ? "{\n  \n}\n"
     : n.endsWith(".md") ? `# ${n.replace(/\.md$/,"")}\n\n`
@@ -8572,6 +8669,7 @@ async function switchWorkspace(name){
   }catch(e){}
   WS = finalName;
   OPEN_TABS = [];
+  if(window.PyraAI && typeof window.PyraAI.loadSkills === 'function') window.PyraAI.loadSkills();
   saveSettings();
   try{
     const r = await fetch(`/api/files?ws=${encodeURIComponent(WS)}`);

@@ -37,6 +37,8 @@ except ImportError:
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
     import pyra_ai
 
+import pyra_features
+
 BASE = os.environ.get("PYRA_DATA_DIR") or os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(BASE, "web")
 # مجلد المشاريع الافتراضي قابل للكتابة دائمًا: files/workspace
@@ -497,11 +499,10 @@ def _restore_last_ws():
 
 def safe_ws(rel=""):
     os.makedirs(WS, exist_ok=True)
-    real_ws = os.path.realpath(WS)
-    p = os.path.realpath(os.path.join(real_ws, rel)) if rel else real_ws
-    if p != real_ws and not p.startswith(real_ws + os.sep):
-        raise ValueError("مسار غير مسموح")
-    return p
+    if not rel:
+        return os.path.realpath(WS)
+    # Keep desktop and embedded project-file operations on one safety policy.
+    return pyra_ai.resolve_path(WS, rel)[0]
 
 
 def json_bytes(obj):
@@ -1116,6 +1117,45 @@ def _ai_execute(workspace, tool, args):
     return pyra_ai.execute_tool(root, tool, args, _ai_handlers(root))
 
 
+def _skills_payload(d, method="GET"):
+    workspace = d.get("workspace") or WS
+    root = _ai_root(workspace)
+    if method == "GET":
+        return {"ok": True, "skills": pyra_features.list_skills(root)}, 200
+    action = str(d.get("action") or "save").strip().lower()
+    try:
+        if action in ("delete", "remove"):
+            result = pyra_features.delete_skill(root, str(d.get("id") or ""))
+            return {"ok": True, **result}, 200
+        if action == "import":
+            value = d.get("skill")
+            if value is None:
+                value = d.get("content") if d.get("content") is not None else d
+            skill = pyra_features.import_skill(root, value)
+            return {"ok": True, "imported": True, "skill": skill}, 200
+        skill = pyra_features.save_skill(root, d.get("skill") or d)
+        return {"ok": True, "skill": skill}, 200
+    except (ValueError, TypeError, OSError, json.JSONDecodeError) as exc:
+        return {"ok": False, "error": str(exc)}, 400
+
+
+def _dependencies_payload(d):
+    workspace = d.get("workspace") or WS
+    root = _ai_root(workspace)
+    code = d.get("code")
+    name = str(d.get("name") or "").strip()
+    if code is None and name:
+        path, _rel = pyra_ai.resolve_path(root, name)
+        if not os.path.isfile(path):
+            raise ValueError("الملف غير موجود")
+        if not name.lower().endswith(".py"):
+            raise ValueError("يمكن فحص ملفات Python فقط")
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            code = handle.read()
+    missing = pyra_features.find_missing_dependencies(str(code or ""), root)
+    return {"ok": True, "workspace": str(workspace), "missing": missing, "count": len(missing)}
+
+
 def _ai_models_payload(d):
     key = str(d.get("apiKey") or "")
     try:
@@ -1123,7 +1163,7 @@ def _ai_models_payload(d):
     except pyra_ai.ProviderError as exc:
         error = str(exc).replace(key, "[redacted]") if key else str(exc)
         return {"ok": False, "error": error, "providerStatus": exc.status}, 502
-    except (ValueError, TypeError) as exc:
+    except (ValueError, TypeError, OSError) as exc:
         return {"ok": False, "error": str(exc)}, 400
 
 
@@ -1135,13 +1175,16 @@ def _ai_chat_payload(d):
         files = pyra_ai.project_snapshot(root)
         context = ("المشروع المحدد: %s\nالملفات المتاحة حاليًا (استعمل الأدوات للقراءة):\n%s"
                    % (workspace, "\n".join("- " + f["path"] for f in files) or "(لا ملفات)"))
+        skills = pyra_features.skill_context(root)
+        if skills:
+            context += "\n\nالمهارات المفعّلة في المشروع (تعليمات، لا كود تنفيذ):\n" + skills
         message = pyra_ai.call_provider(d.get("provider"), d.get("model"), key,
                                         d.get("messages") or [], context)
         return {"ok": True, "message": message}, 200
     except pyra_ai.ProviderError as exc:
         error = str(exc).replace(key, "[redacted]") if key else str(exc)
         return {"ok": False, "error": error, "providerStatus": exc.status}, 502
-    except (ValueError, TypeError) as exc:
+    except (ValueError, TypeError, OSError) as exc:
         return {"ok": False, "error": str(exc)}, 400
 
 
@@ -1157,7 +1200,7 @@ def _ai_tool_payload(d):
             return {"ok": True, "approval_required": True, "approval_id": approval_id,
                     "operation": pyra_ai.operation_description(tool, args) + " — المشروع: " + str(workspace)}, 200
         return _ai_execute(workspace, tool, args), 200
-    except (ValueError, TypeError) as exc:
+    except (ValueError, TypeError, OSError) as exc:
         return {"ok": False, "error": str(exc)}, 400
 
 
@@ -1172,7 +1215,7 @@ def _ai_approve_payload(d):
     item = entry["item"]
     try:
         return _ai_execute(item["workspace"], item["tool"], item["args"]), 200
-    except (ValueError, TypeError) as exc:
+    except (ValueError, TypeError, OSError) as exc:
         return {"ok": False, "error": str(exc)}, 400
 
 
@@ -1861,6 +1904,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"ok": True, "token": TOKEN})
             if p == "/api/ai/providers":
                 return self.send_json({"ok": True, "providers": pyra_ai.provider_public_config()})
+            if p == "/api/skills":
+                try:
+                    workspace = (q.get("workspace") or [WS])[0]
+                    payload, status = _skills_payload({"workspace": workspace}, "GET")
+                    return self.send_json(payload, status)
+                except (ValueError, TypeError, OSError) as exc:
+                    return self.send_json({"ok": False, "error": str(exc)}, 400)
             if p == "/api/env":
                 return self.send_json({
                     "ok": True,
@@ -1906,19 +1956,38 @@ class Handler(BaseHTTPRequestHandler):
                                        "workspaces": items})
             if p == "/api/files":
                 fs = []
-                for name in sorted(os.listdir(safe_ws())):
-                    fp = os.path.join(WS, name)
-                    if os.path.isfile(fp) and not name.startswith("."):
-                        fs.append({"name": name, "size": os.path.getsize(fp), "mtime": int(os.path.getmtime(fp) * 1000)})
+                skip_dirs = {".git", ".venv", "venv", "__pycache__", "sitepkg",
+                             "node_modules", ".mypy_cache"}
+                for current, dirs, files in os.walk(WS, followlinks=False):
+                    dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in skip_dirs
+                                     and not os.path.islink(os.path.join(current, d)))
+                    for name in sorted(files):
+                        if name.startswith("."):
+                            continue
+                        fp = os.path.join(current, name)
+                        if os.path.islink(fp) or not os.path.isfile(fp):
+                            continue
+                        rel = os.path.relpath(fp, WS).replace(os.sep, "/")
+                        try:
+                            fs.append({"name": rel, "size": os.path.getsize(fp),
+                                       "mtime": int(os.path.getmtime(fp) * 1000)})
+                        except OSError:
+                            continue
+                fs.sort(key=lambda item: item["name"].lower())
                 return self.send_json({"ok": True, "workspace": _ws_rel(WS),
                                        "path": WS, "files": fs})
             if p == "/api/file":
-                name = (q.get("name") or [""])[0]
-                fp = safe_ws(name)
-                if not os.path.isfile(fp):
-                    return self.send_json({"ok": False, "error": "غير موجود"}, 404)
-                with open(fp, "r", encoding="utf-8", errors="replace") as f:
-                    return self.send_json({"ok": True, "content": f.read()})
+                try:
+                    name = (q.get("name") or [""])[0]
+                    fp = safe_ws(name)
+                    if not os.path.isfile(fp):
+                        return self.send_json({"ok": False, "error": "غير موجود"}, 404)
+                    if os.path.getsize(fp) > pyra_ai.MAX_FILE_BYTES:
+                        return self.send_json({"ok": False, "error": "الملف كبير جدًا"}, 413)
+                    with open(fp, "r", encoding="utf-8", errors="replace") as f:
+                        return self.send_json({"ok": True, "content": f.read()})
+                except (ValueError, OSError) as exc:
+                    return self.send_json({"ok": False, "error": str(exc)}, 400)
             if p.startswith("/api/run/") and p.endswith("/poll"):
                 rid = p.split("/")[3]
                 st = RUNS.get(rid)
@@ -1997,7 +2066,7 @@ class Handler(BaseHTTPRequestHandler):
                     if not valid:
                         continue
                     top = raw.split(".")[0]
-                    if top in ("turtle", "tkinter", "Tkinter", "pygame", "builtins", "__future__"):
+                    if top in pyra_features.SHIM_MODULES or top in ("builtins", "__future__"):
                         out[raw] = {"installed": True, "stdlib": True, "error": None}
                         continue
                     is_local = False
@@ -2038,6 +2107,17 @@ class Handler(BaseHTTPRequestHandler):
                 key = (mod, nm)
                 if key in SIG_CACHE:
                     return self.send_json({"ok": True, **SIG_CACHE[key]})
+                special = None
+                if mod in ("tkinter", "Tkinter"):
+                    try:
+                        import shim_tk
+                        special = shim_tk.signature_info(mod, nm)
+                    except Exception:
+                        special = None
+                if special:
+                    payload = {"module": mod, "name": nm, **special}
+                    SIG_CACHE[key] = payload
+                    return self.send_json({"ok": True, **payload})
                 try:
                     if mod == "builtins":
                         import builtins as o
@@ -2237,6 +2317,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"ok": False, "error": "forbidden"}, 403)
         d = self.read_body()
         try:
+            if p == "/api/skills":
+                payload, status = _skills_payload(d, "POST")
+                return self.send_json(payload, status)
+            if p == "/api/dependencies":
+                try:
+                    return self.send_json(_dependencies_payload(d))
+                except (ValueError, TypeError, OSError) as exc:
+                    return self.send_json({"ok": False, "error": str(exc)}, 400)
             if p == "/api/ai/models":
                 payload, status = _ai_models_payload(d)
                 return self.send_json(payload, status)
@@ -2279,81 +2367,71 @@ class Handler(BaseHTTPRequestHandler):
                                        "custom": custom})
             if p == "/api/file":
                 name = str(d.get("name", ""))
-                if not name or "/" in name or "\\" in name or name.startswith("."):
-                    return self.send_json({"ok": False, "error": "اسم غير صالح"}, 400)
-                with open(safe_ws(name), "w", encoding="utf-8") as f:
-                    f.write(str(d.get("content", "")))
-                return self.send_json({"ok": True})
+                if not name.lower().endswith(tuple(pyra_features.SAFE_FILE_EXTENSIONS)):
+                    return self.send_json({"ok": False, "error": "امتداد غير مسموح"}, 400)
+                try:
+                    fp, _rel = pyra_ai.resolve_path(WS, name)
+                    os.makedirs(os.path.dirname(fp), exist_ok=True)
+                    with open(fp, "w", encoding="utf-8") as f:
+                        f.write(str(d.get("content", "")))
+                    return self.send_json({"ok": True})
+                except (ValueError, OSError) as exc:
+                    return self.send_json({"ok": False, "error": str(exc)}, 400)
             if p == "/api/file/rename":
                 old_name = str(d.get("oldName") or d.get("from") or "").strip()
                 new_name = str(d.get("newName") or d.get("to") or "").strip()
-                if not old_name or not new_name or "/" in old_name or "\\" in old_name or "/" in new_name or "\\" in new_name or new_name.startswith("."):
+                if (not old_name or not new_name or
+                        not new_name.lower().endswith(tuple(pyra_features.SAFE_FILE_EXTENSIONS))):
                     return self.send_json({"ok": False, "error": "اسم غير صالح"}, 400)
                 src_fp = safe_ws(old_name)
                 dst_fp = safe_ws(new_name)
                 if not os.path.isfile(src_fp):
                     return self.send_json({"ok": False, "error": "الملف الأصلي غير موجود"}, 404)
-                if src_fp != dst_fp and os.path.exists(dst_fp):
+                if src_fp == dst_fp:
+                    return self.send_json({"ok": True, "oldName": old_name, "newName": new_name})
+                if os.path.exists(dst_fp):
                     return self.send_json({"ok": False, "error": "يوجد ملف بنفس الاسم بالفعل"}, 409)
+                os.makedirs(os.path.dirname(dst_fp), exist_ok=True)
                 os.replace(src_fp, dst_fp)
                 return self.send_json({"ok": True, "oldName": old_name, "newName": new_name})
             if p == "/api/file/duplicate":
                 name = str(d.get("name") or "").strip()
-                if not name or "/" in name or "\\" in name or name.startswith("."):
+                if not name:
                     return self.send_json({"ok": False, "error": "اسم غير صالح"}, 400)
                 src_fp = safe_ws(name)
                 if not os.path.isfile(src_fp):
                     return self.send_json({"ok": False, "error": "الملف غير موجود"}, 404)
-                stem, ext = os.path.splitext(name)
-                existing = set(os.listdir(safe_ws()))
+                directory, filename = os.path.split(name)
+                stem, ext = os.path.splitext(filename)
                 n = 1
                 while True:
-                    cand = f"{stem}_copy{ext}" if n == 1 else f"{stem}_copy{n}{ext}"
-                    if cand not in existing:
+                    candidate_name = stem + ("_copy" if n == 1 else "_copy" + str(n)) + ext
+                    cand = os.path.join(directory, candidate_name) if directory else candidate_name
+                    dst_fp = safe_ws(cand)
+                    if not os.path.exists(dst_fp):
                         break
                     n += 1
-                dst_fp = safe_ws(cand)
                 with open(src_fp, "rb") as fi, open(dst_fp, "wb") as fo:
                     fo.write(fi.read())
                 return self.send_json({"ok": True, "name": cand})
             if p == "/api/lint":
                 code = str(d.get("code", ""))[:200000]
-                errs = []
-                try:
-                    compile(code, "<editor>", "exec")
-                except SyntaxError as e:
-                    is_indent = isinstance(e, (IndentationError, TabError))
-                    ln = max(0, (e.lineno or 1) - 1)
-                    lines_src = code.splitlines()
-                    line_text = lines_src[ln] if ln < len(lines_src) else (e.text or "").rstrip("\r\n")
-                    raw_col = max(0, (e.offset or 1) - 1)
-                    raw_end = getattr(e, "end_offset", None)
-                    end_col = (raw_end - 1) if isinstance(raw_end, int) and raw_end > (e.offset or 1) else None
-                    fc, tc = _lint_error_span(line_text, raw_col, end_col, is_indent)
-                    errs.append({
-                        "line": ln,
-                        "col": fc,
-                        "endCol": tc,
-                        "kind": "indent" if is_indent else "syntax",
-                        "msg": _lint_translate_msg(e.msg or "", is_indent),
-                        "text": (e.text or "").rstrip()
-                    })
-                    return self.send_json({"ok": True, "errors": errs})
-                except (ValueError, OverflowError) as e:
-                    errs.append({"line": 0, "col": 0, "endCol": 1, "kind": "syntax", "msg": str(e), "text": ""})
-                    return self.send_json({"ok": True, "errors": errs})
-                except Exception:
-                    return self.send_json({"ok": True, "errors": errs})
-                try:
-                    tree = ast.parse(code, "<editor>")
-                    errs.extend(_lint_find_undefined(tree))
+                errs = pyra_features.lint_syntax(code)
+                if not errs:
                     try:
-                        import pyra_tk_lint
-                        errs.extend(pyra_tk_lint.check_tk_compat(tree))
+                        tree = ast.parse(code, "<editor>")
                     except Exception:
-                        pass
-                except Exception:
-                    pass
+                        tree = None
+                    if tree is not None:
+                        try:
+                            errs.extend(pyra_features.find_undefined_names(tree, code))
+                        except Exception:
+                            pass
+                        try:
+                            import pyra_tk_lint
+                            errs.extend(pyra_tk_lint.check_tk_compat(tree))
+                        except Exception:
+                            pass
                 return self.send_json({"ok": True, "errors": errs})
             if p == "/api/tk/strict":
                 on = bool(d.get("strict", False))
@@ -2365,6 +2443,7 @@ class Handler(BaseHTTPRequestHandler):
                     name += ".py"
                 fp = safe_ws(name)
                 if d.get("code") is not None:
+                    os.makedirs(os.path.dirname(fp), exist_ok=True)
                     new_code = str(d["code"])
                     need_write = True
                     if os.path.isfile(fp):
@@ -2585,6 +2664,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"ok": True})
             except ValueError as e:
                 return self.send_json({"ok": False, "error": str(e)}, 400)
+        if u.path == "/api/skills":
+            try:
+                data = {key: values[0] for key, values in q.items() if values}
+                data["action"] = "delete"
+                payload, status = _skills_payload(data, "POST")
+                return self.send_json(payload, status)
+            except (ValueError, TypeError, OSError) as exc:
+                return self.send_json({"ok": False, "error": str(exc)}, 400)
         return self.send_json({"ok": False}, 404)
 
 

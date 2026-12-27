@@ -39,6 +39,7 @@ from flask import (Flask, Response, jsonify, request, send_from_directory,
                    stream_with_context)
 
 import pyra_ai
+import pyra_features
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
@@ -191,10 +192,10 @@ def safe_path(ws, rel):
     root = workspace_root(ws)
     if not rel:
         return root
-    p = os.path.realpath(os.path.join(root, rel))
-    if p != root and not p.startswith(root + os.sep):
-        raise ValueError("مسار غير مسموح")
-    return p
+    # Use the same path policy as AI file tools.  In particular, nested project
+    # files are supported without allowing absolute paths, dot segments, or
+    # symlinks to escape the selected workspace.
+    return pyra_ai.resolve_path(root, rel)[0]
 
 
 def is_auth_ok():
@@ -254,7 +255,7 @@ def api_env():
 
 
 # ───────────────────────────── الملفات ─────────────────────────────
-SAFE_EXT = (".py", ".txt", ".json", ".md", ".csv", ".html", ".css", ".js", ".svg")
+SAFE_EXT = tuple(sorted(pyra_features.SAFE_FILE_EXTENSIONS))
 
 
 def _seed(root):
@@ -274,12 +275,24 @@ def api_files():
         root = workspace_root(ws)
         _seed(root)
         items = []
-        for name in sorted(os.listdir(root)):
-            if name.startswith("."):
-                continue
-            p = os.path.join(root, name)
-            if os.path.isfile(p):
-                items.append({"name": name, "size": os.path.getsize(p)})
+        skip_dirs = {".git", ".venv", "venv", "__pycache__", "sitepkg",
+                     "node_modules", ".mypy_cache"}
+        for current, dirs, files in os.walk(root, followlinks=False):
+            dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in skip_dirs
+                             and not os.path.islink(os.path.join(current, d)))
+            for name in sorted(files):
+                if name.startswith("."):
+                    continue
+                p = os.path.join(current, name)
+                if os.path.islink(p) or not os.path.isfile(p):
+                    continue
+                rel = os.path.relpath(p, root).replace(os.sep, "/")
+                try:
+                    items.append({"name": rel, "size": os.path.getsize(p),
+                                  "mtime": int(os.path.getmtime(p) * 1000)})
+                except OSError:
+                    continue
+        items.sort(key=lambda item: item["name"].lower())
         return jsonify({"ok": True, "workspace": ws, "files": items})
     except ValueError as e:
         return jsonify({"ok": False, "error": str(e)}), 400
@@ -295,7 +308,7 @@ def api_file_get():
             return jsonify({"ok": False, "error": "الملف كبير جدًا"}), 413
         with open(p, "r", encoding="utf-8", errors="replace") as f:
             return jsonify({"ok": True, "content": f.read()})
-    except ValueError as e:
+    except (ValueError, OSError) as e:
         return jsonify({"ok": False, "error": str(e)}), 400
 
 
@@ -307,10 +320,11 @@ def api_file_save():
         return jsonify({"ok": False, "error": "امتداد غير مسموح"}), 400
     try:
         p = safe_path(d.get("ws", DEFAULT_WORKSPACE), name)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
         with open(p, "w", encoding="utf-8") as f:
             f.write(str(d.get("content", d.get("code", ""))))
         return jsonify({"ok": True})
-    except ValueError as e:
+    except (ValueError, OSError) as e:
         return jsonify({"ok": False, "error": str(e)}), 400
 
 
@@ -321,8 +335,79 @@ def api_file_delete():
         if os.path.isfile(p):
             os.remove(p)
         return jsonify({"ok": True})
-    except ValueError as e:
+    except (ValueError, OSError) as e:
         return jsonify({"ok": False, "error": str(e)}), 400
+
+
+@app.post("/api/file/rename")
+def api_file_rename():
+    d = request.get_json(force=True, silent=True) or {}
+    ws = d.get("ws", DEFAULT_WORKSPACE)
+    old_name = str(d.get("oldName") or d.get("from") or "").strip()
+    new_name = str(d.get("newName") or d.get("to") or "").strip()
+    if not old_name or not new_name or not new_name.lower().endswith(SAFE_EXT):
+        return jsonify({"ok": False, "error": "اسم الملف أو امتداده غير صالح"}), 400
+    try:
+        src = safe_path(ws, old_name)
+        dst = safe_path(ws, new_name)
+        if not os.path.isfile(src):
+            return jsonify({"ok": False, "error": "الملف الأصلي غير موجود"}), 404
+        if src == dst:
+            return jsonify({"ok": True, "oldName": old_name, "newName": new_name})
+        if os.path.exists(dst):
+            return jsonify({"ok": False, "error": "يوجد ملف بنفس الاسم بالفعل"}), 409
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        os.replace(src, dst)
+        return jsonify({"ok": True, "oldName": old_name, "newName": new_name})
+    except (ValueError, OSError) as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+
+@app.post("/api/file/duplicate")
+def api_file_duplicate():
+    d = request.get_json(force=True, silent=True) or {}
+    ws = d.get("ws", DEFAULT_WORKSPACE)
+    name = str(d.get("name") or "").strip()
+    if not name:
+        return jsonify({"ok": False, "error": "اسم الملف مطلوب"}), 400
+    try:
+        src = safe_path(ws, name)
+        if not os.path.isfile(src):
+            return jsonify({"ok": False, "error": "الملف غير موجود"}), 404
+        directory, filename = os.path.split(name)
+        stem, ext = os.path.splitext(filename)
+        number = 1
+        while True:
+            candidate_name = (stem + ("_copy" if number == 1 else "_copy" + str(number)) + ext)
+            candidate = os.path.join(directory, candidate_name) if directory else candidate_name
+            dst = safe_path(ws, candidate)
+            if not os.path.exists(dst):
+                break
+            number += 1
+        with open(src, "rb") as source, open(dst, "wb") as target:
+            shutil.copyfileobj(source, target)
+        return jsonify({"ok": True, "name": candidate})
+    except (ValueError, OSError) as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+
+@app.post("/api/download")
+def api_download():
+    d = request.get_json(force=True, silent=True) or {}
+    name = str(d.get("name") or "").strip()
+    try:
+        path = safe_path(d.get("ws", DEFAULT_WORKSPACE), name)
+        if not os.path.isfile(path):
+            return jsonify({"ok": False, "error": "غير موجود"}), 404
+        if os.path.getsize(path) > 16 * 1024 * 1024:
+            return jsonify({"ok": False, "error": "الملف كبير جدًا"}), 413
+        import base64
+        with open(path, "rb") as handle:
+            data = handle.read()
+        return jsonify({"ok": True, "name": name,
+                        "data_base64": base64.b64encode(data).decode("ascii")})
+    except (ValueError, OSError) as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
 
 
 @app.post("/api/upload")
@@ -354,6 +439,7 @@ def api_run():
     try:
         p = safe_path(ws, name)
         if d.get("code") is not None:
+            os.makedirs(os.path.dirname(p), exist_ok=True)
             with open(p, "w", encoding="utf-8") as f:
                 f.write(str(d["code"]))
         if not os.path.isfile(p):
@@ -1037,6 +1123,19 @@ MODULES_CACHE = {"names": None}
 
 def _load_members(module, attr=""):
     import builtins
+    if module == "pygame" or module.startswith("pygame."):
+        try:
+            import shim_pygame
+            obj = shim_pygame.install()
+            parts = [x for x in module.split(".")[1:] if x]
+            parts += [x for x in (attr or "").split(".") if x]
+            for part in parts:
+                obj = getattr(obj, part)
+            return sorted([n for n in dir(obj)
+                           if not n.startswith("_") or (n.startswith("__") and n.endswith("__"))],
+                          key=str.lower)
+        except Exception:
+            pass
     # turtle/tkinter هنا يعملان عبر شيم PyMo (لا يحتاج tkinter الأصلي المثبت
     # على الخادم)، فنأخذ الأسماء من الشيم نفسه — أي الأوامر المدعومة فعلًا.
     if module in ("turtle", "tkinter", "Tkinter"):
@@ -1161,7 +1260,12 @@ def api_modules():
                 names.add(m.name)
         except Exception:
             pass
-        for extra in ("turtle", "tkinter"):
+        for extra in ("turtle", "tkinter", "pygame", "pygame.display", "pygame.draw",
+                      "pygame.event", "pygame.key", "pygame.mouse", "pygame.font",
+                      "pygame.time", "pygame.image", "pygame.transform", "pygame.sprite",
+                      "pygame.mixer", "pygame.math", "pygame.mask", "pygame.gfxdraw",
+                      "pygame.locals", "pygame.constants", "pygame.version", "pygame.joystick",
+                      "pygame.cursors", "pygame.scrap"):
             names.add(extra)
         MODULES_CACHE["names"] = sorted(names, key=str.lower)
     ws_dir = _resolve_req_ws_dir()
@@ -1227,7 +1331,7 @@ def api_imports():
         if not valid:
             continue
         top = raw.split(".")[0]
-        if top in ("turtle", "tkinter", "Tkinter", "builtins", "__future__"):
+        if top in pyra_features.SHIM_MODULES or top in ("builtins", "__future__"):
             out[raw] = {"installed": True, "stdlib": True, "error": None}
             continue
         if ws_dir and ((wsc and (wsc.is_ws_module(ws_dir, raw) or wsc.is_ws_module(ws_dir, top)))
@@ -1333,11 +1437,28 @@ def api_signature():
         ent = SIG_CACHE.get(key)
     if ent and time.time() - ent[0] < 12 * 3600:
         return jsonify({"ok": True, **ent[1]})
+    special = None
+    if module in ("tkinter", "Tkinter"):
+        try:
+            import shim_tk
+            special = shim_tk.signature_info(module, name)
+        except Exception:
+            special = None
+    if special:
+        payload = {"module": module, "name": name, **special}
+        with SIG_LOCK:
+            SIG_CACHE[key] = (time.time(), payload)
+        return jsonify({"ok": True, **payload})
     try:
         if module == "builtins":
             import builtins as mod
         elif module in ("turtle", "tkinter", "Tkinter"):
             import shim_tk as mod
+        elif module == "pygame" or module.startswith("pygame."):
+            import shim_pygame
+            mod = shim_pygame.install()
+            for part in module.split(".")[1:]:
+                mod = getattr(mod, part)
         else:
             mod = importlib.import_module(module)
         obj = mod
@@ -1491,32 +1612,28 @@ def api_tk_strict():
 
 @app.post("/api/lint")
 def api_lint():
-    """فحص نحوي سريع + فحص AST لتوافق tkinter/ttk — يغذّي التسطير في المحرر."""
+    """فحص نحوي ودلالي ساكن مع نطاقات متطابقة للمحرر desktop/Android."""
     d = request.get_json(force=True, silent=True) or {}
     code = str(d.get("code", ""))[:200000]
-    errors = []
-    try:
-        compile(code, "<editor>", "exec")
-    except SyntaxError as e:
-        errors.append({
-            "line": max(0, (e.lineno or 1) - 1),
-            "col": max(0, (e.offset or 1) - 1),
-            "msg": e.msg or "خطأ في الصياغة",
-            "text": (e.text or "").rstrip(),
-        })
-        return jsonify({"ok": True, "errors": errors})
-    except (ValueError, OverflowError) as e:
-        errors.append({"line": 0, "col": 0, "msg": str(e), "text": ""})
-        return jsonify({"ok": True, "errors": errors})
-    except Exception:
-        pass
-    try:
-        import ast as _ast
-        import pyra_tk_lint
-        tree = _ast.parse(code, "<editor>")
-        errors.extend(pyra_tk_lint.check_tk_compat(tree))
-    except Exception:
-        pass
+    errors = pyra_features.lint_syntax(code)
+    if not errors:
+        try:
+            import ast as _ast
+            tree = _ast.parse(code, "<editor>")
+        except Exception:
+            tree = None
+        if tree is not None:
+            # Keep independent analyzers independent: a failure in one must not
+            # erase diagnostics from the others.
+            try:
+                errors.extend(pyra_features.find_undefined_names(tree, code))
+            except Exception:
+                pass
+            try:
+                import pyra_tk_lint
+                errors.extend(pyra_tk_lint.check_tk_compat(tree))
+            except Exception:
+                pass
     return jsonify({"ok": True, "errors": errors})
 
 
@@ -1669,6 +1786,83 @@ def api_pip_uninstall():
         return jsonify({"ok": False, "error": str(e)}), 500
 
 
+# ───────────────────────── مشروع المهارات والتبعيات ─────────────────────────
+def _skills_payload(data, method="GET"):
+    workspace = data.get("workspace") or DEFAULT_WORKSPACE
+    root = workspace_root(workspace)
+    if method == "GET":
+        return {"ok": True, "skills": pyra_features.list_skills(root)}, 200
+    action = str(data.get("action") or "save").strip().lower()
+    try:
+        if action in ("delete", "remove"):
+            result = pyra_features.delete_skill(root, str(data.get("id") or ""))
+            return {"ok": True, **result}, 200
+        if action == "import":
+            value = data.get("skill")
+            if value is None:
+                value = data.get("content") if data.get("content") is not None else data
+            skill = pyra_features.import_skill(root, value)
+            return {"ok": True, "imported": True, "skill": skill}, 200
+        skill = pyra_features.save_skill(root, data.get("skill") or data)
+        return {"ok": True, "skill": skill}, 200
+    except (ValueError, TypeError, OSError, json.JSONDecodeError) as exc:
+        return {"ok": False, "error": str(exc)}, 400
+
+
+@app.get("/api/skills")
+def api_skills_get():
+    try:
+        payload, status = _skills_payload(request.args.to_dict(), "GET")
+        return jsonify(payload), status
+    except (ValueError, TypeError, OSError) as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+
+@app.post("/api/skills")
+def api_skills_post():
+    try:
+        payload, status = _skills_payload(request.get_json(force=True, silent=True) or {}, "POST")
+        return jsonify(payload), status
+    except (ValueError, TypeError, OSError) as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+
+@app.delete("/api/skills")
+def api_skills_delete():
+    try:
+        data = request.args.to_dict()
+        data["action"] = "delete"
+        payload, status = _skills_payload(data, "POST")
+        return jsonify(payload), status
+    except (ValueError, TypeError, OSError) as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+
+def _dependencies_payload(data):
+    workspace = data.get("workspace") or DEFAULT_WORKSPACE
+    root = workspace_root(workspace)
+    code = data.get("code")
+    name = str(data.get("name") or "").strip()
+    if code is None and name:
+        path = safe_path(workspace, name)
+        if not os.path.isfile(path):
+            raise ValueError("الملف غير موجود")
+        if not name.lower().endswith(".py"):
+            raise ValueError("يمكن فحص ملفات Python فقط")
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            code = handle.read()
+    missing = pyra_features.find_missing_dependencies(str(code or ""), root)
+    return {"ok": True, "workspace": workspace, "missing": missing, "count": len(missing)}
+
+
+@app.post("/api/dependencies")
+def api_dependencies():
+    try:
+        return jsonify(_dependencies_payload(request.get_json(force=True, silent=True) or {}))
+    except (ValueError, TypeError, OSError) as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+
 # ───────────────────────────── الوكيل الذكي (AI) ─────────────────────────────
 # Keys never enter this store.  The browser sends a key only with an individual
 # provider request; it is discarded when that request finishes.
@@ -1777,7 +1971,7 @@ def api_ai_models():
     except pyra_ai.ProviderError as exc:
         error = str(exc).replace(key, "[redacted]") if key else str(exc)
         return jsonify({"ok": False, "error": error, "providerStatus": exc.status}), 502
-    except (ValueError, TypeError) as exc:
+    except (ValueError, TypeError, OSError) as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
 
 
@@ -1791,13 +1985,16 @@ def api_ai_chat():
         context = ("المشروع المحدد: %s\nالملفات المتاحة حاليًا (استعمل الأدوات للقراءة):\n%s"
                    % (d.get("workspace") or DEFAULT_WORKSPACE,
                       "\n".join("- " + f["path"] for f in files) or "(لا ملفات)"))
+        skills = pyra_features.skill_context(root)
+        if skills:
+            context += "\n\nالمهارات المفعّلة في المشروع (تعليمات، لا كود تنفيذ):\n" + skills
         message = pyra_ai.call_provider(
             d.get("provider"), d.get("model"), key, d.get("messages") or [], context)
         return jsonify({"ok": True, "message": message})
     except pyra_ai.ProviderError as exc:
         error = str(exc).replace(key, "[redacted]") if key else str(exc)
         return jsonify({"ok": False, "error": error, "providerStatus": exc.status}), 502
-    except (ValueError, TypeError) as exc:
+    except (ValueError, TypeError, OSError) as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
 
 
@@ -1816,7 +2013,7 @@ def api_ai_tool():
                             "approval_id": approval_id,
                             "operation": pyra_ai.operation_description(tool, args) + " — المشروع: " + str(workspace)})
         return jsonify(_ai_execute(workspace, tool, args))
-    except (ValueError, TypeError) as exc:
+    except (ValueError, TypeError, OSError) as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
 
 
@@ -1829,11 +2026,11 @@ def api_ai_approve():
         return jsonify({"ok": False, "error": "موافقة غير صالحة أو منتهية"}), 400
     if not confirmed:
         return jsonify({"ok": False, "cancelled": True,
-                        "error": "ألغى المستخدم العملية؛ لم يتم تنفيذها"})
+                        "error": "ألغى المستخدم العملية؛ لم يتم تنفيذها"}), 200
     item = entry["item"]
     try:
         return jsonify(_ai_execute(item["workspace"], item["tool"], item["args"]))
-    except (ValueError, TypeError) as exc:
+    except (ValueError, TypeError, OSError) as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
 
 

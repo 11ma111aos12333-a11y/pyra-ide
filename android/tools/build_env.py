@@ -163,11 +163,13 @@ def main():
         if os.path.exists(src):
             shutil.copy(src, stdlib_dir)
             print("  ✓", f)
-    # Shared AI provider/tool module (also imported by the desktop server).
-    shared_ai = os.path.join(REPO_ROOT, "pyra_ai.py")
-    if os.path.exists(shared_ai):
-        shutil.copy(shared_ai, stdlib_dir)
-        print("  ✓ pyra_ai.py")
+    # Shared AI provider/tool and static-feature modules (also imported by the
+    # desktop server).  pyra_ai imports pyra_features, so both must be packaged.
+    for shared_name in ("pyra_ai.py", "pyra_features.py"):
+        shared_src = os.path.join(REPO_ROOT, shared_name)
+        if os.path.exists(shared_src):
+            shutil.copy(shared_src, stdlib_dir)
+            print("  ✓", shared_name)
 
     # ── 3.5) pip + أدواته + certifi (كله Python نقي — يعمل على أندرويد)
     print("── pip + certifi ──")
@@ -337,8 +339,8 @@ print("compiled", ok, "errors", err)
                 fp = os.path.join(r, fn)
                 add_zip(fp, os.path.relpath(fp, stdlib_dir))
         # مصادر PyMo: نحتفظ بها صراحة لzipimport حتى بعد translation إلى pyc.
-        for f in ("pyra_server.py", "pyra_ai.py", "shim_tk.py", "shim_pygame.py", "pyra_runner.py", "pyra_bootstrap.py", "pyra_colors.py", "pyra_pypi_top.py", "pyra_tk_lint.py", "pyra_pip.py", "pyra_ws_complete.py"):
-            src = os.path.join(REPO_ROOT, f) if f == "pyra_ai.py" else os.path.join(ROOT, "embedded", f)
+        for f in ("pyra_server.py", "pyra_ai.py", "pyra_features.py", "shim_tk.py", "shim_pygame.py", "pyra_runner.py", "pyra_bootstrap.py", "pyra_colors.py", "pyra_pypi_top.py", "pyra_tk_lint.py", "pyra_pip.py", "pyra_ws_complete.py"):
+            src = os.path.join(REPO_ROOT, f) if f in ("pyra_ai.py", "pyra_features.py") else os.path.join(ROOT, "embedded", f)
             if os.path.exists(src):
                 add_zip(src, f)
         # (pip تم نسخه داخل stdlib_dir مسبقًا)
