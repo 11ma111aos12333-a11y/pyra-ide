@@ -1,0 +1,66 @@
+name: temporary-artifact-fetch
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download compressed APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: PyMo-APK.zip
+          path: dist
+          run-id: 52104144930
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Store artifact as a temporary Git blob
+        id: blob
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import base64
+          import json
+          import os
+          import urllib.request
+
+          with open('dist/PyMo-APK.zip', 'rb') as handle:
+              raw = handle.read()
+          body = json.dumps({
+              'content': base64.b64encode(raw).decode('ascii'),
+              'encoding': 'base64',
+          }).encode('utf-8')
+          request = urllib.request.Request(
+              'https://api.github.com/repos/%s/git/blobs' % os.environ['REPO'],
+              data=body,
+              method='POST',
+              headers={
+                  'Authorization': 'Bearer ' + os.environ['GH_TOKEN'],
+                  'Accept': 'application/vnd.github+json',
+                  'Content-Type': 'application/json',
+                  'X-GitHub-Api-Version': '2022-11-28',
+              })
+          with urllib.request.urlopen(request, timeout=180) as response:
+              result = json.load(response)
+          sha = result['sha']
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as handle:
+              handle.write('sha=' + sha + '\n')
+          print('temporary blob:', sha)
+          PY
+
+      - name: Write retrieval marker
+        run: printf '%s\n' '${{ steps.blob.outputs.sha }}' > transfer.txt
+
+      - name: Upload retrieval marker
+        uses: actions/upload-artifact@v4
+        with:
+          name: pyra-transfer-${{ steps.blob.outputs.sha }}
+          path: transfer.txt
+          retention-days: 1
