@@ -32,9 +32,17 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create v5.5-build.93 --verify-tag \
+          set +e
+          output=$(gh release create v5.5-build.93 --verify-tag \
             --title "PyMo v5.5 — Arena integration 3089da3" \
-            --notes "Verified Android build from commit 3089da3. Includes PyMo.apk and PyMo-APK.zip."
+            --notes "Verified Android build from commit 3089da3. Includes PyMo.apk and PyMo-APK.zip." 2>&1)
+          rc=$?
+          printf '%s\n' "$output"
+          if [ "$rc" -ne 0 ]; then
+            message=$(printf '%s' "$output" | tail -30 | sed 's/%/%25/g; s/\r/%0D/g; s/\n/%0A/g')
+            echo "::error title=Release creation failed::${message}"
+          fi
+          exit "$rc"
 
       - name: Upload release assets
         env:
